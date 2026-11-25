@@ -147,13 +147,12 @@ func (i *Image) Opaque() bool {
 	if i.Mask != nil {
 		return false
 	}
-	img, _ := i.Image()
-	if opaqueImg, ok := img.(interface{ Opaque() bool }); ok && opaqueImg.Opaque() {
-		return true
-	} else if i.Width == 0 || i.Height == 0 || ccolor.OpaqueModel(i.Config.ColorModel) {
+	if i.Width == 0 || i.Height == 0 || ccolor.OpaqueModel(i.Config.ColorModel) {
 		return true
 	}
-	return false
+	img, _ := i.Image()
+	opaqueImg, ok := img.(interface{ Opaque() bool })
+	return ok && opaqueImg.Opaque()
 }
 
 // NewJPEGImage parses a JPEG image.

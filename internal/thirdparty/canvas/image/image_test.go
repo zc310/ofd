@@ -13,6 +13,38 @@ import (
 	"testing"
 )
 
+func BenchmarkJPEGFirstOpaque(b *testing.B) {
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, 1024, 768)), nil); err != nil {
+		b.Fatal(err)
+	}
+	template, err := NewJPEGImage(&encoded)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		img := Image{Config: template.Config, Bytes: template.Bytes, decode: template.decode}
+		if !img.Opaque() {
+			b.Fatal("JPEG 应为不透明")
+		}
+	}
+}
+
+func TestOpaqueJPEGUsesConfigWithoutDecoding(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	img, err := NewJPEGImage(&encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !img.Opaque() || img.image != nil {
+		t.Fatal("应仅凭 JPEG 配置判断不透明")
+	}
+}
+
 func TestImageMetadataDoesNotDecodePixels(t *testing.T) {
 	source := image.NewNRGBA(image.Rect(0, 0, 3, 2))
 	for _, format := range []string{"jpeg", "png"} {

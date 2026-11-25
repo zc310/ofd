@@ -14,18 +14,6 @@ const ptPerMm = 72 / 25.4
 
 ////////////////////////////////////////////////////////////////
 
-func float64sEqual(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i, f := range a {
-		if f != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 type dec float64
 
 func (f dec) String() string {

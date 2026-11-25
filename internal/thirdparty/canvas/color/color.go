@@ -2,10 +2,22 @@ package color
 
 import "image/color"
 
+// OpaqueModel 判断仅凭颜色模型能否确定所有像素都不透明。
 func OpaqueModel(cm color.Model) bool {
 	switch cm {
 	case color.GrayModel, color.Gray16Model, color.CMYKModel, color.YCbCrModel, RGBModel, RGB48Model:
 		return true
+	}
+	if palette, ok := cm.(color.Palette); ok {
+		for _, c := range palette {
+			if c == nil {
+				return false
+			}
+			if _, _, _, a := c.RGBA(); a != 0xffff {
+				return false
+			}
+		}
+		return len(palette) > 0
 	}
 	return false
 }

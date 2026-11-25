@@ -104,11 +104,14 @@ func (r *Rasterizer) Resolution() canvas.Resolution {
 
 // RenderPath renders a path to the canvas using a style and a transformation matrix.
 func (r *Rasterizer) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix) {
-	bounds := canvas.Rect{}
 	var fill, stroke *canvas.Path
 	if style.HasFill() {
-		fill = path.Copy().Transform(m)
-		bounds = fill.FastBounds()
+		// 直线段按原坐标扫描即可；图案回调仍使用独立的路径副本。
+		if m.IsIdentity() && !style.Fill.IsPattern() && path.IsFlat() {
+			fill = path
+		} else {
+			fill = path.Copy().Transform(m)
+		}
 	}
 	if style.HasStroke() {
 		tolerance := canvas.PixelTolerance / r.resolution.DPMM()
@@ -119,11 +122,6 @@ func (r *Rasterizer) RenderPath(path *canvas.Path, style canvas.Style, m canvas.
 		}
 		stroke = stroke.Stroke(style.StrokeWidth, style.StrokeCapper, style.StrokeJoiner, tolerance)
 		stroke = stroke.Transform(m)
-		if style.HasFill() {
-			bounds = bounds.Add(stroke.FastBounds())
-		} else {
-			bounds = stroke.FastBounds()
-		}
 	}
 
 	r.scanner.SetWinding(style.FillRule == canvas.NonZero)

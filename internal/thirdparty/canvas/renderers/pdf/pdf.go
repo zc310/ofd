@@ -293,7 +293,8 @@ func (r *PDF) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix)
 
 		// stroke settings unsupported by PDF, draw stroke explicitly
 		if style.IsDashed() {
-			path = path.Dash(style.DashOffset, style.Dashes...)
+			offset, dashes := canvas.ScaleDash(style.StrokeWidth, style.DashOffset, style.Dashes)
+			path = path.Dash(offset, dashes...)
 		}
 		path = path.Stroke(style.StrokeWidth, style.StrokeCapper, style.StrokeJoiner, canvas.Tolerance)
 

@@ -19,6 +19,89 @@ import (
 	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
+func TestPDFNormalizesNegativeDashPhase(t *testing.T) {
+	var out bytes.Buffer
+	r := New(&out, 20, 20, &Options{Compress: false})
+	style := canvas.DefaultStyle
+	style.Fill = canvas.Paint{}
+	style.Stroke = canvas.Paint{Color: canvas.Black}
+	style.StrokeWidth = 1
+	path := canvas.Rectangle(10, 10)
+	for _, tc := range []struct {
+		dashes []float64
+		phase  float64
+		want   string
+	}{
+		{[]float64{2, 1}, -1e12, " [2 1] 2 d"},
+		{nil, -3, " [] 0 d"},
+		{[]float64{3}, -6, " [3 3] 0 d"},
+		{[]float64{0, 0}, -1, " [] 0 d"},
+	} {
+		before := r.w.Len()
+		style.Dashes, style.DashOffset = tc.dashes, tc.phase
+		r.RenderPath(path, style, canvas.Identity)
+		if got := r.w.String()[before:]; !strings.Contains(got, tc.want) {
+			t.Fatalf("虚线 %v、相位 %v 的输出 %q 缺少 %q", tc.dashes, tc.phase, got, tc.want)
+		}
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func BenchmarkPDFRepeatedDashState(b *testing.B) {
+	r := New(&bytes.Buffer{}, 20, 20, &Options{})
+	dashes := []float64{2, 3}
+	r.w.SetDashes(1, dashes)
+	b.ReportAllocs()
+	for b.Loop() {
+		r.w.SetDashes(1, dashes)
+	}
+}
+
+func TestPDFDashStateOwnsItsPattern(t *testing.T) {
+	r := New(&bytes.Buffer{}, 20, 20, &Options{})
+	backing := []float64{2, 3, 99}
+	r.w.SetDashes(1, backing[:2])
+	if backing[2] != 99 {
+		t.Fatal("写入虚线相位覆盖了调用方的数据")
+	}
+	backing[0] = 4
+	before := r.w.Len()
+	r.w.SetDashes(1, backing[:2])
+	if got := r.w.String()[before:]; got != " [4 3] 1 d" {
+		t.Fatalf("更改虚线后写出的指令为 %q", got)
+	}
+}
+
+func TestPDFStrokeOutlineScalesDashesBeforeTransform(t *testing.T) {
+	var out bytes.Buffer
+	r := New(&out, 40, 20, &Options{Compress: false})
+	style := canvas.DefaultStyle
+	style.Fill = canvas.Paint{}
+	style.Stroke = canvas.Paint{Color: canvas.Black}
+	style.StrokeWidth, style.DashOffset, style.Dashes = 2, 0.5, []float64{2, 1}
+	matrix := canvas.Identity.Scale(2, 1)
+	line := &canvas.Path{}
+	line.MoveTo(0, 5)
+	line.LineTo(15, 5)
+	r.RenderPath(line, style, matrix)
+
+	// 线宽为 2 时实段长 4、间隔长 2，起点已走过第一个实段的 1 个单位。
+	want := &canvas.Path{}
+	for _, span := range [][2]float64{{0, 3}, {5, 9}, {11, 15}} {
+		want.MoveTo(span[0], 5)
+		want.LineTo(span[1], 5)
+	}
+	outline := want.Stroke(2, style.StrokeCapper, style.StrokeJoiner, canvas.Tolerance).Transform(matrix)
+	if !strings.Contains(r.w.String(), outline.ToPDF()+" f") {
+		t.Fatalf("非等比变换后的虚线轮廓错误：%s", r.w.String())
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPDFImageRestoresOpacityForFollowingText(t *testing.T) {
 	for _, kind := range []string{"image", "clipped_image", "image_inside_clipped_text"} {
 		t.Run(kind, func(t *testing.T) {

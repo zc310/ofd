@@ -222,6 +222,15 @@ func (w *pdfWriter) writeBytes(b []byte) {
 	w.err = err
 }
 
+func (w *pdfWriter) writeString(s string) {
+	if w.err != nil {
+		return
+	}
+	n, err := io.WriteString(w.w, s)
+	w.pos += n
+	w.err = err
+}
+
 func (w *pdfWriter) write(s string, v ...interface{}) {
 	if w.err != nil {
 		return
@@ -261,15 +270,11 @@ func pdfValContinuesName(val any) bool {
 func (w *pdfWriter) writeVal(i interface{}) {
 	switch v := i.(type) {
 	case bool:
-		if v {
-			w.write("true")
-		} else {
-			w.write("false")
-		}
+		w.writeString(strconv.FormatBool(v))
 	case int:
-		w.write("%d", v)
+		w.writeString(strconv.Itoa(v))
 	case float64:
-		w.write("%v", dec(v))
+		w.writeString(dec(v).String())
 	case string:
 		v = strings.Replace(v, `\`, `\\`, -1)
 		v = strings.Replace(v, `(`, `\(`, -1)
@@ -277,34 +282,36 @@ func (w *pdfWriter) writeVal(i interface{}) {
 		w.write("(%v)", v)
 	case pdfRef:
 		w.write("%v 0 R", v)
-	case pdfName, pdfFilter:
-		w.write("/%v", v)
+	case pdfName:
+		w.writeString("/" + string(v))
+	case pdfFilter:
+		w.writeString("/" + string(v))
 	case pdfArray:
-		w.write("[")
+		w.writeString("[")
 		for j, val := range v {
 			if j != 0 {
-				w.write(" ")
+				w.writeString(" ")
 			}
 			w.writeVal(val)
 		}
-		w.write("]")
+		w.writeString("]")
 	case pdfDict:
-		w.write("<<")
+		w.writeString("<<")
 		if val, ok := v["Type"]; ok {
-			w.write("/Type")
+			w.writeString("/Type")
 			if pdfValContinuesName(val) {
-				w.write(" ")
+				w.writeString(" ")
 			}
 			w.writeVal(val)
 		}
 		if val, ok := v["Subtype"]; ok {
-			w.write("/Subtype")
+			w.writeString("/Subtype")
 			if pdfValContinuesName(val) {
-				w.write(" ")
+				w.writeString(" ")
 			}
 			w.writeVal(val)
 		}
-		keys := []string{}
+		keys := make([]string, 0, len(v))
 		for key := range v {
 			if key != "Type" && key != "Subtype" {
 				keys = append(keys, string(key))
@@ -312,13 +319,13 @@ func (w *pdfWriter) writeVal(i interface{}) {
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			w.writeVal(pdfName(key))
+			w.writeString("/" + key)
 			if pdfValContinuesName(v[pdfName(key)]) {
-				w.write(" ")
+				w.writeString(" ")
 			}
 			w.writeVal(v[pdfName(key)])
 		}
-		w.write(">>")
+		w.writeString(">>")
 	case pdfStream:
 		if v.dict == nil {
 			v.dict = pdfDict{}
@@ -1097,6 +1104,7 @@ type pdfGraphicsState struct {
 	lineJoin       int
 	miterLimit     float64
 	dashes         []float64
+	dashPhase      float64
 	font           *canvas.Font
 	fontSize       float64
 	fontDirection  ctext.Direction
@@ -1112,8 +1120,6 @@ func (w *pdfPageWriter) pushState() pdfGraphicsState {
 		w.EndTextObject()
 	}
 	state := w.pdfGraphicsState
-	// Keep dash storage independent of any updates made inside the scope.
-	state.dashes = append([]float64(nil), state.dashes...)
 	_, _ = w.WriteString(" q")
 	return state
 }
@@ -1159,7 +1165,6 @@ func (w *pdfWriter) newContentWriter(width, height float64) *pdfPageWriter {
 			lineCap:        0,
 			lineJoin:       0,
 			miterLimit:     10.0,
-			dashes:         []float64{0.0}, // dashArray and dashPhase
 			font:           nil,
 			fontSize:       0.0,
 			fontDirection:  ctext.LeftToRight,
@@ -1362,35 +1367,49 @@ func (w *pdfPageWriter) SetLineJoin(joiner canvas.Joiner) {
 
 // SetDashes sets the dash phase and array.
 func (w *pdfPageWriter) SetDashes(dashPhase float64, dashArray []float64) {
+	repeats := 1
 	if len(dashArray)%2 == 1 {
-		dashArray = append(dashArray, dashArray...)
+		repeats = 2
 	}
 
-	// PDF can't handle negative dash phases
-	if dashPhase < 0.0 {
+	// 实线没有相位。虚线的负相位按整个周期取模，避免逐周期累加。
+	if len(dashArray) == 0 {
+		dashPhase = 0
+	} else if dashPhase < 0.0 {
 		totalLength := 0.0
 		for _, dash := range dashArray {
 			totalLength += dash
 		}
-		for dashPhase < 0.0 {
-			dashPhase += totalLength
+		totalLength *= float64(repeats)
+		if totalLength > 0 {
+			dashPhase = math.Mod(dashPhase, totalLength)
+			if dashPhase < 0 {
+				dashPhase += totalLength
+			} else {
+				dashPhase = 0 // 将整周期余数的负零写成零。
+			}
+		} else {
+			dashArray, dashPhase = nil, 0
 		}
 	}
 
-	dashes := append(dashArray, dashPhase)
-	if !float64sEqual(dashes, w.dashes) {
-		if len(dashes) == 1 {
-			_, _ = fmt.Fprintf(w, " [] 0 d")
-			dashes[0] = 0.0
-		} else {
-			_, _ = fmt.Fprintf(w, " [%v", dec(dashes[0]))
-			for _, dash := range dashes[1 : len(dashes)-1] {
-				_, _ = fmt.Fprintf(w, " %v", dec(dash))
-			}
-			_, _ = fmt.Fprintf(w, "] %v d", dec(dashes[len(dashes)-1]))
-		}
-		w.dashes = dashes
+	n := len(dashArray)
+	if dashPhase == w.dashPhase && len(w.dashes) == n*repeats &&
+		slices.Equal(w.dashes[:n], dashArray) && (repeats == 1 || slices.Equal(w.dashes[n:], dashArray)) {
+		return
 	}
+	// 缓存只读副本，使 q/Q 可以共享它，调用方仍可复用原切片。
+	w.dashes = slices.Repeat(dashArray, repeats)
+	w.dashPhase = dashPhase
+	if n == 0 {
+		_, _ = w.WriteString(" [] 0 d")
+		return
+	}
+	_, _ = fmt.Fprintf(w, " [%v", dec(w.dashes[0]))
+	for _, dash := range w.dashes[1:] {
+		_, _ = fmt.Fprintf(w, " %v", dec(dash))
+	}
+	_, _ = fmt.Fprintf(w, "] %v d", dec(dashPhase))
 }
 
 // SetFont sets the font.
