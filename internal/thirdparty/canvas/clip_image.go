@@ -5,6 +5,7 @@ import (
 	"image/color"
 
 	"github.com/srwiley/scanx"
+	canvasimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
 type imageCoverageSpanner struct {
@@ -44,6 +45,28 @@ func clipImage(img image.Image, clip *Path) image.Image {
 	scanner.Draw()
 
 	out := image.NewNRGBA(bounds)
+	// 延迟解码图片的 At 会逐像素经 color.Color 装箱；只有解码成功且
+	// 边界一致时才直接读取底层 NRGBA，保留包装器原有的坐标和错误行为。
+	sourceImage := img
+	if lazy, ok := img.(*canvasimage.Image); ok {
+		if decoded, err := lazy.Image(); err == nil && decoded.Bounds() == bounds {
+			sourceImage = decoded
+		}
+	}
+	if source, ok := sourceImage.(*image.NRGBA); ok {
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			srcOffset := source.PixOffset(bounds.Min.X, y)
+			dstOffset := out.PixOffset(bounds.Min.X, y)
+			maskOffset := (y - bounds.Min.Y) * mask.Stride
+			src := source.Pix[srcOffset : srcOffset+4*w]
+			dst := out.Pix[dstOffset : dstOffset+4*w]
+			copy(dst, src)
+			for x := range w {
+				dst[4*x+3] = uint8(uint16(dst[4*x+3]) * uint16(mask.Pix[maskOffset+x]) / 255)
+			}
+		}
+		return out
+	}
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		source := img.Bounds().Min.X
 		destination := out.PixOffset(bounds.Min.X, y)

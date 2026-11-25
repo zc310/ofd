@@ -1,10 +1,13 @@
 package canvas
 
 import (
+	"bytes"
 	"image"
 	"image/color"
+	"image/png"
 	"testing"
 
+	canvasimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 	"golang.org/x/image/font/gofont/goregular"
 )
 
@@ -31,6 +34,52 @@ func TestCanvasClippedImageFallbackAppliesCoverage(t *testing.T) {
 	outside := color.NRGBAModel.Convert(renderer.image.At(8, 5)).(color.NRGBA)
 	if inside.A != 255 || outside.A != 0 {
 		t.Fatalf("inside=%v outside=%v, want opaque inside and transparent outside", inside, outside)
+	}
+}
+
+// 通用接口包装保留逐像素颜色转换路径，用来对照 NRGBA 快路径。
+type genericClippedImage struct{ image.Image }
+
+func TestClipImageNRGBAFastPathPreservesPixels(t *testing.T) {
+	parent := image.NewNRGBA(image.Rect(-5, -4, 20, 20))
+	for y := parent.Bounds().Min.Y; y < parent.Bounds().Max.Y; y++ {
+		for x := parent.Bounds().Min.X; x < parent.Bounds().Max.X; x++ {
+			parent.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 11), G: uint8(y * 17), B: uint8(x + y), A: uint8((x + 5) * 9)})
+		}
+	}
+	sub, ok := parent.SubImage(image.Rect(2, 3, 12, 14)).(*image.NRGBA)
+	if !ok {
+		t.Fatal("子图类型不是 NRGBA")
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, sub); err != nil {
+		t.Fatal(err)
+	}
+	lazy, err := canvasimage.NewPNGImage(&encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		img  image.Image
+	}{
+		{"非零原点子图", sub},
+		{"延迟解码图片", lazy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clip := Circle(4.3).Translate(4.7, 5.1)
+			want, ok := clipImage(genericClippedImage{tc.img}, clip).(*image.NRGBA)
+			if !ok {
+				t.Fatal("通用路径结果不是 NRGBA")
+			}
+			got, ok := clipImage(tc.img, clip).(*image.NRGBA)
+			if !ok {
+				t.Fatal("快路径结果不是 NRGBA")
+			}
+			if got.Bounds() != want.Bounds() || !bytes.Equal(got.Pix, want.Pix) {
+				t.Fatal("裁剪结果与通用路径不一致")
+			}
+		})
 	}
 }
 
