@@ -48,11 +48,16 @@ type textFaces struct {
 	// sharedPaint只供支持独立画笔坐标的后端复用；原run画笔保留供其余输出回放。
 	sharedPaint geom.Paint
 	paintMatrix geom.Matrix
+	// transform 复用对象的固定变换，每个 run 只换算原点。
+	transform func(x, y float64) geom.Matrix
 }
 
 // newTextFaces 建立按 run 提供字体面的辅助对象。fill 为 Boundary 空间的填充色。
-func newTextFaces(engine FontEngine, family FontFamily, object spec.TextObject, fill *CTColor, base FontFace, hScale float64) *textFaces {
-	return &textFaces{engine: engine, family: family, object: object, fill: fill, base: base, hScale: hScale}
+func newTextFaces(engine FontEngine, family FontFamily, object spec.TextObject, fill *CTColor, base FontFace, hScale float64, parent *spec.CTM) *textFaces {
+	return &textFaces{
+		engine: engine, family: family, object: object, fill: fill, base: base, hScale: hScale,
+		transform: textPageTransform(object, parent),
+	}
 }
 
 // gradient 返回 Boundary 空间的渐变；非渐变填充返回 nil。

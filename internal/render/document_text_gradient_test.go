@@ -42,7 +42,7 @@ func TestGradientPathRunBuildsOnlyOneFontFace(t *testing.T) {
 	doc := &Document{fonts: engine}
 	object := spec.TextObject{CtText: spec.CtText{CTGraphicUnit: spec.CTGraphicUnit{Boundary: spec.StBox{Width: 10, Height: 10}}}}
 	fill := &CTColor{Gradient: geom.NewLinearGradient(geom.Point{}, geom.Point{X: 10})}
-	faces := newTextFaces(engine, metricsFontFamily{}, object, fill, gradientPathFace{}, 1)
+	faces := newTextFaces(engine, metricsFontFamily{}, object, fill, gradientPathFace{}, 1, nil)
 	ctx := newCanvasBackend(canvas.NewContext(canvas.New(20, 20)))
 	doc.drawTextGlyph(ctx, faces, object, "A", 1, 2, nil)
 	if engine.calls != 1 {
@@ -73,7 +73,7 @@ func TestNativeTextGradientUsesBoundaryCoordinatesAcrossRuns(t *testing.T) {
 			engine := &gradientRunEngine{}
 			object := spec.TextObject{CtText: spec.CtText{CTGraphicUnit: spec.CTGraphicUnit{CTM: &test.ctm}, HScale: test.hScale}}
 			fill := &CTColor{Gradient: test.gradient}
-			faces := newTextFaces(engine, metricsFontFamily{}, object, fill, metricsFontFace{}, test.hScale)
+			faces := newTextFaces(engine, metricsFontFamily{}, object, fill, metricsFontFace{}, test.hScale, nil)
 			faces.native = true
 			for _, origin := range []geom.Point{{X: 0, Y: 0.836}, {X: 7, Y: 3}} {
 				engine.fill = nil

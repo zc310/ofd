@@ -210,8 +210,10 @@ func withGlyphAddresses(b []byte, count uint16) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	characters := cmapCharacters(b)
-	ordered := sortedMappings(characters)
+	ordered, ok := orderedEncodingCharacters(entries)
+	if !ok {
+		ordered = sortedMappings(cmapCharacters(b))
+	}
 	groups := make([]cmapGroup, 0)
 	next := 0
 	first, end := uint32(GlyphRune(1)), uint32(GlyphRune(count))

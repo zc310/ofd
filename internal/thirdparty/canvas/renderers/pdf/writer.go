@@ -368,7 +368,8 @@ func (w *pdfWriter) writeVal(i interface{}) {
 				b = b2.Bytes()
 			case pdfFilterFlate:
 				if w.flateWriter == nil || w.flateLevel != flateLevel {
-					w.flateWriter, _ = zlib.NewWriterLevel(&b2, flateLevel)
+					releaseFlateWriter(w.flateWriter, w.flateLevel)
+					w.flateWriter = acquireFlateWriter(&b2, flateLevel)
 					w.flateLevel = flateLevel
 				} else {
 					w.flateWriter.Reset(&b2)
@@ -937,6 +938,7 @@ func (w *pdfWriter) Close() error {
 		w.formBytes = 0
 		w.gradientFunctions = nil
 		w.gradientFunctionBytes = 0
+		releaseFlateWriter(w.flateWriter, w.flateLevel)
 		w.flateWriter = nil
 		w.pngAlpha = nil
 		w.textBuf = nil

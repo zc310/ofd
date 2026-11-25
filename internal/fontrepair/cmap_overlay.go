@@ -21,24 +21,8 @@ func sortedMappings(characters map[uint32]uint16) []cmapMapping {
 	return ordered
 }
 
-// orderedCmapCharacters 读取唯一且完整有效的 Unicode format 12 子表。
-// OpenType cmap §Format 12 要求段有序且不重叠，可线性读取而无需 map 与排序。
-// 多个 Unicode 编码或损坏数据仍由 cmapCharacters 按既有优先级与容错规则处理。
-func orderedCmapCharacters(b []byte) ([]cmapMapping, bool) {
-	entries, err := encodings(b)
-	if err != nil {
-		return nil, false
-	}
-	var body []byte
-	for _, e := range entries {
-		if !unicodeEncoding(e) {
-			continue
-		}
-		if body != nil || be.Uint16(e.data) != 12 {
-			return nil, false
-		}
-		body = e.data
-	}
+// orderedCmap12 按 OpenType cmap §Format 12 的有序、不重叠段读取字符表。
+func orderedCmap12(body []byte) ([]cmapMapping, bool) {
 	if len(body) < 16 {
 		return nil, false
 	}

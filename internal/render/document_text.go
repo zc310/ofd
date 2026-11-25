@@ -180,14 +180,14 @@ func (p *Document) textWithBudget(ctx DrawContext, object spec.TextObject, dp *s
 		}
 	}
 	ctx.ClearStroke()
-	faces := newTextFaces(p.fonts, fontFamily, object, fill, face, textlayout.HScale(object))
+	faces := newTextFaces(p.fonts, fontFamily, object, fill, face, textlayout.HScale(object), parentCTM)
 	faces.native = nativeShadingText
 	faces.forcePath = strokedText
 	if clip != nil {
 		faces.clip = clip.Copy().Transform(ctx.CurrentMatrix())
 	}
 	if nativeShadingText {
-		if transform := textPageTransform(object, parentCTM); transform != nil {
+		if transform := faces.transform; transform != nil {
 			// §8.1.4/5、§8.3.4：渐变取样固定在图元空间，不随逐字定位重复平移。
 			// 字形仍使用各自的原始run矩阵；此处只保存(0,0)基线处的等价画笔。
 			faces.sharedPaint = geom.GradientPaint(paint.MapNativeGradient(fill.Gradient, textRunBoundaryMatrix(object, 0, 0)))
@@ -352,7 +352,7 @@ func (p *Document) drawTextGlyph(ctx DrawContext, faces *textFaces, object spec.
 			return
 		}
 	}
-	transform := textPageTransform(object, parentCTM)
+	transform := faces.transform
 	if transform == nil {
 		return
 	}
@@ -447,7 +447,7 @@ func (p *Document) drawTextPath(ctx DrawContext, faces *textFaces, face FontFace
 		!object.Boundary.IsFinite() || !object.CTM.IsFinite() || !parentCTM.IsFinite() {
 		return
 	}
-	transform := textPageTransform(object, parentCTM)
+	transform := faces.transform
 	if transform == nil {
 		return
 	}

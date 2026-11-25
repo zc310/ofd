@@ -105,7 +105,7 @@ func TestOrderedCmapLoadingMatchesMapParsingAndGlyphLookup(t *testing.T) {
 	}
 }
 
-func TestOrderedCmapLoadingFallsBackForCompetingEncodingsAndMalformedGroups(t *testing.T) {
+func TestOrderedCmapLoadingFallsBackForUnsupportedEncodingsAndMalformedGroups(t *testing.T) {
 	valid := encodeCharacterGroups(nil, []cmapGroup{{'A', 'C', 1}})
 	entries, err := encodings(valid)
 	if err != nil {
@@ -119,7 +119,6 @@ func TestOrderedCmapLoadingFallsBackForCompetingEncodingsAndMalformedGroups(t *t
 	be.PutUint32(truncated[24:], 2)
 	for _, input := range [][]byte{
 		nil, {0}, {0, 0, 0, 0}, truncated,
-		multiple,
 		encodeCharacterGroups([]encoding{{0, 5, variation}}, []cmapGroup{{'A', 'C', 1}}),
 		encodeCharacterGroups(nil, []cmapGroup{{20, 10, 1}}),
 		encodeCharacterGroups(nil, []cmapGroup{{0x110000, 0x110000, 1}}),
@@ -127,18 +126,21 @@ func TestOrderedCmapLoadingFallsBackForCompetingEncodingsAndMalformedGroups(t *t
 		encodeCharacterGroups(nil, []cmapGroup{{10, 20, 1}, {1, 5, 2}}),
 	} {
 		if _, ok := orderedCmapCharacters(input); ok {
-			t.Fatal("竞争编码或损坏的字符段不应绕过原解析逻辑")
+			t.Fatal("不支持的编码或损坏的字符段不应绕过原解析逻辑")
 		}
 	}
 	// 原算法优先使用完整 Unicode 子表，不能让新增快路径改变优先级。
 	if got := cmapCharacters(multiple)['A']; got != 7 {
 		t.Fatalf("全字符集映射优先级改变：%d", got)
 	}
+	if got, ok := orderedCmapCharacters(multiple); !ok || !slices.Equal(got, sortedMappings(cmapCharacters(multiple))) {
+		t.Fatal("多个完整 Unicode 子表的有序合并改变了原覆盖优先级")
+	}
 }
 
-func introFontSources(tb testing.TB) map[string][]byte {
+func ofdFontSources(tb testing.TB, name string) map[string][]byte {
 	tb.Helper()
-	const input = "../../testdata/ofdrw/intro.ofd"
+	input := "../../testdata/ofdrw/" + name + ".ofd"
 	archive, err := zip.OpenReader(input)
 	if errors.Is(err, os.ErrNotExist) {
 		tb.Skipf("缺少字体样例 %s", input)
@@ -170,7 +172,7 @@ func introFontSources(tb testing.TB) map[string][]byte {
 }
 
 func TestIntroOrderedFontLoadingMatchesOriginalMappingRepair(t *testing.T) {
-	for name, data := range introFontSources(t) {
+	for name, data := range ofdFontSources(t, "intro") {
 		t.Run(name, func(t *testing.T) {
 			repairer := NewRepairer(data)
 			if repairer.err != nil {

@@ -101,7 +101,7 @@ type Repairer struct {
 	font       directory
 	characters map[uint32]uint16
 	err        error
-	// 唯一的 format 12 Unicode 子表直接读取为有序字符表，其他编码按需排序一次。
+	// 有效的 format 4/12 Unicode 子表直接读取、合并为有序字符表，其他编码按需排序一次。
 	// 字符表属于修复器，不放进全局缓存，随文档一起释放。
 	orderedOnce sync.Once
 	ordered     []cmapMapping

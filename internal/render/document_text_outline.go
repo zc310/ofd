@@ -96,10 +96,16 @@ func textPageTransform(object spec.TextObject, parent *spec.CTM) func(x, y float
 	if !ctm.IsFinite() {
 		return nil
 	}
+	// 同一文字对象的字形方向和缩放不随 run 原点变化，只计算一次。
+	// 闭包仅保存定位所需的数据，避免逐 run 捕获整个文字对象。
+	axes := outlineRunMatrix(object, 0, 0, ctm)
+	boundaryX, boundaryY := object.Boundary.X, object.Boundary.Y
 	return func(x, y float64) geom.Matrix {
 		if ctm != nil {
 			x, y = ctm.Transform(x, y)
 		}
-		return outlineRunMatrix(object, x+object.Boundary.X, y+object.Boundary.Y, ctm)
+		matrix := axes
+		matrix[0][2], matrix[1][2] = x+boundaryX, y+boundaryY
+		return matrix
 	}
 }
