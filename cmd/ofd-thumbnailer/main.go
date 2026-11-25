@@ -10,7 +10,6 @@ import (
 	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
-	"image/png"
 	"io"
 	"log/slog"
 	"math"
@@ -219,7 +218,7 @@ func saveThumbnail(ctx context.Context, input, output string, img image.Image) e
 		return fmt.Errorf("create thumbnail: %w", err)
 	}
 	defer os.Remove(file.Name())
-	encodeErr := png.Encode(contextWriter{ctx: ctx, writer: file}, img)
+	encodeErr := media.EncodePNG(contextWriter{ctx: ctx, writer: file}, img)
 	closeErr := file.Close()
 	if encodeErr != nil {
 		return fmt.Errorf("encode PNG: %w", encodeErr)

@@ -6,13 +6,13 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
-	"image/png"
 	"io"
 	"net/url"
 	"strings"
 
 	"github.com/goccy/go-json/jsontext"
 	"github.com/goccy/go-json/v2"
+	"github.com/zc310/ofd/internal/media"
 )
 
 type byteBudget struct {
@@ -63,7 +63,7 @@ type imageStore struct {
 func (s *imageStore) encode(ctx context.Context, img image.Image) (string, error) {
 	var buf bytes.Buffer
 	budget := &byteBudget{remaining: s.remaining, label: "预览图"}
-	if err := png.Encode(budgetWriter{contextWriter{ctx.Err, &buf}, budget}, img); err != nil {
+	if err := media.EncodePNG(budgetWriter{contextWriter{ctx.Err, &buf}, budget}, img); err != nil {
 		return "", err
 	}
 	s.remaining = budget.remaining

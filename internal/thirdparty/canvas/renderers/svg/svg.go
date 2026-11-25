@@ -10,11 +10,11 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
-	"image/png"
 	"io"
 	"math"
 	"strings"
 
+	"github.com/zc310/ofd/internal/media"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 	ctext "github.com/zc310/ofd/internal/thirdparty/canvas/text"
@@ -582,7 +582,7 @@ func (r *SVG) encodableImage(img image.Image) (func(io.Writer) error, string, st
 	}
 
 	return func(w io.Writer) error {
-		return png.Encode(w, img)
+		return media.EncodePNG(w, img)
 	}, "", "image/png"
 }
 

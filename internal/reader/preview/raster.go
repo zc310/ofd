@@ -7,9 +7,9 @@ import (
 	"image"
 	_ "image/gif" // 额外格式只在解码为静态 PNG 后交给网页。
 	_ "image/jpeg"
-	"image/png"
 	"slices"
 
+	"github.com/zc310/ofd/internal/media"
 	_ "golang.org/x/image/bmp"  // 注册额外格式，输出前统一转换为受限静态 PNG。
 	_ "golang.org/x/image/tiff" // 注册额外格式，输出前统一转换为受限静态 PNG。
 	_ "golang.org/x/image/webp" // 注册额外格式，输出前统一转换为受限静态 PNG。
@@ -91,7 +91,7 @@ func Raster(ctx context.Context, data []byte) (Image, error) {
 		return Image{}, err
 	}
 	var output previewBuffer
-	if err := png.Encode(&output, source); err != nil {
+	if err := media.EncodePNG(&output, source); err != nil {
 		return Image{}, err
 	}
 	if err := ctx.Err(); err != nil {

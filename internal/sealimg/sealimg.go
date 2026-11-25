@@ -18,8 +18,8 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	"image/png"
 
+	"github.com/zc310/ofd/internal/media"
 	"golang.org/x/image/draw"
 )
 
@@ -210,7 +210,7 @@ func RenderPNG(opts Options) ([]byte, error) {
 		return nil, err
 	}
 	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
+	if err := media.EncodePNG(&out, img); err != nil {
 		return nil, fmt.Errorf("编码印章 PNG 失败: %w", err)
 	}
 	return out.Bytes(), nil

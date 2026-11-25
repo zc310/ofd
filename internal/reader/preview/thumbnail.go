@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"image"
-	"image/png"
 
+	"github.com/zc310/ofd/internal/media"
 	"golang.org/x/image/draw"
 )
 
@@ -47,7 +47,7 @@ func MakeThumbnail(ctx context.Context, data []byte) (Thumbnail, error) {
 		return Thumbnail{}, err
 	}
 	var output bytes.Buffer
-	if err := png.Encode(&output, thumbnail); err != nil {
+	if err := media.EncodePNG(&output, thumbnail); err != nil {
 		return Thumbnail{}, err
 	}
 	if err := ctx.Err(); err != nil {
