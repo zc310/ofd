@@ -4,7 +4,6 @@ import (
 	"image"
 	"image/color"
 
-	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	"golang.org/x/image/draw"
 )
 
@@ -27,38 +26,3 @@ func changeColorSpace(dst draw.Image, src image.Image, f colorFunc) {
 		}
 	}
 }
-
-type GradientImage struct {
-	g        canvas.Gradient
-	zp, size image.Point
-	dpmm     float64
-}
-
-func NewGradientImage(g canvas.Gradient, zp, size image.Point, res canvas.Resolution) *GradientImage {
-	return &GradientImage{
-		g:    g,
-		zp:   zp,   // zero-point in dst
-		size: size, // dst size
-		dpmm: res.DPMM(),
-	}
-}
-
-func (img *GradientImage) ColorModel() color.Model {
-	return color.RGBAModel
-}
-
-func (img *GradientImage) Bounds() image.Rectangle {
-	return image.Rectangle{image.Point{-1e9, -1e9}, image.Point{1e9, 1e9}}
-}
-
-func (img *GradientImage) At(x, y int) color.Color {
-	return img.g.At(float64(img.zp.X+x)/img.dpmm, float64(img.size.Y-img.zp.Y-y)/img.dpmm)
-}
-
-//func NewPatternImage(p canvas.Pattern, zp, size image.Point, res canvas.Resolution, colorSpace canvas.ColorSpace) *image.RGBA {
-//	img := image.NewRGBA(image.Rect(0, 0, int(float64(size.X)*res.DPMM()+0.5), int(float64(size.Y)*res.DPMM()+0.5)))
-//	ras := FromImage(img, res, colorSpace)
-//	p.RenderTo(ras)
-//	ras.Close()
-//	return img
-//}
