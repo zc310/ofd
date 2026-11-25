@@ -34,7 +34,7 @@ var (
 	errNegativeLimits = errors.New("页面缓存和输入大小限制不能为负数")
 )
 
-// Options 控制解析器的页面缓存和输入大小限制。
+// Options 控制解析器的页面缓存、输入大小限制和签名验证。
 type Options struct {
 	// PageCacheCapacity 是页面缓存最多保留的页面数量，0 表示使用默认值。
 	PageCacheCapacity int
@@ -42,6 +42,9 @@ type Options struct {
 	PageCacheBytes int64
 	// MaxInputBytes 是原始 OFD 输入允许的最大字节数，0 表示使用默认值。
 	MaxInputBytes int64
+	// SkipSignatureVerification 跳过打开时的引用摘要和密码学验签，默认 false。
+	// 签名声明、签名值、印章外观及签名索引结构仍正常解析。
+	SkipSignatureVerification bool
 }
 
 // NewOFD 打开 OFD 文档；省略 options 时使用默认配置，最多传入一组 Options。
@@ -204,7 +207,7 @@ func parsePackage(fileCache *container.Package, options Options) (spec.OFD, []*D
 		if err := document.parse(body); err != nil {
 			return spec.OFD{}, nil, err
 		}
-		if err := document.ParseSigns(body.Signatures); err != nil {
+		if err := document.ParseSigns(body.Signatures, !options.SkipSignatureVerification); err != nil {
 			return spec.OFD{}, nil, err
 		}
 		documents = append(documents, document)

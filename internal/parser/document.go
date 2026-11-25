@@ -1338,7 +1338,9 @@ func (p *Document) resolveDrawParam(id spec.StID, resolving map[spec.StID]bool) 
 	}
 	return &result
 }
-func (p *Document) ParseSigns(file *spec.StLoc) error {
+
+// ParseSigns 解析签名声明、签名值和印章外观，verify 控制是否同时验签。
+func (p *Document) ParseSigns(file *spec.StLoc, verify bool) error {
 	p.signs = make(map[string]*models.Signature)
 	p.signedValues = make(map[string]*SignedValue)
 	p.signedValueErrors = make(map[string]error)
@@ -1447,20 +1449,25 @@ func (p *Document) ParseSigns(file *spec.StLoc) error {
 				p.signedValues[body.ID] = signedValue
 			}
 		}
-		if digestResult, digestErr := VerifySignatureDigest(p.FileCache, body.BaseLoc.Resolve(dir).String(), &sig, signedValue); digestErr != nil {
-			slog.Warn("校验签名摘要失败", "signature", body.ID, "error", digestErr)
-		} else {
-			p.digestResults[body.ID] = digestResult
-		}
-		if verification, verificationErr := VerifyDocumentSignature(context.Background(), p.FileCache, &sig, signedValue, nil); verificationErr != nil {
-			if signedValue != nil && (signedValue.SES != nil || body.Type == spec.SigTypeSign) {
-				p.verificationErrors[body.ID] = verificationErr
-				slog.Warn("验证签名失败", "signature", body.ID, "error", verificationErr)
+		if verify {
+			if digestResult, digestErr := VerifySignatureDigest(p.FileCache, body.BaseLoc.Resolve(dir).String(), &sig, signedValue); digestErr != nil {
+				slog.Warn("校验签名摘要失败", "signature", body.ID, "error", digestErr)
+			} else {
+				p.digestResults[body.ID] = digestResult
 			}
-		} else if verification != nil {
-			p.verificationResults[body.ID] = verification
+			if verification, verificationErr := VerifyDocumentSignature(context.Background(), p.FileCache, &sig, signedValue, nil); verificationErr != nil {
+				if signedValue != nil && (signedValue.SES != nil || body.Type == spec.SigTypeSign) {
+					p.verificationErrors[body.ID] = verificationErr
+					slog.Warn("验证签名失败", "signature", body.ID, "error", verificationErr)
+				}
+			} else if verification != nil {
+				p.verificationResults[body.ID] = verification
+			}
 		}
 		p.loadSeals(body.ID, &sig, seDir)
+	}
+	if !verify {
+		return nil
 	}
 	for id, signature := range p.signs {
 		if signature.Relative != "" {

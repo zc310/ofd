@@ -395,8 +395,9 @@ func parseRenderDocuments(input any, conv *Converter) ([]*render.Document, *pars
 		input = contextio.Reader(conv.Context(), reader)
 	}
 	ofd, err := parser.NewOFD(input, parser.Options{
-		PageCacheCapacity: conv.pageCacheCapacity,
-		PageCacheBytes:    conv.pageCacheBytes,
+		PageCacheCapacity:         conv.pageCacheCapacity,
+		PageCacheBytes:            conv.pageCacheBytes,
+		SkipSignatureVerification: true,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("解析OFD失败: %w", err)
