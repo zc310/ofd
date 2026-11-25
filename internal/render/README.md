@@ -6,6 +6,21 @@
 构造统一使用 `NewDocument(background, doc, dpi)`，`dpi <= 0` 使用默认 96 DPI。
 指定分辨率使用 `geom.DPI(...)`；它影响离屏栅格化和替代图像选择，不改变页面物理尺寸。
 
+## 文档绘制代码导航
+
+| 文件 | 职责 |
+| --- | --- |
+| `document.go` | 文档状态、构造、视图、字体回退配置与关闭管理 |
+| `document_page.go` | 页面绘制入口、页面租约、可见性、预算与叠放顺序 |
+| `document_layer.go` | 图层过滤、图元分发与绘制参数继承 |
+| `document_annotation.go` | 注解外观、相对位置与高亮透明度 |
+| `document_template.go` | 模板绘制、资源作用域与表面缓存 |
+| `document_seal.go` | 印章绘制、子文档缓存与资源释放 |
+
+图元绘制细节分别位于 `document_text*.go`、`document_path.go`、
+`document_image.go` 和 `document_composite*.go`；
+`document_content.go` 负责文字来源遍历，`document_text_layout.go` 负责文字布局查询。
+
 ## 文字查询
 
 新调用统一使用返回 error 的 `QueryTextLayouts(page, TextQueryOptions)` 或

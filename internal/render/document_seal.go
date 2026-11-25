@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"log/slog"
 	"math"
 	"sync"
 
@@ -19,6 +20,15 @@ import (
 	seallayout "github.com/zc310/ofd/internal/render/layout/seal"
 	"github.com/zc310/ofd/pkg/spec"
 )
+
+func (p *Document) drawSealsWithBudget(ctx DrawContext, pageID spec.StID, pb spec.StBox, budget *renderBudget) {
+	for _, info := range p.GetSeals(pageID) {
+		if err := p.sealWithBudget(ctx, info, pb, budget); err != nil {
+			slog.Debug("绘制印章失败", "page_id", pageID, "error", err)
+			budget.diagnose("seal_failed", err.Error(), 0)
+		}
+	}
+}
 
 func (p *Document) Seal(ctx DrawContext, info *parser.SealInfo, pb spec.StBox) error {
 	if err := p.beginOperation(); err != nil {

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"log/slog"
 	"sync"
 	"sync/atomic"
 
@@ -10,6 +11,46 @@ import (
 	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/pkg/spec"
 )
+
+func (p *Document) Template(ctx DrawContext, template spec.Template, pb spec.StBox) {
+	if p.beginOperation() != nil {
+		return
+	}
+	defer p.operations.Done()
+	var budget renderBudget
+	budget.reset()
+	p.template(ctx, template, pb, &budget)
+}
+
+// TemplateForeground 按页面引用、模板声明、默认 Background 的顺序确定叠放位置。
+func (p *Document) TemplateForeground(template spec.Template) bool {
+	order := template.ZOrder
+	if order == "" {
+		for _, definition := range p.CommonData.TemplatePages {
+			if definition.ID == spec.StID(template.TemplateID) {
+				order = definition.ZOrder
+				break
+			}
+		}
+	}
+	return order == "Foreground"
+}
+
+func (p *Document) template(ctx DrawContext, template spec.Template, pb spec.StBox, budget *renderBudget) {
+	templateContent, scope, release, err := p.templateScope(spec.StID(template.TemplateID))
+	if err != nil {
+		slog.Debug("读取模板页失败", "template_id", template.TemplateID, "error", err)
+		budget.diagnose("template_load_failed", err.Error(), spec.StID(template.TemplateID))
+		return
+	}
+	defer release()
+	if templateContent != nil && templateContent.Content != nil {
+		if scope.drawCachedTemplate(ctx, templateContent, pb, budget) {
+			return
+		}
+		scope.drawLayersWithBudget(ctx, templateContent.Content.Layer, pb, budget)
+	}
+}
 
 const templateScopeCapacity = 8
 
