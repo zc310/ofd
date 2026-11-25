@@ -1,6 +1,6 @@
 ---
 name: ofd-cli
-description: 使用 OFD Go Toolkit 命令行工具转换 OFD/PDF/图片/Office 文档、提取文字、创建合并拆分 OFD、校验分析文档、比较版本、抽取发票和处理加解密。用户需要处理 .ofd 文件或调用 ofd-converter、ofd-creator、ofd-validator、ofd-analyzer、ofd-compare、ofd-invoice、ofd-crypt 等 CLI 时使用。
+description: 用户需要通过命令行处理 .ofd 文件时使用。支持将 PDF、图片、Office 或 Markdown 转为 OFD，将 OFD 导出为 PDF、图片或可编辑文档，以及创建、合并、拆分、校验、分析、版本对比、发票提取、归档、加解密、签名和制章。
 ---
 
 # OFD 命令行工具
@@ -8,8 +8,8 @@ description: 使用 OFD Go Toolkit 命令行工具转换 OFD/PDF/图片/Office �
 ## 执行流程
 
 1. 确认输入路径、目标格式、页范围和输出位置；保留原件，默认写入新的文件或目录。
-2. 根据下表选择工具，先执行该工具的 `--help`；子命令另查 `<工具> <子命令> --help`。使用 `--version` 确认本机版本，不假设所有发行版支持相同选项。
-3. 只读所需工具的 README，不必一次加载所有文档。不确定参数时查帮助，不猜选项。
+2. 根据下表选择工具。需要确认参数时运行 `<工具> --help` 或 `<工具> <子命令> --help`。本机选项与示例不一致时，用 `--version` 核对版本，以本机帮助为准。
+3. 需要清单字段、外部依赖或报告字段说明时，查对应工具的 README。
 4. 执行命令并分别保留退出码、stdout 和 stderr。机器处理优先 JSON；诊断不能合并进 JSON 或二进制产物。
 5. 检查退出码和实际产物；必要时校验生成的 OFD、抽查页面或核对提取文字。向用户说明产物路径、警告和未完成项。
 
@@ -31,11 +31,30 @@ description: 使用 OFD Go Toolkit 命令行工具转换 OFD/PDF/图片/Office �
 
 ## 环境准备
 
-优先使用已安装的 CLI。缺失时，先说明所需工具与依赖；不要自动下载程序、安装系统软件或修改全局配置。
+先检查所需 CLI 是否可用；已有工具可满足任务时直接使用。缺失时，按以下方式安装当前任务所需的工具，不必安装整套程序。
 
-- 预编译程序见 [发布包指南](docs/RELEASE-ASSETS.md)。
-- 在本仓库根目录可用 `go run ./cmd/ofd-converter --help` 等方式运行源码；Go 版本以 `go.mod` 为准。
-- 需要准确区分退出码的自动化脚本应使用编译后的程序，`go run` 不会原样保留被运行程序的非零退出码。例如 `go build -o /path/to/bin/ofd-converter ./cmd/ofd-converter`。
+```bash
+command -v ofd-converter
+go version
+```
+
+有 Go 环境且网络可用时，可直接用 `go install` 安装。Go 版本要求以目标源码的 `go.mod` 为准。
+
+```bash
+# 没有本地源码：安装远程 main 分支
+go install github.com/zc310/ofd/cmd/ofd-converter@main
+
+# 已有本仓库：在仓库根目录安装当前检出的源码
+go install ./cmd/ofd-converter
+```
+
+以上两种方式选其一；其他工具将 `ofd-converter` 替换为工具选择表中的命令名。用户指定版本或提交时，用相应版本或提交替换 `@main`；`main` 会变化，需要复现时记录实际安装的源码版本。
+
+程序安装到 `go env GOBIN` 指定的目录；未设置时，使用 `go env GOPATH` 首个目录下的 `bin`。安装成功但命令仍找不到时，使用该目录下程序的绝对路径，无需修改全局 `PATH` 或 shell 配置。运行安装后的 `<工具> --version` 和 `<工具> --help` 确认程序可用。
+
+- 没有 Go 环境时，按 [发布包指南](docs/RELEASE-ASSETS.md) 下载匹配操作系统和架构的预编译程序，解压到任务目录并通过绝对路径调用。仅有本技能文件时，可查阅 [在线发布包指南](https://github.com/zc310/ofd/blob/main/docs/RELEASE-ASSETS.md)。
+- 在本仓库根目录也可用 `go run ./cmd/ofd-converter --help` 等方式运行源码。需要准确区分退出码时应使用编译后的程序，`go run` 不会原样保留被运行程序的非零退出码。可执行 `mkdir -p /tmp/ofd/cli/bin`，再用 `go build -o /tmp/ofd/cli/bin/ofd-converter ./cmd/ofd-converter` 构建并通过绝对路径调用。
+- 安装或构建失败时，根据诊断处理网络、权限或 Go 版本问题；无法解决时说明阻碍，不无条件重试。安装系统软件或修改全局配置需要用户授权。
 - 常规 OFD 导出 PDF/图片，以及 PDF、CSV/TSV 导入使用 Go 实现；Office 需要 LibreOffice，HTML/MHTML/EML/SVG 需要 Chrome/Chromium，XPS 需要 `xpstopdf`，图片 OCR 需要 Tesseract 和对应语言包。
 - 外部依赖、字体与构建细节见 [构建指南](docs/BUILDING.md)。遇到缺失依赖，说明具体缺项，不通过反复重试掩盖问题。
 
@@ -60,8 +79,9 @@ ofd-converter input.ofd output.txt
 ofd-converter input.ofd output.md
 ofd-converter input.ofd output.docx
 
-# PDF、CSV、Office 转 OFD；Office 需要 LibreOffice
+# PDF、Markdown、CSV、Office 转 OFD（Office 需要 LibreOffice）
 ofd-converter input.pdf output.ofd
+ofd-converter notes.md notes.ofd
 ofd-converter inventory.csv inventory.ofd
 ofd-converter input.docx output.ofd
 
@@ -72,7 +92,7 @@ ofd-converter --format pdf --overwrite=false --input-dir inputs --output-dir out
 - `--page` 是多文档体合并后的全局页码，`0` 表示全部；仅在帮助列明的 OFD 导出方向生效。
 - `--dpi` 影响栅格输出，不改变矢量 PDF 的分辨率；`--landscape` 不会旋转 OFD 转 PDF 的页面。
 - 文字导出不等于 OCR；扫描件可能没有可提取文字。`--ocr` 用于图片导入 OFD，不是通用的 OFD OCR 开关。
-- 批量转换默认会覆盖输出，必须显式使用 `--overwrite=false`，或在用户要求跳过已有产物时改用 `--skip-existing`；两者不能同时使用。
+- 批量转换默认覆盖输出。要保留已有文件，选择 `--overwrite=false` 将同名冲突计为失败，或选择 `--skip-existing` 跳过已有文件并继续。两个选项互斥。
 
 ### 校验、分析与对比
 
