@@ -52,7 +52,7 @@ suite.group('两端内容与桌面版本');
 immediate.configure();
 suite.check(immediate.aboutFields.size === 0, '浏览器保留 HTML 中的 WASM、回退字体和移动端说明');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-suite.check(html.includes('关于 OFD WASM 阅读器') && html.includes('id="about-description"')
+suite.check(html.includes('关于 OFD 在线阅读器') && html.includes('id="about-description"')
   && html.includes('id="about-fonts"') && html.includes('id="about-platform-feature"')
   && html.includes('id="about-technology"'), '共享 HTML 提供两端共用的关于字段');
 const brand = /<div class="brand">([\s\S]*?)<\/div>/.exec(html)?.[1] || '';

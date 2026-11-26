@@ -4,26 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172033">
-  <meta name="description" content="OFD 文档在浏览器中直接查看的 WebAssembly 阅读器，支持页面缩放、缩略图、文字搜索与复制、打印与 PDF/PNG/JPG/TXT 导出，无需安装插件。">
+  <meta name="description" content="OFD 在线阅读器，在浏览器中直接查看 OFD 文件，支持缩放、缩略图、文字搜索与复制、打印及导出 PDF、PNG、JPG 和 TXT，无需安装插件。">
   <meta name="keywords" content="OFD,OFD 阅读器,OFD 在线查看,WASM,WebAssembly,国产版式文件,版式文档,文档浏览,PDF 转换">
   <meta name="author" content="zc310/ofd">
-  <meta name="application-name" content="OFD WASM 阅读器">
+  <meta name="application-name" content="OFD 在线阅读器">
   <meta name="robots" content="index, follow">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="OFD WASM 阅读器">
-  <meta property="og:description" content="基于 WebAssembly 的 OFD 文档阅读器，在浏览器中直接查看、搜索、打印和导出 OFD 版式文件。">
+  <meta property="og:title" content="OFD 在线阅读器 - 在线查看、搜索与导出 OFD 文件">
+  <meta property="og:description" content="在浏览器中直接查看、搜索、打印和导出 OFD 文件，无需安装插件。">
   <meta property="og:locale" content="zh_CN">
   <meta name="twitter:card" content="summary">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preload" href="material-symbols-outlined-subset.woff2" as="font" type="font/woff2" crossorigin>
-  <title>OFD WASM 阅读器</title>
+  <title>OFD 在线阅读器 - 在线查看、搜索与导出 OFD 文件</title>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    "name": "OFD WASM 阅读器",
-    "alternateName": "OFD 在线阅读器",
+    "name": "OFD 在线阅读器",
+    "alternateName": "OFD 阅读器",
     "applicationCategory": "WebApplication",
     "operatingSystem": "Web",
     "inLanguage": "zh-CN",
@@ -768,13 +768,13 @@
 <body>
   <noscript>
     <main style="margin: 24px; font-family: system-ui, sans-serif; line-height: 1.7;">
-      <h1>OFD WASM 阅读器</h1>
-      <p>OFD WASM 阅读器是基于 WebAssembly 的 OFD 文档阅读器，可直接在浏览器中查看、搜索、打印和导出 OFD 版式文件（中华人民共和国国家版式文档格式）。</p>
+      <h1>OFD 在线阅读器</h1>
+      <p>OFD 在线阅读器是基于 WebAssembly 的 OFD 文档阅读器，可直接在浏览器中查看、搜索、打印和导出 OFD 版式文件（中华人民共和国国家版式文档格式）。</p>
       <p>本页面需要启用 JavaScript 才能运行。启用 JavaScript 后，点击“打开文件”或直接将 OFD 文件拖入页面即可开始阅读。</p>
     </main>
   </noscript>
   <section id="startup-screen" class="startup-screen" aria-live="polite" aria-label="正在准备阅读器">
-    <h1>OFD WASM 阅读器</h1>
+    <h1>OFD 在线阅读器</h1>
     <p id="startup-message">正在加载 WASM 模块...</p>
     <progress id="startup-progress" max="2" value="0"></progress>
     <span id="startup-progress-label">[1/2] 加载 WASM 模块</span>
@@ -1011,7 +1011,7 @@
   </dialog>
   <dialog id="about-dialog" class="about-dialog" aria-labelledby="about-title">
     <div class="about-content">
-      <h2 id="about-title" tabindex="-1">关于 OFD WASM 阅读器</h2>
+      <h2 id="about-title" tabindex="-1">关于 OFD 在线阅读器</h2>
       <div class="about-info">
         <p><strong>版本：</strong><a id="version-link" href="https://github.com/zc310/ofd" target="_blank" rel="noopener noreferrer" style="color: #2476bd; text-decoration: none;">加载中…</a></p>
         <p><strong>说明：</strong><span id="about-description">基于 WebAssembly 的 OFD 文档阅读器，支持在浏览器中直接查看 OFD 格式文件。</span></p>
