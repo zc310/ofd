@@ -9,9 +9,11 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	wpng "github.com/woozymasta/png"
 )
 
-// 两条渲染路径与各公开入口都应传递压缩级别，默认输出保持级别 7，解码像素无损。
+// 两条渲染路径与各公开入口都应传递压缩级别，默认使用编码器默认值，解码像素无损。
 func TestPNGCompressionLevelsPreservePixelsAcrossEntryPointsAndBackends(t *testing.T) {
 	input := conversionOutputFixture(t, 1)
 	documents, ofd, err := parseRenderDocuments(input, newConverter(t.Context()))
@@ -64,8 +66,19 @@ func TestPNGCompressionLevelsPreservePixelsAcrossEntryPointsAndBackends(t *testi
 					}
 					outputs[level] = bytes.Clone(output.Bytes())
 				}
-				if !bytes.Equal(outputs[-1], outputs[0]) || !bytes.Equal(outputs[0], outputs[7]) {
-					t.Fatal("省略压缩级别或设置 0 时应使用级别 7")
+				if !bytes.Equal(outputs[-1], outputs[0]) {
+					t.Fatal("省略压缩级别应与设置 0 的输出一致")
+				}
+				decoded, err := png.Decode(bytes.NewReader(outputs[0]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var expected bytes.Buffer
+				if err := (&wpng.Encoder{}).Encode(&expected, decoded); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(outputs[0], expected.Bytes()) {
+					t.Fatal("级别 0 应使用 PNG 编码器的默认压缩级别")
 				}
 				if bytes.Equal(outputs[1], outputs[9]) {
 					t.Fatal("级别 1 与 9 的输出完全相同，压缩选项可能未传递到编码器")

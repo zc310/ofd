@@ -7,6 +7,11 @@
 
 ## 未发布
 
+- **调整 PNG 默认压缩级别**：移除 `converter.DefaultPNGCompressionLevel`；
+  引用该常量的调用方请改用 `converter.PNGCompressionLevel(7)` 保留原有压缩级别，
+  或使用 `converter.PNGCompressionLevel(0)` 采用编码器默认值。
+  CLI 如需保留原有压缩级别，请设置 `--png-compression-level 7`。
+
 - **移除实验性 pdfcpu PDF 写入后端**：从源码构建时请移除 `-tags pdfcpu`；
   PDF 导出统一使用默认 canvas 写入器。PDF 导入及其 pdfcpu 依赖不受影响。
 

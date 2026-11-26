@@ -87,20 +87,19 @@ func newConverter(ctx context.Context, options ...Option) *Converter {
 		ctx = context.Background()
 	}
 	conv := &Converter{
-		ctx:                 ctx,
-		dpi:                 defaultConverter.dpi,
-		format:              defaultConverter.format,
-		imageOCRLanguage:    "chi_sim+eng",
-		htmlImageFormat:     defaultConverter.htmlImageFormat,
-		bgColor:             defaultConverter.bgColor,
-		page:                defaultConverter.page,
-		thumbnail:           defaultConverter.thumbnail,
-		pageCacheCapacity:   defaultConverter.pageCacheCapacity,
-		pageCacheBytes:      defaultConverter.pageCacheBytes,
-		pdfParallel:         false,
-		pngCompressionLevel: DefaultPNGCompressionLevel,
-		paper:               DefaultPaper(),
-		printBackground:     true,
+		ctx:               ctx,
+		dpi:               defaultConverter.dpi,
+		format:            defaultConverter.format,
+		imageOCRLanguage:  "chi_sim+eng",
+		htmlImageFormat:   defaultConverter.htmlImageFormat,
+		bgColor:           defaultConverter.bgColor,
+		page:              defaultConverter.page,
+		thumbnail:         defaultConverter.thumbnail,
+		pageCacheCapacity: defaultConverter.pageCacheCapacity,
+		pageCacheBytes:    defaultConverter.pageCacheBytes,
+		pdfParallel:       false,
+		paper:             DefaultPaper(),
+		printBackground:   true,
 	}
 
 	for _, opt := range options {

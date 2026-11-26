@@ -241,7 +241,7 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVar(&opts.htmlFormat, "html-format", opts.htmlFormat, "HTML 页面格式: png, jpg, svg")
 	flags.BoolVar(&opts.noHTMLTextLayer, "no-html-text-layer", false, "OFD 转 HTML 时不输出透明文字层（默认输出，文字因此可选中、可查找、可朗读）")
 	flags.IntVar(&opts.dpi, "dpi", opts.dpi, "输出分辨率 (1-1200)")
-	flags.IntVar(&opts.pngCompressionLevel, "png-compression-level", converter.DefaultPNGCompressionLevel, "PNG 无损压缩级别 (1-9；1 优先速度，9 优先压缩率；0 使用默认 7)")
+	flags.IntVar(&opts.pngCompressionLevel, "png-compression-level", 0, "PNG 无损压缩级别 (1-9；1 优先速度，9 优先压缩率；0 使用编码器默认级别)")
 	flags.BoolVar(&opts.pdfLossyImages, "pdf-lossy-images", false, "OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 75），透明蒙版仍无损保存；默认关闭")
 	flags.StringVar(&opts.rasterBackend, "raster-backend", "", "PNG/JPG 栅格后端: canvas；缺省 canvas(矢量表面光栅化)")
 	flags.IntVar(&opts.page, "page", opts.page, "指定全局页码 (从 1 开始)，0 表示全部文档体页面")
@@ -386,7 +386,7 @@ func normalizeConverterArgs(args []string) []string {
 
 func run(opts *options) error {
 	if opts.pngCompressionLevel < 0 || opts.pngCompressionLevel > 9 {
-		return usageErrorf("png-compression-level 必须为 1-9（0 使用默认级别 %d）", converter.DefaultPNGCompressionLevel)
+		return usageErrorf("png-compression-level 必须为 0-9（0 使用编码器默认级别）")
 	}
 	if _, err := opts.csvOptions.Normalize(); err != nil {
 		return usageError(err)

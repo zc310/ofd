@@ -17,7 +17,7 @@ import (
 
 func TestPNGCompressionFlagDefaultsAndLegacySyntax(t *testing.T) {
 	defaults, err := parseArgs([]string{"input.ofd"})
-	if err != nil || defaults.pngCompressionLevel != converter.DefaultPNGCompressionLevel {
+	if err != nil || defaults.pngCompressionLevel != 0 {
 		t.Fatalf("默认 PNG 压缩级别错误：options=%+v err=%v", defaults, err)
 	}
 	for _, flag := range []string{"--png-compression-level=1", "-png-compression-level=1"} {
