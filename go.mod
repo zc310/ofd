@@ -12,7 +12,7 @@ require (
 	github.com/beevik/etree v1.8.1
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
-	github.com/chromedp/cdproto v0.160.8
+	github.com/chromedp/cdproto v0.160.10
 	github.com/chromedp/chromedp v0.24.0
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/emmansun/gmsm v0.45.4

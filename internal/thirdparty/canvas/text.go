@@ -1186,6 +1186,13 @@ func (t *Text) RenderTo(r Renderer, m Matrix, resolution Resolution) {
 
 func (t *Text) renderLineTo(r Renderer, m Matrix, resolution Resolution, index int, renderText, renderDeco bool) {
 	line := t.lines[index]
+	// 装饰线可以合并并修改相邻 span；普通绘制只借用缓存的不可变轮廓。
+	mutable := false
+	if renderDeco {
+		for _, span := range line.spans {
+			mutable = mutable || len(span.Face.Deco) != 0
+		}
+	}
 	ps := make([]*Path, len(line.spans))
 	xs := make([]float64, len(line.spans))
 	ys := make([]float64, len(line.spans))
@@ -1203,7 +1210,10 @@ func (t *Text) renderLineTo(r Renderer, m Matrix, resolution Resolution, index i
 		xs[i] = x
 		ys[i] = y
 		if span.IsText() {
-			ps[i], _ = span.Face.toPath(span.Glyphs, span.Face.PPEM(resolution))
+			ps[i], _ = span.Face.readOnlyPath(span.Glyphs, span.Face.PPEM(resolution))
+			if mutable {
+				ps[i] = ps[i].Copy()
+			}
 		}
 	}
 

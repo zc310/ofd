@@ -201,7 +201,7 @@ func TestSeamStampEndToEndRendersOnCorrectEdge(t *testing.T) {
 					t.Fatalf("页面 %v 印章数 = %d, 期望 %d", page.ID, len(seals), len(expectedEdges))
 				}
 				doc := NewDocument(canvas.White, document, geom.DPI(96))
-				raster, err := doc.RasterizePage(page, BackendCanvas, geom.DPI(96))
+				raster, err := doc.RasterizePage(page, BackendCanvas, geom.DPI(96), nil)
 				if err != nil {
 					t.Fatalf("页面 %v 渲染失败: %v", page.ID, err)
 				}

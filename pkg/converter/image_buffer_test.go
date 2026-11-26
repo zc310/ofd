@@ -26,48 +26,53 @@ func TestImageWriterRetainedPagesStayIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, thumbnail := range []int{0, 8} {
-		for _, withFile := range []bool{false, true} {
-			var images []image.Image
-			var snapshots []*image.RGBA
-			opts := []Option{PNG(), DPI(25.4), Thumbnail(thumbnail), ImageWriter(func(_ int, img image.Image) error {
-				images = append(images, img)
-				copyImage := image.NewRGBA(img.Bounds())
-				draw.Draw(copyImage, copyImage.Bounds(), img, img.Bounds().Min, draw.Src)
-				snapshots = append(snapshots, copyImage)
-				return nil
-			})}
-			if withFile {
-				opts = append(opts, Writer(func(int) (io.WriteCloser, error) {
-					return testWriteCloser{Writer: io.Discard}, nil
-				}))
-			}
-			if err := Image(t.Context(), input, opts...); err != nil {
-				t.Fatal(err)
-			}
-			if len(images) != 2 || images[0] == images[1] {
-				t.Fatalf("thumbnail=%d file=%v：回调未得到两张独立图像", thumbnail, withFile)
-			}
-			if bytes.Equal(snapshots[0].Pix, snapshots[1].Pix) {
-				t.Fatal("留存样例的两页内容应不同")
-			}
-			for i, img := range images {
-				got := image.NewRGBA(img.Bounds())
-				draw.Draw(got, got.Bounds(), img, img.Bounds().Min, draw.Src)
-				if !bytes.Equal(got.Pix, snapshots[i].Pix) {
-					t.Fatalf("thumbnail=%d file=%v：第 %d 页图像被后续渲染改写", thumbnail, withFile, i+1)
+	for _, backend := range []string{"", render.BackendCanvas} {
+		for _, thumbnail := range []int{0, 8} {
+			for _, withFile := range []bool{false, true} {
+				var images []image.Image
+				var snapshots []*image.RGBA
+				opts := []Option{PNG(), DPI(25.4), Thumbnail(thumbnail), ImageWriter(func(_ int, img image.Image) error {
+					images = append(images, img)
+					copyImage := image.NewRGBA(img.Bounds())
+					draw.Draw(copyImage, copyImage.Bounds(), img, img.Bounds().Min, draw.Src)
+					snapshots = append(snapshots, copyImage)
+					return nil
+				})}
+				if backend != "" {
+					opts = append(opts, RasterBackend(backend))
 				}
-			}
-			// 即使两个 image 指针不同，也不能共享同一底层像素缓冲。
-			second, ok := images[1].(draw.Image)
-			if !ok {
-				t.Fatalf("回调图像不可写: %T", images[1])
-			}
-			draw.Draw(second, second.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
-			first := image.NewRGBA(images[0].Bounds())
-			draw.Draw(first, first.Bounds(), images[0], images[0].Bounds().Min, draw.Src)
-			if !bytes.Equal(first.Pix, snapshots[0].Pix) {
-				t.Fatalf("thumbnail=%d file=%v：两页共享像素存储", thumbnail, withFile)
+				if withFile {
+					opts = append(opts, Writer(func(int) (io.WriteCloser, error) {
+						return testWriteCloser{Writer: io.Discard}, nil
+					}))
+				}
+				if err := Image(t.Context(), input, opts...); err != nil {
+					t.Fatal(err)
+				}
+				if len(images) != 2 || images[0] == images[1] {
+					t.Fatalf("thumbnail=%d file=%v：回调未得到两张独立图像", thumbnail, withFile)
+				}
+				if bytes.Equal(snapshots[0].Pix, snapshots[1].Pix) {
+					t.Fatal("留存样例的两页内容应不同")
+				}
+				for i, img := range images {
+					got := image.NewRGBA(img.Bounds())
+					draw.Draw(got, got.Bounds(), img, img.Bounds().Min, draw.Src)
+					if !bytes.Equal(got.Pix, snapshots[i].Pix) {
+						t.Fatalf("thumbnail=%d file=%v：第 %d 页图像被后续渲染改写", thumbnail, withFile, i+1)
+					}
+				}
+				// 即使两个 image 指针不同，也不能共享同一底层像素缓冲。
+				second, ok := images[1].(draw.Image)
+				if !ok {
+					t.Fatalf("回调图像不可写: %T", images[1])
+				}
+				draw.Draw(second, second.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
+				first := image.NewRGBA(images[0].Bounds())
+				draw.Draw(first, first.Bounds(), images[0], images[0].Bounds().Min, draw.Src)
+				if !bytes.Equal(first.Pix, snapshots[0].Pix) {
+					t.Fatalf("thumbnail=%d file=%v：两页共享像素存储", thumbnail, withFile)
+				}
 			}
 		}
 	}

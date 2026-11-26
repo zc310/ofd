@@ -198,7 +198,7 @@ func (c *Converter) renderDocuments(documents []*render.Document) error {
 		// PNG/JPEG 指定了栅格后端时直接经 RasterizePage 取图，跳过 canvas
 		// 矢量表面的创建与光栅化。
 		if c.useRasterBackend() {
-			img, err := page.document.RasterizePage(page.document.Pages[page.pageIndex], c.rasterBackend, c.dpi)
+			img, err := page.document.RasterizePage(page.document.Pages[page.pageIndex], c.rasterBackend, c.dpi, reusable)
 			if err != nil {
 				return fmt.Errorf("处理第%d页失败: %w", page.pageNumber, err)
 			}

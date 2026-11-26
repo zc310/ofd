@@ -30,7 +30,12 @@ func newCanvasRasterBackend(width, height float64, resolution geom.Resolution) *
 
 // Raster 按创建时指定的分辨率光栅化页面画布。
 func (b *canvasRasterBackend) Raster() *image.RGBA {
-	return rasterize(b.c, tcanvas.Resolution(b.resolution), tcanvas.DefaultColorSpace, nil)
+	return b.RasterTo(nil)
+}
+
+// RasterTo 复用调用方独占的输出缓冲。
+func (b *canvasRasterBackend) RasterTo(dst *image.RGBA) *image.RGBA {
+	return rasterize(b.c, tcanvas.Resolution(b.resolution), tcanvas.DefaultColorSpace, dst)
 }
 
 // CanvasScene 返回后端累积的 canvas 页面记录。GPU 等外部渲染器可直接重放

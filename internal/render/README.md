@@ -6,6 +6,22 @@
 构造统一使用 `NewDocument(background, doc, dpi)`，`dpi <= 0` 使用默认 96 DPI。
 指定分辨率使用 `geom.DPI(...)`；它影响离屏栅格化和替代图像选择，不改变页面物理尺寸。
 
+`RasterizePage(page, backend, resolution, dst)` 的 `dst` 为 nil 时分配新图像，非 nil 时
+复用调用方独占的 RGBA 缓冲；`RasterizePageWithReport` 的同名参数采用相同约定。
+返回图片使用完毕后才能将同一缓冲用于下一页；默认转换器的文件输出和缩略图路径会复用
+缓冲，允许回调留存的原尺寸图片仍独立分配。
+
+```go
+// doc 在全部绘制完成后 Close；每个并发调用使用独立缓冲。
+var buffer image.RGBA
+img, err := doc.RasterizePage(page, render.BackendCanvas, geom.DPI(150), &buffer)
+if err != nil {
+	return err
+}
+// 在下一次复用 buffer 前同步消费 img。
+return png.Encode(output, img)
+```
+
 ## 文档绘制代码导航
 
 | 文件 | 职责 |

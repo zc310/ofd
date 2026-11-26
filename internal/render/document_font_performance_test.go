@@ -28,7 +28,7 @@ func TestIntroPage5CFFCounterMaskRenders(t *testing.T) {
 	if len(doc.Pages) < 5 {
 		t.Fatal("样例不足 5 页")
 	}
-	if _, err := doc.RasterizePage(doc.Pages[4], BackendCanvas, geom.DPI(150)); err != nil {
+	if _, err := doc.RasterizePage(doc.Pages[4], BackendCanvas, geom.DPI(150), nil); err != nil {
 		t.Fatal(err)
 	}
 }

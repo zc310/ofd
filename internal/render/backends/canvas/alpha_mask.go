@@ -62,7 +62,7 @@ func (r *alphaMaskRenderer) RenderPath(path *tcanvas.Path, style tcanvas.Style, 
 	spanner := alphaCoverageSpanner{image: r.image, alpha: fillAlpha}
 	scanner := scanx.NewScanner(spanner, r.image.Rect.Dx(), r.image.Rect.Dy())
 	scanner.SetWinding(style.FillRule == tcanvas.NonZero)
-	path.Copy().Transform(matrix).ToScanxScanner(scanner, float64(r.image.Rect.Dy()), r.resolution)
+	path.ToScanxScannerTransform(scanner, float64(r.image.Rect.Dy()), r.resolution, matrix)
 	scanner.Draw()
 }
 

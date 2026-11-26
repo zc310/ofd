@@ -180,7 +180,7 @@ func TestPDFJPXImagesWithICCBasedColorSpaceDecode(t *testing.T) {
 	defer ofd.Close()
 	renderedDocument := render.NewDocument(color.White, ofd.Documents[0], 0)
 	defer renderedDocument.Close()
-	raster, err := renderedDocument.RasterizePage(ofd.Documents[0].Pages[0], render.BackendCanvas, geom.DPMM(4))
+	raster, err := renderedDocument.RasterizePage(ofd.Documents[0].Pages[0], render.BackendCanvas, geom.DPMM(4), nil)
 	if err != nil {
 		t.Fatalf("rasterize converted page: %v", err)
 	}

@@ -806,7 +806,7 @@ func TestImageEffectsRenderBorderMaskAndSubstitution(t *testing.T) {
 	}
 	defer ofd.Close()
 	doc := NewDocument(canvas.Transparent, ofd.Documents[0], geom.DPI(72))
-	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(72))
+	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(72), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +880,7 @@ func TestImageNegativeYCTMRendersFlipped(t *testing.T) {
 	defer ofd.Close()
 
 	doc := NewDocument(canvas.Transparent, ofd.Documents[0], geom.DPI(96))
-	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(96))
+	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(96), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -967,7 +967,7 @@ func TestImageBorderRoundedCornerStrokedOutward(t *testing.T) {
 	}
 	defer ofd.Close()
 	doc := NewDocument(canvas.Transparent, ofd.Documents[0], geom.DPI(dpi))
-	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(dpi))
+	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(dpi), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1035,7 +1035,7 @@ func TestImageClipKeepsRoundedCornersWithinBoundary(t *testing.T) {
 	}
 	defer ofd.Close()
 	doc := NewDocument(canvas.Transparent, ofd.Documents[0], geom.DPI(dpi))
-	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(dpi))
+	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(dpi), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1183,7 +1183,7 @@ func TestImageClipWithDegenerateCTMDoesNotPanic(t *testing.T) {
 	if err := pdf.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(96)); err != nil {
+	if _, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(96), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1219,7 +1219,7 @@ func TestImageObjectAlphaRendersTranslucent(t *testing.T) {
 	defer ofd.Close()
 
 	doc := NewDocument(canvas.Transparent, ofd.Documents[0], geom.DPI(96))
-	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(96))
+	raster, err := doc.RasterizePage(doc.Pages[0], BackendCanvas, geom.DPI(96), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

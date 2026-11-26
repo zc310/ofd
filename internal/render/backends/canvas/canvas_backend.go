@@ -152,12 +152,8 @@ func (b *canvasBackend) DrawPath(x, y float64, p *geom.Path) {
 	b.ctx.DrawPath(x, y, canvasconv.ToCanvasPath(p))
 }
 
-// DrawClippedPath 仅为矢量表面记录原路径、当前样式及局部裁剪。
-// 非矢量输出或旧canvas依赖保留核心现有的轮廓求交流程。
+// DrawClippedPath 记录原路径、当前样式及局部裁剪；光栅回放使用覆盖率掩码。
 func (b *canvasBackend) DrawClippedPath(path, clip *geom.Path) bool {
-	if !b.vector {
-		return false
-	}
 	recorder, ok := b.ctx.Renderer.(interface {
 		RenderClippedPath(path *canvas.Path, style canvas.Style, matrix canvas.Matrix, clip *canvas.Path)
 	})

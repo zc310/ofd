@@ -45,6 +45,7 @@ type adaptiveRasterizer struct {
 
 	resolution canvas.Resolution
 	fastImages bool
+	pathMask   *textClipMask
 }
 
 func (r *adaptiveRasterizer) RenderPath(path *canvas.Path, style canvas.Style, matrix canvas.Matrix) {
@@ -144,6 +145,11 @@ func (r *adaptiveRasterizer) renderImageFast(dst *image.RGBA, img image.Image, m
 	// OFD 没有图像插值标志；避免极小栅格放大后变成大范围渐变。
 	if size.X*size.Y <= 64 && math.Min(sx, sy) >= 4 {
 		interp = draw.NearestNeighbor
+	}
+	// 稀疏离屏图只合成可能可见的目标窗口。保留源尺寸和矩阵，插值相位不变。
+	dst = sparseImageTarget(dst, img, aff3)
+	if dst.Bounds().Empty() {
+		return
 	}
 	interp.Transform(dst, aff3, img, img.Bounds(), draw.Over, nil)
 }

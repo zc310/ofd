@@ -82,7 +82,7 @@ func TestOFDSealDocumentCached(t *testing.T) {
 	doc := NewDocument(canvas.White, ofd.Documents[0], geom.DPI(96))
 	page := doc.Pages[0]
 	for i := range 2 {
-		if _, err := doc.RasterizePage(page, BackendCanvas, geom.DPI(96)); err != nil {
+		if _, err := doc.RasterizePage(page, BackendCanvas, geom.DPI(96), nil); err != nil {
 			t.Fatalf("第 %d 次渲染失败: %v", i+1, err)
 		}
 	}
@@ -413,14 +413,14 @@ func TestOFDSealClipKeepsVectorOrientation(t *testing.T) {
 	box := annot.Boundary
 
 	// 基准：直接矢量绘制。
-	base, err := NewDocument(canvas.White, ofd.Documents[0], geom.DPI(dpi)).RasterizePage(page, BackendCanvas, geom.DPI(dpi))
+	base, err := NewDocument(canvas.White, ofd.Documents[0], geom.DPI(dpi)).RasterizePage(page, BackendCanvas, geom.DPI(dpi), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// 被测：Clip 等于 Boundary，强制走栅格化裁剪路径，显示内容应完全一致。
 	annot.Clip = box
 	defer func() { annot.Clip = spec.StBox{} }()
-	clipped, err := NewDocument(canvas.White, ofd.Documents[0], geom.DPI(dpi)).RasterizePage(page, BackendCanvas, geom.DPI(dpi))
+	clipped, err := NewDocument(canvas.White, ofd.Documents[0], geom.DPI(dpi)).RasterizePage(page, BackendCanvas, geom.DPI(dpi), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -205,6 +205,7 @@ var DefaultStyle = Style{
 // Renderer is an interface that renderers implement. It defines the size of the target (in mm) and functions to render paths, text objects and images.
 type Renderer interface {
 	Size() (float64, float64)
+	// RenderPath 接收只读路径；需要变换或保存可变几何时须先复制。
 	RenderPath(path *Path, style Style, m Matrix)
 	RenderText(text *Text, m Matrix)
 	RenderImage(img image.Image, m Matrix)

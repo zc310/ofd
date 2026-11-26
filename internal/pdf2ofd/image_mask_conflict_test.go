@@ -99,7 +99,7 @@ func TestPDFJPXConflictingBlackSoftMaskMatchesSourceBlueBackground(t *testing.T)
 	defer func() { _ = ofd.Close() }()
 	doc := render.NewDocument(color.White, ofd.Documents[0], 0)
 	defer doc.Close()
-	img, err := doc.RasterizePage(ofd.Documents[0].Pages[0], render.BackendCanvas, geom.DPMM(4))
+	img, err := doc.RasterizePage(ofd.Documents[0].Pages[0], render.BackendCanvas, geom.DPMM(4), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

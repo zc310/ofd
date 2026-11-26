@@ -105,12 +105,13 @@ func (r *Rasterizer) Resolution() canvas.Resolution {
 // RenderPath renders a path to the canvas using a style and a transformation matrix.
 func (r *Rasterizer) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix) {
 	var fill, stroke *canvas.Path
+	fillMatrix := m
 	if style.HasFill() {
-		// 直线段按原坐标扫描即可；图案回调仍使用独立的路径副本。
-		if m.IsIdentity() && !style.Fill.IsPattern() && path.IsFlat() {
-			fill = path
-		} else {
+		// 纯色和渐变直接只读扫描，图案回调保留已经变换的独立副本。
+		fill = path
+		if style.Fill.IsPattern() {
 			fill = path.Copy().Transform(m)
+			fillMatrix = canvas.Identity
 		}
 	}
 	if style.HasStroke() {
@@ -146,13 +147,13 @@ func (r *Rasterizer) RenderPath(path *canvas.Path, style canvas.Style, m canvas.
 				p = mInv.Dot(p)
 				return gradient.At(p.X, p.Y)
 			}))
-			fill.ToScanxScanner(r.scanner, float64(size.Y), r.resolution)
+			fill.ToScanxScannerTransform(r.scanner, float64(size.Y), r.resolution, fillMatrix)
 			r.scanner.Draw()
 		} else if style.Fill.IsColor() {
 			c := r.colorSpace.ToLinear(style.Fill.Color)
 			r.scanner.Clear()
 			r.scanner.SetColor(color.Color(r.Image.ColorModel().Convert(c)))
-			fill.ToScanxScanner(r.scanner, float64(size.Y), r.resolution)
+			fill.ToScanxScannerTransform(r.scanner, float64(size.Y), r.resolution, fillMatrix)
 			r.scanner.Draw()
 		}
 	}

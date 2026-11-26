@@ -32,13 +32,12 @@ func BenchmarkConvertPngPage1(b *testing.B) {
 		dpi := geom.DPI(dpiVal)
 		for _, name := range []string{render.BackendCanvas, giogpu.BackendName} {
 			b.Run(fmt.Sprintf("RasterizePage/%s_%.0fdpi", name, dpiVal), func(b *testing.B) {
-				doc, ofd := stress999Document(b, dpi)
-				defer ofd.Close()
+				doc := stress999Document(b, dpi)
 				page := doc.Pages[0]
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					if _, err := doc.RasterizePage(page, name, dpi); err != nil {
+					if _, err := doc.RasterizePage(page, name, dpi, nil); err != nil {
 						b.Fatal(err)
 					}
 				}
@@ -46,8 +45,7 @@ func BenchmarkConvertPngPage1(b *testing.B) {
 		}
 
 		b.Run(fmt.Sprintf("converter_Writer_%.0fdpi", dpiVal), func(b *testing.B) {
-			doc, ofd := stress999Document(b, dpi)
-			defer ofd.Close()
+			doc := stress999Document(b, dpi)
 			fw := func(int) (io.WriteCloser, error) { return discardWriterCloser{}, nil }
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -59,8 +57,7 @@ func BenchmarkConvertPngPage1(b *testing.B) {
 		})
 
 		b.Run(fmt.Sprintf("converter_ImageWriter_%.0fdpi", dpiVal), func(b *testing.B) {
-			doc, ofd := stress999Document(b, dpi)
-			defer ofd.Close()
+			doc := stress999Document(b, dpi)
 			iw := func(int, image.Image) error { return nil }
 			b.ReportAllocs()
 			b.ResetTimer()

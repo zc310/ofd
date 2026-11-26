@@ -106,7 +106,7 @@ func TestRenderReportCollectsMissingResourcesAndIsBounded(t *testing.T) {
 		}}})
 	}
 	page := parser.NewPage(models.PageContent{Area: &spec.PageArea{PhysicalBox: spec.StBox{Width: 20, Height: 20}}, Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{Items: items}}}}})
-	_, report, err := doc.RasterizePageWithReport(page, BackendCanvas, geom.DPI(25.4))
+	_, report, err := doc.RasterizePageWithReport(page, BackendCanvas, geom.DPI(25.4), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

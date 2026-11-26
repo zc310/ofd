@@ -59,7 +59,7 @@ func encodeTIFFDocuments(documents []*render.Document, output io.Writer, conv *C
 			return err
 		}
 		if conv.useRasterBackend() {
-			img, err := page.document.RasterizePage(page.document.Pages[page.pageIndex], conv.rasterBackend, conv.dpi)
+			img, err := page.document.RasterizePage(page.document.Pages[page.pageIndex], conv.rasterBackend, conv.dpi, nil)
 			if err != nil {
 				return fmt.Errorf("处理第%d页失败: %w", page.pageNumber, err)
 			}

@@ -80,7 +80,7 @@ func TestClosedDocumentRejectsPageDrawing(t *testing.T) {
 		if surface, err := document.Page(nil); err == nil || surface != nil {
 			t.Fatal("已关闭文档接受 Page")
 		}
-		if img, err := document.RasterizePage(nil, BackendCanvas, geom.DPI(96)); err == nil || img != nil {
+		if img, err := document.RasterizePage(nil, BackendCanvas, geom.DPI(96), nil); err == nil || img != nil {
 			t.Fatal("已关闭文档接受 RasterizePage")
 		}
 	}

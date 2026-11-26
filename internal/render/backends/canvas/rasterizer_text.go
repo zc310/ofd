@@ -29,6 +29,7 @@ type rasterTextClip struct {
 	rectangle  bool
 	mask       *textClipMask
 	textBounds canvas.Rect
+	sharedMask **textClipMask
 }
 
 func newRasterTextClip(r *adaptiveRasterizer, clip *canvas.Path) *rasterTextClip {
@@ -72,7 +73,12 @@ func (r *rasterTextClip) RenderPath(path *canvas.Path, style canvas.Style, matri
 				if r.mask != nil {
 					visible = r.mask.bounds.Add(visible)
 				}
-				r.mask = newTextClipMask(target, r.clip, visible, r.rectangle, r.resolution)
+				if r.sharedMask != nil {
+					r.mask = resetTextClipMask(*r.sharedMask, target, r.clip, visible, r.rectangle, r.resolution)
+					*r.sharedMask = r.mask
+				} else {
+					r.mask = newTextClipMask(target, r.clip, visible, r.rectangle, r.resolution)
+				}
 			}
 			r.mask.render(path, style, matrix, r.resolution)
 			return
@@ -117,26 +123,39 @@ func (r *rasterTextClip) RenderImage(img image.Image, matrix canvas.Matrix) {
 // 掩码只覆盖文字、裁剪与页面相交的像素范围；像素对齐的矩形直接使用 scanner scissor。
 // GB/T 33190—2016 §8.4：裁剪区外不受绘制影响；掩码逐 span 应用，保留叠加顺序。
 type textClipMask struct {
-	height  int
-	bounds  canvas.Rect
-	spanner *scanx.ImgSpanner
-	scanner *scanx.Scanner
+	height   int
+	bounds   canvas.Rect
+	spanner  *scanx.ImgSpanner
+	scanner  *scanx.Scanner
+	coverage *textMaskSpanner
 }
 
 func newTextClipMask(target *image.RGBA, clip *canvas.Path, bounds canvas.Rect, rectangle bool, resolution canvas.Resolution) *textClipMask {
+	return resetTextClipMask(nil, target, clip, bounds, rectangle, resolution)
+}
+
+// 连续路径裁剪复用扫描单元和行索引；每次重置裁剪覆盖率，不保留前一图元的掩码。
+func resetTextClipMask(result *textClipMask, target *image.RGBA, clip *canvas.Path, bounds canvas.Rect, rectangle bool, resolution canvas.Resolution) *textClipMask {
 	w, h := target.Bounds().Dx(), target.Bounds().Dy()
 	dpmm := resolution.DPMM()
 	x0, y0 := bounds.X0*dpmm, float64(h)-bounds.Y1*dpmm
 	x1, y1 := bounds.X1*dpmm, float64(h)-bounds.Y0*dpmm
 	rect := image.Rect(int(math.Floor(max(0, min(float64(w), x0)))), int(math.Floor(max(0, min(float64(h), y0)))),
 		int(math.Ceil(max(0, min(float64(w), x1)))), int(math.Ceil(max(0, min(float64(h), y1)))))
-	result := &textClipMask{height: h, bounds: bounds}
+	if result == nil {
+		result = &textClipMask{}
+	}
+	result.height, result.bounds = h, bounds
 	if rect.Empty() {
+		result.scanner = nil
 		return result
 	}
 	result.spanner = scanx.NewImgSpanner(target)
 	result.spanner.Op = draw.Over
-	var spanner scanx.Spanner = result.spanner
+	if result.coverage == nil {
+		result.coverage = &textMaskSpanner{}
+	}
+	*result.coverage = textMaskSpanner{ImgSpanner: result.spanner, bounds: rect}
 	// 字形范围的小数边界由字形扫描器保留覆盖率；只有裁剪边界需要 Alpha 掩码。
 	// GB/T 33190—2016 §8.4：快速路径仍须精确限制裁剪区外的绘制。
 	aligned := false
@@ -150,9 +169,13 @@ func newTextClipMask(target *image.RGBA, clip *canvas.Path, bounds canvas.Rect, 
 		surface := newAlphaMaskSurfacePixels(float64(rect.Dx())/dpmm, float64(rect.Dy())/dpmm, geom.Resolution(resolution), rect.Dx(), rect.Dy())
 		surface.SetFillColor(color.White)
 		surface.DrawPath(-float64(rect.Min.X)/dpmm, -float64(h-rect.Max.Y)/dpmm, clip)
-		spanner = textMaskSpanner{ImgSpanner: result.spanner, mask: surface.RasterAlpha(), bounds: rect}
+		result.coverage.mask = surface.RasterAlpha()
 	}
-	result.scanner = scanx.NewScanner(spanner, w, h)
+	if result.scanner == nil {
+		result.scanner = scanx.NewScanner(result.coverage, w, h)
+	} else {
+		result.scanner.SetBounds(w, h)
+	}
 	result.scanner.SetClip(rect)
 	return result
 }
@@ -173,7 +196,7 @@ func (m *textClipMask) render(path *canvas.Path, style canvas.Style, matrix canv
 	} else {
 		m.spanner.SetColor(style.Fill.Color)
 	}
-	path.Copy().Transform(matrix).ToScanxScanner(m.scanner, float64(m.height), resolution)
+	path.ToScanxScannerTransform(m.scanner, float64(m.height), resolution, matrix)
 	m.scanner.Draw()
 }
 
@@ -186,6 +209,9 @@ type textMaskSpanner struct {
 
 func (s textMaskSpanner) GetSpanFunc() scanx.SpanFunc {
 	span := s.ImgSpanner.GetSpanFunc()
+	if s.mask == nil {
+		return span
+	}
 	return func(y, x0, x1 int, coverage uint32) {
 		offset := (y-s.bounds.Min.Y)*s.mask.Stride - s.bounds.Min.X
 		for x := x0; x < x1; {

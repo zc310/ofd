@@ -1,6 +1,7 @@
 package backends_test
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -25,18 +26,27 @@ import (
 const stress999Path = "../../../testdata/ofdrw/999.ofd"
 
 // stress999Document 打开 999.ofd 并返回可复用的渲染文档（页面/字体一次到位）。
-func stress999Document(t testing.TB, dpi geom.Resolution) (*render.Document, *parser.OFD) {
-	t.Helper()
+func stress999Document(tb testing.TB, dpi geom.Resolution) *render.Document {
+	tb.Helper()
 	ofd, err := parser.NewOFD(stress999Path)
+	if errors.Is(err, os.ErrNotExist) {
+		tb.Skipf("缺少样例 %s", stress999Path)
+	}
 	if err != nil {
-		t.Fatalf("打开 999.ofd 失败: %v", err)
+		tb.Fatalf("打开 999.ofd 失败: %v", err)
 	}
 	doc := render.NewDocument(color.White, ofd.Documents[0], dpi)
+	tb.Cleanup(func() {
+		doc.Close()
+		if err := ofd.Close(); err != nil {
+			tb.Errorf("关闭 OFD 失败: %v", err)
+		}
+	})
 	page := doc.Pages[0]
-	if _, err := doc.RasterizePage(page, render.BackendCanvas, dpi); err != nil {
-		t.Fatalf("预热渲染失败: %v", err)
+	if _, err := doc.RasterizePage(page, render.BackendCanvas, dpi, nil); err != nil {
+		tb.Fatalf("预热渲染失败: %v", err)
 	}
-	return doc, ofd
+	return doc
 }
 
 // TestCompareBackends999Page1 渲染 999.ofd 第 1 页在所有已注册后端下的输出，
@@ -45,11 +55,10 @@ func stress999Document(t testing.TB, dpi geom.Resolution) (*render.Document, *pa
 //	原图A | 原图B | AB差异
 //
 // 差异图为白底红点（逐像素不一致处涂红）。结果写入 STRESS_PNG_DIR（默认
-// /tmp/ofd_test/compare.png）。
+// t.TempDir()，显式指定目录时可保留预览）。
 func TestCompareBackends999Page1(t *testing.T) {
 	t.Cleanup(giogpu.Close)
-	doc, ofd := stress999Document(t, geom.DPI(150))
-	defer ofd.Close()
+	doc := stress999Document(t, geom.DPI(150))
 	page := doc.Pages[0]
 
 	base := render.BackendCanvas
@@ -57,7 +66,7 @@ func TestCompareBackends999Page1(t *testing.T) {
 	rendered := make(map[string]*image.RGBA)
 	names := append([]string{base}, others...)
 	for _, name := range names {
-		img, err := doc.RasterizePage(page, name, geom.DPI(150))
+		img, err := doc.RasterizePage(page, name, geom.DPI(150), nil)
 		if err != nil {
 			t.Fatalf("%s 渲染失败: %v", name, err)
 		}
@@ -78,7 +87,7 @@ func TestCompareBackends999Page1(t *testing.T) {
 
 	dir := os.Getenv("STRESS_PNG_DIR")
 	if dir == "" {
-		dir = "/tmp/ofd_test"
+		dir = t.TempDir()
 	}
 	_ = os.MkdirAll(dir, 0o755)
 	out := filepath.Join(dir, "compare.png")

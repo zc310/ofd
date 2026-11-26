@@ -54,6 +54,8 @@ testdata/other
 testdata/pdf
 testdata/xps
 testdata/ofd-creator
+testdata/ofd-converter
+testdata/pdfium
 testdata/apple
 testdata/google
 testdata/libofd

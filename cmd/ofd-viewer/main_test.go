@@ -425,7 +425,7 @@ func TestHeadlessGioRendersFilledPage(t *testing.T) {
 	if err := window.Screenshot(pixels); err != nil {
 		t.Fatal(err)
 	}
-	cpu, err := m.pages[0].document.RasterizePage(m.pages[0].page, render.BackendCanvas, geom.DPMM(1))
+	cpu, err := m.pages[0].document.RasterizePage(m.pages[0].page, render.BackendCanvas, geom.DPMM(1), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

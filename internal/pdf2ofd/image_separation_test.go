@@ -143,7 +143,7 @@ func TestSeparationInlineImageStrictImportUsesTintComponentCount(t *testing.T) {
 	defer ofd.Close()
 	document := render.NewDocument(color.White, ofd.Documents[0], 0)
 	defer document.Close()
-	img, err := document.RasterizePage(ofd.Documents[0].Pages[0], render.BackendCanvas, geom.DPI(72))
+	img, err := document.RasterizePage(ofd.Documents[0].Pages[0], render.BackendCanvas, geom.DPI(72), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

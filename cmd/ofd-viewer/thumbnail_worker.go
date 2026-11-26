@@ -116,7 +116,7 @@ func (m *thumbnailDocument) renderAtResolution(page int, dpi float64, maxPixels 
 	if dpmm <= 0 || math.IsNaN(dpmm) || math.IsInf(dpmm, 0) {
 		return nil, errInvalidPageSize
 	}
-	return p.document.RasterizePage(p.page, render.BackendCanvas, geom.DPMM(dpmm))
+	return p.document.RasterizePage(p.page, render.BackendCanvas, geom.DPMM(dpmm), nil)
 }
 
 // worker 独占缩略图文档；每次只处理一页，退出或换文档时释放所有资源。

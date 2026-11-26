@@ -74,7 +74,7 @@ func textFidelityRaster(t *testing.T, doc *parser.OFD, page *parser.Page) *image
 	t.Helper()
 	d := render.NewDocument(color.White, doc.Documents[0], 0)
 	t.Cleanup(func() { d.Close() })
-	img, err := d.RasterizePage(page, render.BackendCanvas, geom.DPMM(144/25.4))
+	img, err := d.RasterizePage(page, render.BackendCanvas, geom.DPMM(144/25.4), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

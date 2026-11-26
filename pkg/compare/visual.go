@@ -30,7 +30,7 @@ func renderPage(ctx context.Context, s *snapshot, number int, options Options, r
 	}
 	*remaining -= int64(pixels)
 	ref := s.pages[number-1]
-	img, err := s.renderers[ref.doc].RasterizePage(ref.page, render.BackendCanvas, geom.DPI(options.DPI))
+	img, err := s.renderers[ref.doc].RasterizePage(ref.page, render.BackendCanvas, geom.DPI(options.DPI), nil)
 	if err != nil {
 		return nil, fmt.Errorf("渲染第 %d 页: %w", number, err)
 	}

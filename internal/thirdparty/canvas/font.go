@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/zc310/ofd/internal/thirdparty/canvas/text"
 	"github.com/zc310/ofd/internal/thirdparty/font"
@@ -815,40 +816,44 @@ func makeGlyphPathKey(face *FontFace, glyphs []text.Glyph, ppem uint16) glyphPat
 // evicted, so opening one document after another grew memory without bound.
 // Per font, the cache is released with the font itself.
 //
-// A hit returns a Copy rather than the shared pointer. Path.Transform (and
-// therefore Translate, Scale and Rotate) modifies the path in place, and
-// text.go does exactly that: ps[i].Translate(...) rewrites a span's path.
-// Handing out the same *Path would let those rewrites corrupt every later
-// render. Copy is a single fixed-size memory copy, negligible next to the
-// curve refitting inside Offset.
+// 只读绘制借用缓存轮廓；ToPath 及需要修改轮廓的装饰线使用独立副本。
 const maxGlyphPathCacheEntries = 8192
+const maxGlyphPathCacheBytes = 16 << 20
 
 type glyphPathCacheStore struct {
 	mu      sync.Mutex
 	entries map[glyphPathKey]*list.Element
 	lru     *list.List
+	weight  int64
 }
 
 type glyphPathCacheItem struct {
-	key   glyphPathKey
-	entry *glyphPathCacheEntry
+	key    glyphPathKey
+	entry  *glyphPathCacheEntry
+	weight int64
 }
 
 // glyphPathCacheHits and glyphPathCacheMisses let tests assert the hit rate.
 var glyphPathCacheHits, glyphPathCacheMisses int64
 
 func (face *FontFace) toPath(glyphs []text.Glyph, ppem uint16) (*Path, float64) {
+	path, width := face.readOnlyPath(glyphs, ppem)
+	return path.Copy(), width
+}
+
+// readOnlyPath 返回只读轮廓。调用方不得变换、闭合或交给会修改路径的装饰器。
+func (face *FontFace) readOnlyPath(glyphs []text.Glyph, ppem uint16) (*Path, float64) {
 	key := makeGlyphPathKey(face, glyphs, ppem)
 	cache := &face.Font.glyphCache
 	if entry, ok := cache.load(key); ok {
 		atomic.AddInt64(&glyphPathCacheHits, 1)
-		return entry.path.Copy(), entry.width
+		return entry.path, entry.width
 	}
 	p, width := face.buildPath(glyphs, ppem)
-	entry, loaded := cache.store(key, &glyphPathCacheEntry{path: p.Copy(), width: width})
+	entry, loaded := cache.store(key, &glyphPathCacheEntry{path: p, width: width})
 	if loaded {
 		atomic.AddInt64(&glyphPathCacheHits, 1)
-		return entry.path.Copy(), entry.width
+		return entry.path, entry.width
 	}
 	atomic.AddInt64(&glyphPathCacheMisses, 1)
 	return p, width
@@ -874,21 +879,29 @@ func (c *glyphPathCacheStore) load(key glyphPathKey) (*glyphPathCacheEntry, bool
 func (c *glyphPathCacheStore) store(key glyphPathKey, entry *glyphPathCacheEntry) (*glyphPathCacheEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = make(map[glyphPathKey]*list.Element)
-		c.lru = list.New()
-	}
 	if element, ok := c.entries[key]; ok {
 		c.lru.MoveToFront(element)
 		return element.Value.(*glyphPathCacheItem).entry, true
 	}
-	element := c.lru.PushFront(&glyphPathCacheItem{key: key, entry: entry})
+	// 键可以是一整段文字，轮廓容量和链表节点也计入预算；超大项不冲掉热缓存。
+	weight := int64(len(key.glyphs)) + int64(len(key.advances)) + int64(cap(entry.path.d))*8 +
+		int64(unsafe.Sizeof(glyphPathCacheItem{})+unsafe.Sizeof(glyphPathCacheEntry{})+unsafe.Sizeof(Path{})+unsafe.Sizeof(list.Element{})) + 64
+	if weight > maxGlyphPathCacheBytes {
+		return entry, false
+	}
+	if c.entries == nil {
+		c.entries = make(map[glyphPathKey]*list.Element)
+		c.lru = list.New()
+	}
+	element := c.lru.PushFront(&glyphPathCacheItem{key: key, entry: entry, weight: weight})
 	c.entries[key] = element
-	if c.lru.Len() > maxGlyphPathCacheEntries {
+	c.weight += weight
+	for c.lru.Len() > maxGlyphPathCacheEntries || c.weight > maxGlyphPathCacheBytes {
 		oldest := c.lru.Back()
 		item := oldest.Value.(*glyphPathCacheItem)
 		delete(c.entries, item.key)
 		c.lru.Remove(oldest)
+		c.weight -= item.weight
 	}
 	return entry, false
 }
@@ -928,7 +941,10 @@ func (face *FontFace) RenderTo(r Renderer, m Matrix, s string, resolution Resolu
 }
 
 func (face *FontFace) renderTo(r Renderer, m Matrix, glyphs []text.Glyph, ppem uint16) {
-	p, width := face.toPath(glyphs, ppem)
+	p, width := face.readOnlyPath(glyphs, ppem)
+	if len(face.Deco) != 0 {
+		p = p.Copy()
+	}
 	if ppem != 0 && face.Hinting != font.NoHinting && !m.HasRotation() {
 		// grid-align vertically on pixel raster, this improves font sharpness
 		dpmm := float64(ppem) / face.MmPerEm / float64(face.Font.Head.UnitsPerEm)
