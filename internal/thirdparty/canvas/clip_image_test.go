@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"testing"
 
@@ -37,8 +38,47 @@ func TestCanvasClippedImageFallbackAppliesCoverage(t *testing.T) {
 	}
 }
 
-// 通用接口包装保留逐像素颜色转换路径，用来对照 NRGBA 快路径。
+// 通用接口包装保留逐像素颜色转换路径，用来对照直接读取底层像素的结果。
 type genericClippedImage struct{ image.Image }
+
+func TestClipImageYCbCrPreservesColorsAndCoverage(t *testing.T) {
+	for _, ratio := range []image.YCbCrSubsampleRatio{
+		image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio422, image.YCbCrSubsampleRatio420,
+		image.YCbCrSubsampleRatio440, image.YCbCrSubsampleRatio411, image.YCbCrSubsampleRatio410,
+	} {
+		t.Run(ratio.String(), func(t *testing.T) {
+			parent := image.NewYCbCr(image.Rect(0, 0, 21, 19), ratio)
+			for i := range parent.Y {
+				parent.Y[i] = byte(i * 19)
+			}
+			for i := range parent.Cb {
+				parent.Cb[i], parent.Cr[i] = byte(i*47), byte(i*71)
+			}
+			img := parent.SubImage(image.Rect(3, 5, 16, 18))
+			check := func(t *testing.T, src image.Image) {
+				t.Helper()
+				clip := Circle(4.3).Translate(5.1, 6.7)
+				got, gotOK := clipImage(src, clip).(*image.NRGBA)
+				want, wantOK := clipImage(genericClippedImage{src}, clip).(*image.NRGBA)
+				if !gotOK || !wantOK || got.Rect != want.Rect || !bytes.Equal(got.Pix, want.Pix) {
+					t.Fatal("裁剪后的颜色或边缘覆盖率与逐像素转换不一致")
+				}
+			}
+			check(t, img)
+			if ratio == image.YCbCrSubsampleRatio420 {
+				var data bytes.Buffer
+				if err := jpeg.Encode(&data, img, nil); err != nil {
+					t.Fatal(err)
+				}
+				lazy, err := canvasimage.NewJPEGImage(&data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check(t, lazy)
+			}
+		})
+	}
+}
 
 func TestClipImageNRGBAFastPathPreservesPixels(t *testing.T) {
 	parent := image.NewNRGBA(image.Rect(-5, -4, 20, 20))

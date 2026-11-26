@@ -46,14 +46,32 @@ func clipImage(img image.Image, clip *Path) image.Image {
 
 	out := image.NewNRGBA(bounds)
 	// 延迟解码图片的 At 会逐像素经 color.Color 装箱；只有解码成功且
-	// 边界一致时才直接读取底层 NRGBA，保留包装器原有的坐标和错误行为。
+	// 边界一致时才直接读取底层像素，保留包装器原有的坐标和错误行为。
 	sourceImage := img
 	if lazy, ok := img.(*canvasimage.Image); ok {
 		if decoded, err := lazy.Image(); err == nil && decoded.Bounds() == bounds {
 			sourceImage = decoded
 		}
 	}
-	if source, ok := sourceImage.(*image.NRGBA); ok {
+	switch source := sourceImage.(type) {
+	case *image.YCbCr:
+		// JPEG 源像素不透明，输出 Alpha 直接取裁剪覆盖率。COffset 使用
+		// 源图绝对坐标，以保留各子采样格式和非零原点子图的色度位置。
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			luma := source.YOffset(bounds.Min.X, y)
+			dst := out.PixOffset(bounds.Min.X, y)
+			coverage := mask.PixOffset(0, y-bounds.Min.Y)
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				chroma := source.COffset(x, y)
+				r, g, b := color.YCbCrToRGB(source.Y[luma], source.Cb[chroma], source.Cr[chroma])
+				out.Pix[dst], out.Pix[dst+1], out.Pix[dst+2], out.Pix[dst+3] = r, g, b, mask.Pix[coverage]
+				luma++
+				coverage++
+				dst += 4
+			}
+		}
+		return out
+	case *image.NRGBA:
 		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 			srcOffset := source.PixOffset(bounds.Min.X, y)
 			dstOffset := out.PixOffset(bounds.Min.X, y)
