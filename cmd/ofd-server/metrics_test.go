@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
-
 	"github.com/zc310/ofd/internal/server/allowlist"
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
@@ -25,8 +23,8 @@ func TestMetricsExposesCounters(t *testing.T) {
 
 	// 还没转换过时只应有 HELP/TYPE 声明，不能是空响应——空 body 会被
 	// Prometheus 判成目标不可用。
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodGet, "/metrics", "")
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d，期望 200", got.status)
 	}
 	if !strings.Contains(got.body, "# TYPE ofd_conversions_total counter") {
@@ -77,7 +75,7 @@ func TestMetricsCountsAfterConversion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 	want := []string{
 		`ofd_conversions_total{from="ofd",to="pdf",state="succeeded"} 1`,
 		`ofd_input_bytes_total{from="ofd"}`,
@@ -136,7 +134,7 @@ func TestMetricsCountsSurviveRestart(t *testing.T) {
 	}
 	restarted := NewServer(cfg, fresh, registry, list, &RemoteTargets{}, convertersvc.New("", nil), testLogger())
 
-	got := do(t, newPipeServer(t, restarted.Handler()), fasthttp.MethodGet, "/metrics", "")
+	got := do(t, newPipeServer(t, restarted.Handler()), http.MethodGet, "/metrics", "")
 	if !strings.Contains(got.body, `ofd_conversions_total{from="ofd",to="pdf",state="succeeded"} 1`) {
 		t.Errorf("重启后计数丢失:\n%s", got.body)
 	}
@@ -146,7 +144,7 @@ func TestMetricsCountsSurviveRestart(t *testing.T) {
 func TestMetricsRequiresAPIKey(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	if got := doAuth(t, client, fasthttp.MethodGet, "/metrics", "", ""); got.status != fasthttp.StatusUnauthorized {
+	if got := doAuth(t, client, http.MethodGet, "/metrics", "", ""); got.status != http.StatusUnauthorized {
 		t.Errorf("无令牌时状态 = %d，期望 401", got.status)
 	}
 }
@@ -260,7 +258,7 @@ func responseContentType(t *testing.T, client *testHTTPClient) string {
 func TestRuntimeMetricsExposed(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 
 	for _, name := range []string{
 		"go_goroutines", "go_memstats_heap_alloc_bytes", "go_memstats_heap_inuse_bytes",
@@ -289,7 +287,7 @@ func TestProcessMetricsExposed(t *testing.T) {
 	}
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 	for _, name := range []string{
 		"process_resident_memory_bytes", "process_virtual_memory_bytes",
 		"process_open_fds", "process_max_fds", "process_start_time_seconds",
@@ -338,8 +336,8 @@ func TestProcMaxFDsRejectsUnlimited(t *testing.T) {
 func TestMetricsOutputIsStableAcrossScrapes(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	first := do(t, client, fasthttp.MethodGet, "/metrics", "").body
-	second := do(t, client, fasthttp.MethodGet, "/metrics", "").body
+	first := do(t, client, http.MethodGet, "/metrics", "").body
+	second := do(t, client, http.MethodGet, "/metrics", "").body
 	for _, name := range []string{
 		"# HELP ofd_conversions_total", "# TYPE ofd_conversions_total counter",
 		"# TYPE ofd_input_bytes_total counter", "# TYPE ofd_output_bytes_total counter",
@@ -378,7 +376,7 @@ func TestMetricsDoesNotExposeFileNames(t *testing.T) {
 		Request: []byte(`{"input":{"file_name":"invoice-2026-private.ofd"}}`)}); err != nil {
 		t.Fatal(err)
 	}
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 	for _, leak := range []string{"invoice-2026-private", "secret-doc", ".ofd"} {
 		if strings.Contains(got.body, leak) {
 			t.Errorf("输出泄露了 %q:\n%s", leak, got.body)
@@ -423,7 +421,7 @@ func TestQueueDepthRendered(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 
 	// 先确认空队列时是 0 而不是缺序列。
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 	if !strings.Contains(got.body, `ofd_queue_depth{state="queued"} 0`) {
 		t.Errorf("空队列应输出 0:\n%s", got.body)
 	}
@@ -437,7 +435,7 @@ func TestQueueDepthRendered(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got = do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got = do(t, client, http.MethodGet, "/metrics", "")
 	if !strings.Contains(got.body, `ofd_queue_depth{state="queued"} 2`) {
 		t.Errorf("退避中的任务必须计入 queued:\n%s", got.body)
 	}
@@ -462,7 +460,7 @@ func TestQueueDepthByLaneRendered(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 	for _, want := range []string{
 		`ofd_queue_depth_by_lane{lane="fast",state="queued"} 0`,
 		`ofd_queue_depth_by_lane{lane="fast",state="running"} 1`,
@@ -479,7 +477,7 @@ func TestQueueDepthByLaneRendered(t *testing.T) {
 func TestWorkersRendered(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 	// newTestServer 配的是 FastWorkers: 1, HeavyWorkers: 1, NotifyWorkers: 1。
 	for _, want := range []string{
 		`ofd_workers{lane="fast"} 1`,

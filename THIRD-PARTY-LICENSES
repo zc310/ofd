@@ -207,10 +207,6 @@ Source: https://github.com/tdewolff/parse
 License: MIT
 Source: https://github.com/tdewolff/test
 
-### github.com/valyala/fasthttp v1.79.0
-License: MIT
-Source: https://github.com/valyala/fasthttp
-
 ### github.com/wailsapp/wails/v3 v3.1.0
 License: MIT
 Source: https://github.com/wailsapp/wails
@@ -373,10 +369,6 @@ Source: https://github.com/minio/crc64nvme
 License: Apache-2.0
 Source: https://github.com/minio/md5-simd
 
-### github.com/molecule-man/go-brrr v1.3.1
-License: MIT
-Source: https://github.com/molecule-man/go-brrr
-
 ### github.com/philhofer/fwd v1.2.1
 License: MIT
 Source: https://github.com/philhofer/fwd
@@ -416,10 +408,6 @@ Source: https://github.com/tiendc/go-deepcopy
 ### github.com/tinylib/msgp v1.6.5
 License: MIT
 Source: https://github.com/tinylib/msgp
-
-### github.com/valyala/bytebufferpool v1.0.0
-License: MIT
-Source: https://github.com/valyala/bytebufferpool
 
 ### github.com/xdg-go/stringprep v1.0.4
 License: Apache-2.0

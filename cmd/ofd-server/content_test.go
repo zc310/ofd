@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
-
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
 )
@@ -64,8 +62,8 @@ func TestContentServesSingleFile(t *testing.T) {
 	}
 	seedFinished(t, store, "c1", dir, map[string]string{"INV-1.pdf": "%PDF-1.7 fake"})
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/c1/content", "")
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodGet, "/v1/jobs/c1/content", "")
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d: %s", got.status, truncate(got.body))
 	}
 	if got.body != "%PDF-1.7 fake" {
@@ -153,8 +151,8 @@ func TestContentPicksNamedFile(t *testing.T) {
 		"page-0001.png": "PNG-1", "page-0002.png": "PNG-2", "page-0003.png": "PNG-3",
 	})
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/c2/content?name=page-0002.png", "")
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodGet, "/v1/jobs/c2/content?name=page-0002.png", "")
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d: %s", got.status, truncate(got.body))
 	}
 	if got.body != "PNG-2" {
@@ -174,8 +172,8 @@ func TestContentZipsMultipleFiles(t *testing.T) {
 		"page-0001.png": "one", "page-0002.png": "two",
 	})
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/c3/content", "")
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodGet, "/v1/jobs/c3/content", "")
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d: %s", got.status, truncate(got.body))
 	}
 	if got.contentType != "application/zip" {
@@ -285,8 +283,8 @@ func TestContentRejectsTraversal(t *testing.T) {
 	}
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := do(t, client, fasthttp.MethodGet, "/v1/jobs/own/content?name="+name, "")
-			if got.status != fasthttp.StatusNotFound {
+			got := do(t, client, http.MethodGet, "/v1/jobs/own/content?name="+name, "")
+			if got.status != http.StatusNotFound {
 				t.Errorf("name=%q 状态 = %d，期望 404（不能读到清单外的内容）", name, got.status)
 			}
 			if strings.Contains(got.body, "TOKEN=abc") {
@@ -295,8 +293,8 @@ func TestContentRejectsTraversal(t *testing.T) {
 		})
 	}
 	// 另一个任务自己能取到它自己的文件。
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/other/content?name=secret.env", "")
-	if got.status != fasthttp.StatusOK || got.body != "TOKEN=abc" {
+	got := do(t, client, http.MethodGet, "/v1/jobs/other/content?name=secret.env", "")
+	if got.status != http.StatusOK || got.body != "TOKEN=abc" {
 		t.Errorf("own 清单外的文件对自己的任务应可取，实际 %d: %q", got.status, got.body)
 	}
 }
@@ -329,8 +327,8 @@ func TestContentRejectsNonDirKinds(t *testing.T) {
 			if err := store.Finish(id, jobstore.StateSucceeded, tc.out, ""); err != nil {
 				t.Fatal(err)
 			}
-			got := do(t, client, fasthttp.MethodGet, "/v1/jobs/"+id+"/content", "")
-			if got.status == fasthttp.StatusOK {
+			got := do(t, client, http.MethodGet, "/v1/jobs/"+id+"/content", "")
+			if got.status == http.StatusOK {
 				t.Fatalf("%s 产物不应由本端点提供，实际 200", tc.name)
 			}
 			// 错误信息要点明为什么，让调用方知道该去哪儿取。
@@ -357,8 +355,8 @@ func TestContentRequiresSucceeded(t *testing.T) {
 		if err := store.Finish(id, state, jobstore.Output{}, "原因"); err != nil {
 			t.Fatal(err)
 		}
-		got := do(t, client, fasthttp.MethodGet, "/v1/jobs/"+id+"/content", "")
-		if got.status != fasthttp.StatusConflict {
+		got := do(t, client, http.MethodGet, "/v1/jobs/"+id+"/content", "")
+		if got.status != http.StatusConflict {
 			t.Errorf("%s 状态 = %d，期望 409", state, got.status)
 		}
 	}
@@ -371,8 +369,8 @@ func TestContentRejectsUnfinished(t *testing.T) {
 	if err := store.Enqueue(&jobstore.Job{ID: "pending", To: "pdf"}); err != nil {
 		t.Fatal(err)
 	}
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/pending/content", "")
-	if got.status != fasthttp.StatusConflict {
+	got := do(t, client, http.MethodGet, "/v1/jobs/pending/content", "")
+	if got.status != http.StatusConflict {
 		t.Errorf("状态 = %d，期望 409（任务还在排队）", got.status)
 	}
 }
@@ -390,8 +388,8 @@ func TestContentRejectsPathOutsideOutputDir(t *testing.T) {
 	}
 	seedFinished(t, store, "esc", outside, nil)
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/esc/content?name=x.pdf", "")
-	if got.status == fasthttp.StatusOK {
+	got := do(t, client, http.MethodGet, "/v1/jobs/esc/content?name=x.pdf", "")
+	if got.status == http.StatusOK {
 		t.Fatalf("output_dir 之外的产物不该可读，实际 200: %q", got.body)
 	}
 	if strings.Contains(got.body, "SECRET") {
@@ -424,8 +422,8 @@ func TestContentRejectsSymlinkOutputDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/"+job.ID+"/content?name=secret.pdf", "")
-	if got.status == fasthttp.StatusOK || strings.Contains(got.body, "SECRET") {
+	got := do(t, client, http.MethodGet, "/v1/jobs/"+job.ID+"/content?name=secret.pdf", "")
+	if got.status == http.StatusOK || strings.Contains(got.body, "SECRET") {
 		t.Fatalf("不应通过输出目录符号链接读取外部文件，状态=%d，响应=%q", got.status, got.body)
 	}
 }
@@ -462,18 +460,18 @@ func TestContentRejectsSymlinkFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/"+job.ID+"/content?name=result.pdf", "")
-	if got.status == fasthttp.StatusOK || strings.Contains(got.body, "SECRET") {
+	got := do(t, client, http.MethodGet, "/v1/jobs/"+job.ID+"/content?name=result.pdf", "")
+	if got.status == http.StatusOK || strings.Contains(got.body, "SECRET") {
 		t.Fatalf("不应跟随产物文件符号链接读取外部文件，状态=%d，响应=%q", got.status, got.body)
 	}
 
-	got = do(t, client, fasthttp.MethodGet, "/v1/jobs/"+job.ID+"/content?name=safe.pdf", "")
-	if got.status != fasthttp.StatusOK || got.body != "SAFE" {
+	got = do(t, client, http.MethodGet, "/v1/jobs/"+job.ID+"/content?name=safe.pdf", "")
+	if got.status != http.StatusOK || got.body != "SAFE" {
 		t.Fatalf("普通产物仍应可单独下载，状态=%d，响应=%q", got.status, got.body)
 	}
 
-	got = do(t, client, fasthttp.MethodGet, "/v1/jobs/"+job.ID+"/content", "")
-	if got.status == fasthttp.StatusOK {
+	got = do(t, client, http.MethodGet, "/v1/jobs/"+job.ID+"/content", "")
+	if got.status == http.StatusOK {
 		t.Fatalf("包含符号链接条目的归档必须整体失败，实际返回 200 和 %d 字节", len(got.body))
 	}
 }
@@ -499,8 +497,8 @@ func TestContentMissingFileOnDisk(t *testing.T) {
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/gone1/content", "")
-	if got.status != fasthttp.StatusNotFound {
+	got := do(t, client, http.MethodGet, "/v1/jobs/gone1/content", "")
+	if got.status != http.StatusNotFound {
 		t.Errorf("状态 = %d，期望 404（文件已被外部清理）", got.status)
 	}
 }
@@ -529,8 +527,8 @@ func TestContentArchiveFailsWhenEntryMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/"+job.ID+"/content", "")
-	if got.status != fasthttp.StatusNotFound {
+	got := do(t, client, http.MethodGet, "/v1/jobs/"+job.ID+"/content", "")
+	if got.status != http.StatusNotFound {
 		t.Fatalf("归档文件缺失时状态=%d，期望 404: %s", got.status, got.body)
 	}
 	if strings.Contains(got.body, "PRESENT") || got.contentType == "application/zip" {
@@ -547,7 +545,7 @@ func TestContentRequiresAPIKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedFinished(t, store, "k1", dir, map[string]string{"a.pdf": "A"})
-	if got := doAuth(t, client, fasthttp.MethodGet, "/v1/jobs/k1/content", "", ""); got.status != fasthttp.StatusUnauthorized {
+	if got := doAuth(t, client, http.MethodGet, "/v1/jobs/k1/content", "", ""); got.status != http.StatusUnauthorized {
 		t.Errorf("无令牌时状态 = %d，期望 401", got.status)
 	}
 }
@@ -556,8 +554,8 @@ func TestContentRequiresAPIKey(t *testing.T) {
 func TestContentJobNotFound(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/nope/content", "")
-	if got.status != fasthttp.StatusNotFound {
+	got := do(t, client, http.MethodGet, "/v1/jobs/nope/content", "")
+	if got.status != http.StatusNotFound {
 		t.Errorf("状态 = %d，期望 404", got.status)
 	}
 }
@@ -602,7 +600,7 @@ func TestContentTypeFor(t *testing.T) {
 func TestContentJSONOnError(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs/nope/content", "")
+	got := do(t, client, http.MethodGet, "/v1/jobs/nope/content", "")
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(got.body), &payload); err != nil {
 		t.Fatalf("错误响应不是 JSON: %v\n%s", err, got.body)

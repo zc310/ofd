@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
-
 	"github.com/zc310/ofd/internal/server/allowlist"
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
@@ -209,8 +207,8 @@ func TestSubmitAndQuery(t *testing.T) {
 	s, store, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, "pdf"))
-	if got.status != fasthttp.StatusAccepted {
+	got := do(t, client, http.MethodPost, "/v1/convert", submitBody(t, "pdf"))
+	if got.status != http.StatusAccepted {
 		t.Fatalf("提交应返回 202，实际 %d: %s", got.status, got.body)
 	}
 	payload := got.decode(t)
@@ -230,8 +228,8 @@ func TestSubmitAndQuery(t *testing.T) {
 	}
 
 	// 查询。
-	got = do(t, client, fasthttp.MethodGet, "/v1/jobs/"+id, "")
-	if got.status != fasthttp.StatusOK {
+	got = do(t, client, http.MethodGet, "/v1/jobs/"+id, "")
+	if got.status != http.StatusOK {
 		t.Fatalf("查询应返回 200，实际 %d", got.status)
 	}
 	view := got.decode(t)
@@ -254,19 +252,19 @@ func TestSubmitValidation(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"空请求体", "", fasthttp.StatusBadRequest, "invalid_request"},
-		{"非 JSON", "not json", fasthttp.StatusBadRequest, "invalid_request"},
-		{"未知输入种类", `{"input":{"kind":"s3","url":"x"},"output":{"format":"pdf"}}`, fasthttp.StatusBadRequest, "invalid_request"},
-		{"URL 缺地址", `{"input":{"kind":"url"},"output":{"format":"pdf"}}`, fasthttp.StatusBadRequest, "invalid_request"},
-		{"上传内容为空", `{"input":{"kind":"upload","file_name":"a.ofd"},"output":{"format":"pdf"}}`, fasthttp.StatusBadRequest, "invalid_request"},
-		{"缺输出格式", `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"eA=="}}`, fasthttp.StatusBadRequest, "invalid_request"},
-		{"未注册通知目标", `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"eA=="},"output":{"format":"pdf"},"notify":{"target":"nope"}}`, fasthttp.StatusBadRequest, "unknown_notify_target"},
+		{"空请求体", "", http.StatusBadRequest, "invalid_request"},
+		{"非 JSON", "not json", http.StatusBadRequest, "invalid_request"},
+		{"未知输入种类", `{"input":{"kind":"s3","url":"x"},"output":{"format":"pdf"}}`, http.StatusBadRequest, "invalid_request"},
+		{"URL 缺地址", `{"input":{"kind":"url"},"output":{"format":"pdf"}}`, http.StatusBadRequest, "invalid_request"},
+		{"上传内容为空", `{"input":{"kind":"upload","file_name":"a.ofd"},"output":{"format":"pdf"}}`, http.StatusBadRequest, "invalid_request"},
+		{"缺输出格式", `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"eA=="}}`, http.StatusBadRequest, "invalid_request"},
+		{"未注册通知目标", `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"eA=="},"output":{"format":"pdf"},"notify":{"target":"nope"}}`, http.StatusBadRequest, "unknown_notify_target"},
 		// 输出目录必须由服务端决定，不能让调用方指定任意路径。
-		{"越界的输出目录", `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"eA=="},"output":{"format":"pdf","kind":"dir","dir":"/etc"}}`, fasthttp.StatusBadRequest, "invalid_request"},
+		{"越界的输出目录", `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"eA=="},"output":{"format":"pdf","kind":"dir","dir":"/etc"}}`, http.StatusBadRequest, "invalid_request"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", tc.body)
+			got := do(t, client, http.MethodPost, "/v1/convert", tc.body)
 			if got.status != tc.status {
 				t.Fatalf("状态 = %d，期望 %d: %s", got.status, tc.status, got.body)
 			}
@@ -278,8 +276,8 @@ func TestSubmitValidation(t *testing.T) {
 	// output_dir 之下的相对子目录是允许的。
 	body := `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + ofdPayload(t) +
 		`"},"output":{"format":"pdf","kind":"dir","dir":"a/b/c"}}`
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-	if got.status != fasthttp.StatusAccepted {
+	got := do(t, client, http.MethodPost, "/v1/convert", body)
+	if got.status != http.StatusAccepted {
 		t.Errorf("output_dir 之下的相对子目录应被接受，实际 %d: %s", got.status, got.body)
 	}
 }
@@ -289,13 +287,13 @@ func TestLaneAssignment(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 
 	// 纯 OFD→PDF 走快通道。
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, "pdf"))
+	got := do(t, client, http.MethodPost, "/v1/convert", submitBody(t, "pdf"))
 	fast := got.decode(t)["lane"]
 
 	// HTML 输出要拉起 Chrome，走重通道。内容仍用 OFD，
 	// 格式判定只看 input/output 组合，不看内容。
 	body := `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + ofdPayload(t) + `"},"output":{"kind":"dir","format":"html"}}`
-	got = do(t, client, fasthttp.MethodPost, "/v1/convert", body)
+	got = do(t, client, http.MethodPost, "/v1/convert", body)
 	heavy := got.decode(t)["lane"]
 
 	if fast != "fast" {
@@ -308,7 +306,7 @@ func TestLaneAssignment(t *testing.T) {
 	s2, _, _, _ := newTestServerWithList(t, []string{"example.com"})
 	client2 := newPipeServer(t, s2.Handler())
 	urlBody := `{"input":{"kind":"url","url":"https://example.com/a.ofd","format":"ofd"},"output":{"kind":"dir","format":"pdf"}}`
-	got = do(t, client2, fasthttp.MethodPost, "/v1/convert", urlBody)
+	got = do(t, client2, http.MethodPost, "/v1/convert", urlBody)
 	if lane := got.decode(t)["lane"]; lane != "heavy" {
 		t.Errorf("URL 输入应走 heavy，实际 %v", lane)
 	}
@@ -318,8 +316,8 @@ func TestLaneAssignment(t *testing.T) {
 	// 这种"看起来生效了"的偏差比直接报错难查得多。
 	body = `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + ofdPayload(t) +
 		`"},"output":{"kind":"dir","format":"pdf"},"lane":"heavy"}`
-	got = do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-	if got.status != fasthttp.StatusBadRequest {
+	got = do(t, client, http.MethodPost, "/v1/convert", body)
+	if got.status != http.StatusBadRequest {
 		t.Errorf("请求里带 lane 应被拒绝，实际 %d: %s", got.status, got.body)
 	}
 	_ = store
@@ -330,13 +328,13 @@ func TestCancelJob(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 
 	// 取走一个任务让它处于运行中，取消应当被拒。
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, "pdf"))
+	got := do(t, client, http.MethodPost, "/v1/convert", submitBody(t, "pdf"))
 	id := got.decode(t)["id"].(string)
 	if _, err := store.Claim(jobstore.LaneFast); err != nil {
 		t.Fatal(err)
 	}
-	got = do(t, client, fasthttp.MethodPost, "/v1/jobs/"+id+"/cancel", "")
-	if got.status != fasthttp.StatusConflict {
+	got = do(t, client, http.MethodPost, "/v1/jobs/"+id+"/cancel", "")
+	if got.status != http.StatusConflict {
 		t.Errorf("运行中任务取消应返回 409，实际 %d: %s", got.status, got.body)
 	}
 	if got.decode(t)["code"] != "not_cancellable" {
@@ -344,22 +342,22 @@ func TestCancelJob(t *testing.T) {
 	}
 
 	// 排队中的可以取消。
-	got = do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, "pdf"))
+	got = do(t, client, http.MethodPost, "/v1/convert", submitBody(t, "pdf"))
 	queued := got.decode(t)["id"].(string)
-	got = do(t, client, fasthttp.MethodPost, "/v1/jobs/"+queued+"/cancel", "")
-	if got.status != fasthttp.StatusOK {
+	got = do(t, client, http.MethodPost, "/v1/jobs/"+queued+"/cancel", "")
+	if got.status != http.StatusOK {
 		t.Fatalf("取消排队任务应返回 200，实际 %d: %s", got.status, got.body)
 	}
 	if got.decode(t)["state"] != string(jobstore.StateCancelled) {
 		t.Errorf("state = %v", got.decode(t)["state"])
 	}
 	// 重复取消应报冲突。
-	if got := do(t, client, fasthttp.MethodPost, "/v1/jobs/"+queued+"/cancel", ""); got.status != fasthttp.StatusConflict {
+	if got := do(t, client, http.MethodPost, "/v1/jobs/"+queued+"/cancel", ""); got.status != http.StatusConflict {
 		t.Errorf("重复取消应返回 409，实际 %d", got.status)
 	}
 	// 不存在的任务。
-	got = do(t, client, fasthttp.MethodPost, "/v1/jobs/nope/cancel", "")
-	if got.status != fasthttp.StatusNotFound {
+	got = do(t, client, http.MethodPost, "/v1/jobs/nope/cancel", "")
+	if got.status != http.StatusNotFound {
 		t.Errorf("不存在的任务应返回 404，实际 %d", got.status)
 	}
 }
@@ -368,29 +366,29 @@ func TestNotFoundAndMethodNotAllowed(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := do(t, client, fasthttp.MethodGet, "/nope", "")
-	if got.status != fasthttp.StatusNotFound {
+	got := do(t, client, http.MethodGet, "/nope", "")
+	if got.status != http.StatusNotFound {
 		t.Errorf("未知路径应返回 404，实际 %d", got.status)
 	}
 	if got.decode(t)["code"] != "not_found" {
 		t.Errorf("code = %v", got.decode(t)["code"])
 	}
 	// 方法不匹配。
-	got = do(t, client, fasthttp.MethodGet, "/v1/convert", "")
-	if got.status != fasthttp.StatusMethodNotAllowed {
+	got = do(t, client, http.MethodGet, "/v1/convert", "")
+	if got.status != http.StatusMethodNotAllowed {
 		t.Errorf("GET /v1/convert 应返回 405，实际 %d", got.status)
 	}
-	got = do(t, client, fasthttp.MethodDelete, "/v1/jobs/abc", "")
-	if got.status != fasthttp.StatusNotFound {
+	got = do(t, client, http.MethodDelete, "/v1/jobs/abc", "")
+	if got.status != http.StatusNotFound {
 		t.Errorf("DELETE 不存在的任务应返回 404，实际 %d", got.status)
 	}
-	got = do(t, client, fasthttp.MethodPut, "/v1/jobs/abc", "")
-	if got.status != fasthttp.StatusMethodNotAllowed {
+	got = do(t, client, http.MethodPut, "/v1/jobs/abc", "")
+	if got.status != http.StatusMethodNotAllowed {
 		t.Errorf("PUT 任务应返回 405，实际 %d", got.status)
 	}
 	// 尾斜杠不该被重定向：POST 重定向会丢请求体。
-	got = do(t, client, fasthttp.MethodPost, "/v1/convert/", submitBody(t, "pdf"))
-	if got.status == fasthttp.StatusMovedPermanently || got.status == fasthttp.StatusTemporaryRedirect {
+	got = do(t, client, http.MethodPost, "/v1/convert/", submitBody(t, "pdf"))
+	if got.status == http.StatusMovedPermanently || got.status == http.StatusTemporaryRedirect {
 		t.Errorf("尾斜杠不应触发重定向，实际 %d", got.status)
 	}
 }
@@ -400,18 +398,18 @@ func TestHealthAndReady(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 
 	for _, path := range []string{"/healthz", "/readyz"} {
-		got := do(t, client, fasthttp.MethodGet, path, "")
-		if got.status != fasthttp.StatusOK {
+		got := do(t, client, http.MethodGet, path, "")
+		if got.status != http.StatusOK {
 			t.Errorf("%s = %d: %s", path, got.status, got.body)
 		}
 	}
 	// 未注入就绪函数时按就绪处理。
-	if got := do(t, client, fasthttp.MethodGet, "/readyz", ""); got.status != fasthttp.StatusOK {
+	if got := do(t, client, http.MethodGet, "/readyz", ""); got.status != http.StatusOK {
 		t.Errorf("readyz = %d", got.status)
 	}
 	// 注入为不就绪时应返回 503。
 	s.SetReadyFunc(func() bool { return false })
-	if got := do(t, client, fasthttp.MethodGet, "/readyz", ""); got.status != fasthttp.StatusServiceUnavailable {
+	if got := do(t, client, http.MethodGet, "/readyz", ""); got.status != http.StatusServiceUnavailable {
 		t.Errorf("未就绪时 readyz 应为 503，实际 %d", got.status)
 	}
 }
@@ -451,8 +449,8 @@ func TestMethodNotAllowedSetsAllow(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/convert", "")
-	if got.status != fasthttp.StatusMethodNotAllowed {
+	got := do(t, client, http.MethodGet, "/v1/convert", "")
+	if got.status != http.StatusMethodNotAllowed {
 		t.Fatalf("状态 = %d，期望 405: %s", got.status, got.body)
 	}
 	if allow := got.header("Allow"); allow != http.MethodPost {
@@ -552,8 +550,8 @@ func TestBodySizeLimit(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 
 	big := `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + strings.Repeat("A", 500) + `"}}`
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", big)
-	if got.status != fasthttp.StatusRequestEntityTooLarge {
+	got := do(t, client, http.MethodPost, "/v1/convert", big)
+	if got.status != http.StatusRequestEntityTooLarge {
 		t.Errorf("超限请求应返回 413，实际 %d: %s", got.status, got.body)
 	}
 	if got.decode(t)["code"] != "payload_too_large" {
@@ -904,7 +902,7 @@ func TestStartAndShutdown(t *testing.T) {
 	cfg.Listen = "127.0.0.1:0"
 	s.SetReadyFunc(func() bool { return true })
 
-	// 直接验证 fasthttp 服务器能起能停，不去猜端口。
+	// 直接验证 HTTP 服务器能起能停，不去猜端口。
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -974,18 +972,18 @@ func TestAPIKeyRequired(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{"无令牌", "", fasthttp.StatusUnauthorized, "unauthorized"},
-		{"错令牌", "wrong-token", fasthttp.StatusUnauthorized, "unauthorized"},
+		{"无令牌", "", http.StatusUnauthorized, "unauthorized"},
+		{"错令牌", "wrong-token", http.StatusUnauthorized, "unauthorized"},
 		// 前缀正确、整体错误：定长比较必须挡住它。用逐字节提前返回的实现
 		// 会因为先匹配上公共前缀而放行。
-		{"令牌前缀相同", testAPIKey[:len(testAPIKey)-1], fasthttp.StatusUnauthorized, "unauthorized"},
-		{"令牌多一个字符", testAPIKey + "x", fasthttp.StatusUnauthorized, "unauthorized"},
-		{"Bearer 前缀拼错", "bearer " + testAPIKey, fasthttp.StatusUnauthorized, "unauthorized"},
-		{"正确令牌", testAPIKey, fasthttp.StatusBadRequest, "invalid_request"},
+		{"令牌前缀相同", testAPIKey[:len(testAPIKey)-1], http.StatusUnauthorized, "unauthorized"},
+		{"令牌多一个字符", testAPIKey + "x", http.StatusUnauthorized, "unauthorized"},
+		{"Bearer 前缀拼错", "bearer " + testAPIKey, http.StatusUnauthorized, "unauthorized"},
+		{"正确令牌", testAPIKey, http.StatusBadRequest, "invalid_request"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := doAuth(t, client, fasthttp.MethodPost, "/v1/convert", body, tc.token)
+			got := doAuth(t, client, http.MethodPost, "/v1/convert", body, tc.token)
 			if got.status != tc.wantStatus {
 				t.Fatalf("状态 = %d，期望 %d: %s", got.status, tc.wantStatus, got.body)
 			}
@@ -1012,7 +1010,7 @@ func TestAPIKeyHeaderVariants(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	// 令牌通过了，落到"任务不存在"而不是 401。
-	if resp.StatusCode == fasthttp.StatusUnauthorized {
+	if resp.StatusCode == http.StatusUnauthorized {
 		t.Fatalf("X-OFD-Api-Key 未被接受: %d", resp.StatusCode)
 	}
 }
@@ -1025,8 +1023,8 @@ func TestProbesDoNotRequireKey(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 	for _, path := range []string{"/healthz", "/readyz"} {
-		if got := doAuth(t, client, fasthttp.MethodGet, path, "", ""); got.status != fasthttp.StatusOK {
-			t.Errorf("%s = %d，期望 %d: %s", path, got.status, fasthttp.StatusOK, got.body)
+		if got := doAuth(t, client, http.MethodGet, path, "", ""); got.status != http.StatusOK {
+			t.Errorf("%s = %d，期望 %d: %s", path, got.status, http.StatusOK, got.body)
 		}
 	}
 }
@@ -1074,8 +1072,8 @@ func TestUnknownRequestFieldsRejected(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", tc.body)
-			if got.status != fasthttp.StatusBadRequest {
+			got := do(t, client, http.MethodPost, "/v1/convert", tc.body)
+			if got.status != http.StatusBadRequest {
 				t.Errorf("状态 = %d，期望 400: %s", got.status, truncate(got.body))
 			}
 		})

@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
-
 	"github.com/zc310/ofd/internal/server/allowlist"
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
@@ -22,7 +20,7 @@ import (
 	"github.com/zc310/ofd/internal/server/runner"
 )
 
-// 端到端：真的起 HTTP 端口，走 fasthttp 服务、队列、worker、转换、通知回环。
+// 端到端：真的起 HTTP 端口，走 HTTP 服务、队列、worker、转换、通知回环。
 // 中间任何一环没接上，这个用例都会卡在等待终态上。
 func TestEndToEndConvertAndNotify(t *testing.T) {
 	// 接收方回调：记录收到的通知。
@@ -101,7 +99,7 @@ func TestEndToEndConvertAndNotify(t *testing.T) {
 
 	httpClient := &http.Client{
 		Timeout: 30 * time.Second,
-		// 走真实 net/http 而非 fasthttp client，所以令牌在传输层统一补，
+		// 端到端请求在传输层统一补充令牌，
 		// 免得每个请求各写一遍 header 而漏掉某个。
 		Transport: bearerTransport{key: testAPIKey, base: http.DefaultTransport},
 	}
@@ -249,24 +247,24 @@ func TestURLInputAdmission(t *testing.T) {
 		status  int
 		code    string
 	}{
-		{"未启用 URL 输入", nil, "https://example.com/a.ofd", fasthttp.StatusForbidden, "url_input_disabled"},
-		{"主机在名单内", []string{"example.com"}, "https://example.com/a.ofd", fasthttp.StatusAccepted, ""},
-		{"主机不在名单内", []string{"example.com"}, "https://evil.test/a.ofd", fasthttp.StatusForbidden, "url_not_allowed"},
-		{"子域通配放行", []string{"*.example.com"}, "https://files.example.com/a.ofd", fasthttp.StatusAccepted, ""},
-		{"子域通配不匹配", []string{"*.example.com"}, "https://example.org/a.ofd", fasthttp.StatusForbidden, "url_not_allowed"},
+		{"未启用 URL 输入", nil, "https://example.com/a.ofd", http.StatusForbidden, "url_input_disabled"},
+		{"主机在名单内", []string{"example.com"}, "https://example.com/a.ofd", http.StatusAccepted, ""},
+		{"主机不在名单内", []string{"example.com"}, "https://evil.test/a.ofd", http.StatusForbidden, "url_not_allowed"},
+		{"子域通配放行", []string{"*.example.com"}, "https://files.example.com/a.ofd", http.StatusAccepted, ""},
+		{"子域通配不匹配", []string{"*.example.com"}, "https://example.org/a.ofd", http.StatusForbidden, "url_not_allowed"},
 		// 网段白名单。
-		{"网段内", []string{"10.1.0.0/16"}, "http://10.1.2.3/a.ofd", fasthttp.StatusAccepted, ""},
-		{"网段外", []string{"10.1.0.0/16"}, "http://10.2.0.1/a.ofd", fasthttp.StatusForbidden, "url_not_allowed"},
+		{"网段内", []string{"10.1.0.0/16"}, "http://10.1.2.3/a.ofd", http.StatusAccepted, ""},
+		{"网段外", []string{"10.1.0.0/16"}, "http://10.2.0.1/a.ofd", http.StatusForbidden, "url_not_allowed"},
 		// 元数据地址不在名单网段内时按链路本地拒掉。
-		{"元数据地址", []string{"10.0.0.0/8"}, "http://169.254.169.254/latest/", fasthttp.StatusForbidden, "url_not_allowed"},
+		{"元数据地址", []string{"10.0.0.0/8"}, "http://169.254.169.254/latest/", http.StatusForbidden, "url_not_allowed"},
 		// 但显式写出 0.0.0.0/0 就是运维自己的决定：allowlist 让显式网段优先于
 		// 敏感网段黑名单，这是"受控内网放行"的一部分。这里把它固化成用例，
 		// 免得有人当成 bug 顺手"修掉"。
-		{"显式全网段网段放行元数据", []string{"0.0.0.0/0"}, "http://169.254.169.254/latest/", fasthttp.StatusAccepted, ""},
-		{"回环地址", []string{"10.0.0.0/8"}, "http://127.0.0.1:8080/a.ofd", fasthttp.StatusForbidden, "url_not_allowed"},
+		{"显式全网段网段放行元数据", []string{"0.0.0.0/0"}, "http://169.254.169.254/latest/", http.StatusAccepted, ""},
+		{"回环地址", []string{"10.0.0.0/8"}, "http://127.0.0.1:8080/a.ofd", http.StatusForbidden, "url_not_allowed"},
 		// 协议限制。
-		{"非 http 协议", []string{"example.com"}, "file:///etc/passwd", fasthttp.StatusBadRequest, "invalid_request"},
-		{"缺主机名", []string{"example.com"}, "http:///a.ofd", fasthttp.StatusBadRequest, "invalid_request"},
+		{"非 http 协议", []string{"example.com"}, "file:///etc/passwd", http.StatusBadRequest, "invalid_request"},
+		{"缺主机名", []string{"example.com"}, "http:///a.ofd", http.StatusBadRequest, "invalid_request"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -275,7 +273,7 @@ func TestURLInputAdmission(t *testing.T) {
 			// 显式写 kind=dir：本表断言的是 URL 白名单的准入结果，要的是 202 与
 			// 任务 ID。省略 kind 等同 stream，会走同步路径返回 200，测不到准入。
 			body := fmt.Sprintf(`{"input":{"kind":"url","url":%q,"format":"ofd"},"output":{"kind":"dir","format":"pdf"}}`, tc.url)
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
+			got := do(t, client, http.MethodPost, "/v1/convert", body)
 			if got.status != tc.status {
 				t.Fatalf("状态 = %d，期望 %d: %s", got.status, tc.status, got.body)
 			}

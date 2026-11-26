@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
+	"net/http"
 
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
@@ -25,8 +25,8 @@ func TestInlineStreamReturnsContent(t *testing.T) {
 	s, store, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitInlineBody(t, "pdf"))
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodPost, "/v1/convert", submitInlineBody(t, "pdf"))
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d，期望 200: %s", got.status, truncate(got.body))
 	}
 	if got.contentType != "application/pdf" {
@@ -66,7 +66,7 @@ func TestInlineCountsInStats(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 
 	before := fetchStats(t, client).Totals.Conversions
-	if got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitInlineBody(t, "pdf")); got.status != fasthttp.StatusOK {
+	if got := do(t, client, http.MethodPost, "/v1/convert", submitInlineBody(t, "pdf")); got.status != http.StatusOK {
 		t.Fatalf("状态 = %d", got.status)
 	}
 	after := fetchStats(t, client).Totals.Conversions
@@ -84,8 +84,8 @@ func TestInlineDoesNotEnqueue(t *testing.T) {
 	s, store, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitInlineBody(t, "pdf"))
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodPost, "/v1/convert", submitInlineBody(t, "pdf"))
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d", got.status)
 	}
 	depth, err := store.QueueDepth()
@@ -111,8 +111,8 @@ func TestInlineErrorReturnsStatus(t *testing.T) {
 	// 未注册的输出格式会在业务校验阶段被拒。
 	body := `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + ofdPayload(t) +
 		`"},"output":{"kind":"stream","format":"no-such-format"}}`
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-	if got.status == fasthttp.StatusAccepted {
+	got := do(t, client, http.MethodPost, "/v1/convert", body)
+	if got.status == http.StatusAccepted {
 		t.Fatalf("格式非法不应返回 202")
 	}
 	if got.status < 400 {
@@ -124,8 +124,8 @@ func TestInlineErrorReturnsStatus(t *testing.T) {
 func TestInlineRejectsImageFormat(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitInlineBody(t, "png"))
-	if got.status == fasthttp.StatusOK {
+	got := do(t, client, http.MethodPost, "/v1/convert", submitInlineBody(t, "png"))
+	if got.status == http.StatusOK {
 		t.Fatalf("逐页格式不应成功返回单个响应体")
 	}
 	if !strings.Contains(got.body, "dir") {
@@ -182,14 +182,14 @@ func TestInlineConcurrencyBounded(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitInlineBody(t, "pdf"))
+			got := do(t, client, http.MethodPost, "/v1/convert", submitInlineBody(t, "pdf"))
 			codes[idx] = got.status
 		}(i)
 	}
 	wg.Wait()
 	for i, code := range codes {
 		// 200 或 503 都算正常：排队满了就该让调用方重试，不该是 500。
-		if code != fasthttp.StatusOK && code != fasthttp.StatusServiceUnavailable {
+		if code != http.StatusOK && code != http.StatusServiceUnavailable {
 			t.Errorf("第 %d 个请求状态 = %d，期望 200 或 503", i, code)
 		}
 	}

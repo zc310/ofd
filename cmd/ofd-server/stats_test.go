@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
+	"net/http"
 
 	"github.com/zc310/ofd/internal/server/jobstore"
 )
@@ -61,8 +61,8 @@ func TestStatsTotals(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 	seedStats(t, store)
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/stats", "")
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodGet, "/v1/stats", "")
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d: %s", got.status, got.body)
 	}
 	var view statsView
@@ -152,7 +152,7 @@ func TestStatsFormatsBreakdown(t *testing.T) {
 func TestStatsEmpty(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/v1/stats", "")
+	got := do(t, client, http.MethodGet, "/v1/stats", "")
 	var view statsView
 	if err := json.Unmarshal([]byte(got.body), &view); err != nil {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestStatsEmpty(t *testing.T) {
 func TestStatsRequiresAPIKey(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	if got := doAuth(t, client, fasthttp.MethodGet, "/v1/stats", "", ""); got.status != fasthttp.StatusUnauthorized {
+	if got := doAuth(t, client, http.MethodGet, "/v1/stats", "", ""); got.status != http.StatusUnauthorized {
 		t.Errorf("无令牌时状态 = %d，期望 401", got.status)
 	}
 }
@@ -211,7 +211,7 @@ func TestStatsCancelledNotCounted(t *testing.T) {
 	if view.Queue.Queued == nil {
 		t.Error("queued 缺失")
 	}
-	prom := do(t, client, fasthttp.MethodGet, "/metrics", "").body
+	prom := do(t, client, http.MethodGet, "/metrics", "").body
 	if strings.Contains(prom, `state="cancelled"`) || strings.Contains(prom, `state="succeeded"`) {
 		t.Errorf("取消的同步任务不应生成转换统计样本，/metrics 包含取消或成功状态: %s", prom)
 	}
@@ -224,7 +224,7 @@ func TestStatsAndMetricsAgree(t *testing.T) {
 	seedStats(t, store)
 
 	view := fetchStats(t, client)
-	prom := do(t, client, fasthttp.MethodGet, "/metrics", "").body
+	prom := do(t, client, http.MethodGet, "/metrics", "").body
 	// 成功合计对应的 Prometheus 行：succeeded 之和。
 	var fromProm uint64
 	for _, line := range strings.Split(prom, "\n") {
@@ -269,8 +269,8 @@ func TestStatsSurvivePrune(t *testing.T) {
 
 func fetchStats(t *testing.T, client *testHTTPClient) statsView {
 	t.Helper()
-	got := do(t, client, fasthttp.MethodGet, "/v1/stats", "")
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodGet, "/v1/stats", "")
+	if got.status != http.StatusOK {
 		t.Fatalf("状态 = %d: %s", got.status, got.body)
 	}
 	var view statsView
@@ -286,7 +286,7 @@ func TestStatsReportsStartupTime(t *testing.T) {
 	client := newPipeServer(t, s.Handler())
 
 	var view statsView
-	got := do(t, client, fasthttp.MethodGet, "/v1/stats", "")
+	got := do(t, client, http.MethodGet, "/v1/stats", "")
 	if err := json.Unmarshal([]byte(got.body), &view); err != nil {
 		t.Fatal(err)
 	}

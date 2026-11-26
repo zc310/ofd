@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
+	"net/http"
 
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
@@ -44,7 +44,7 @@ func TestConcurrentDirOutputIsolated(t *testing.T) {
 	body := dirSubmitBody(t, "pdf")
 	ids := make([]string, 0, count)
 	for i := 0; i < count; i++ {
-		got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
+		got := do(t, client, http.MethodPost, "/v1/convert", body)
 		ids = append(ids, got.decode(t)["id"].(string))
 	}
 	deadline := time.Now().Add(30 * time.Second)
@@ -121,11 +121,11 @@ func TestOutputDirContainment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + payload +
 				`"},"output":{"format":"pdf","kind":"dir","dir":` + mustJSON(t, tc.dir) + `}}`
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-			if tc.accept && got.status != fasthttp.StatusAccepted {
+			got := do(t, client, http.MethodPost, "/v1/convert", body)
+			if tc.accept && got.status != http.StatusAccepted {
 				t.Errorf("状态 = %d，期望 202: %s", got.status, got.body)
 			}
-			if !tc.accept && got.status != fasthttp.StatusBadRequest {
+			if !tc.accept && got.status != http.StatusBadRequest {
 				t.Errorf("状态 = %d，期望 400: %s", got.status, got.body)
 			}
 		})
@@ -161,8 +161,8 @@ func TestOutputDirOverridesJobIsolation(t *testing.T) {
 	submit := func(dir string) string {
 		body := `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + payload +
 			`"},"output":{"format":"pdf","kind":"dir","file_name":"out.pdf","dir":` + mustJSON(t, dir) + `}}`
-		got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-		if got.status != fasthttp.StatusAccepted {
+		got := do(t, client, http.MethodPost, "/v1/convert", body)
+		if got.status != http.StatusAccepted {
 			t.Fatalf("提交 dir=%q = %d: %s", dir, got.status, got.body)
 		}
 		return got.decode(t)["id"].(string)
@@ -259,15 +259,15 @@ func TestRemoteOnlyValidForRemoteKinds(t *testing.T) {
 	// dir 输出带 remote：拒绝。
 	body := `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + payload +
 		`"},"output":{"kind":"dir","format":"pdf","remote":{"target":"arch"}}}`
-	if got := do(t, client, fasthttp.MethodPost, "/v1/convert", body); got.status != fasthttp.StatusBadRequest {
+	if got := do(t, client, http.MethodPost, "/v1/convert", body); got.status != http.StatusBadRequest {
 		t.Errorf("dir 输出带 remote 应被拒，实际 %d: %s", got.status, truncate(got.body))
 	}
 
 	// 远端 kind 但没给 target：拒绝，且提示指向新字段名。
 	body = `{"input":{"kind":"upload","file_name":"a.ofd","bytes":"` + payload +
 		`"},"output":{"kind":"sftp","format":"pdf"}}`
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-	if got.status != fasthttp.StatusBadRequest {
+	got := do(t, client, http.MethodPost, "/v1/convert", body)
+	if got.status != http.StatusBadRequest {
 		t.Fatalf("远端 kind 缺 target 应被拒，实际 %d: %s", got.status, got.body)
 	}
 	if !strings.Contains(got.body, "output.remote.target") {

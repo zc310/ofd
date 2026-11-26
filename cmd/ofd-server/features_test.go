@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valyala/fasthttp"
-
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
 	"github.com/zc310/ofd/internal/server/observe"
@@ -53,7 +51,7 @@ func TestRequestIDHeaderAndValidation(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := doAuth(t, client, fasthttp.MethodGet, "/healthz", "", "")
+	got := doAuth(t, client, http.MethodGet, "/healthz", "", "")
 	if got.header(requestIDHeader) == "" {
 		t.Fatal("响应缺少 X-Request-Id")
 	}
@@ -75,8 +73,8 @@ func TestListJobsEndpoint(t *testing.T) {
 	s, store, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 	for _, to := range []string{"pdf", "png", "svg"} {
-		got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, to))
-		if got.status != fasthttp.StatusAccepted {
+		got := do(t, client, http.MethodPost, "/v1/convert", submitBody(t, to))
+		if got.status != http.StatusAccepted {
 			t.Fatalf("提交失败: %d %s", got.status, got.body)
 		}
 	}
@@ -89,7 +87,7 @@ func TestListJobsEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := do(t, client, fasthttp.MethodGet, "/v1/jobs?limit=2", "")
+	got := do(t, client, http.MethodGet, "/v1/jobs?limit=2", "")
 	if got.status != http.StatusOK {
 		t.Fatalf("列表失败: %d %s", got.status, got.body)
 	}
@@ -105,7 +103,7 @@ func TestListJobsEndpoint(t *testing.T) {
 	if next == "" {
 		t.Fatalf("缺少 next_cursor: %s", got.body)
 	}
-	second := do(t, client, fasthttp.MethodGet, "/v1/jobs?limit=2&cursor="+next, "")
+	second := do(t, client, http.MethodGet, "/v1/jobs?limit=2&cursor="+next, "")
 	if second.status != http.StatusOK {
 		t.Fatalf("第二页失败: %d %s", second.status, second.body)
 	}
@@ -113,7 +111,7 @@ func TestListJobsEndpoint(t *testing.T) {
 		t.Errorf("第二页数量 = %d，期望 %d", got, want)
 	}
 
-	filtered := do(t, client, fasthttp.MethodGet, "/v1/jobs?state=succeeded", "")
+	filtered := do(t, client, http.MethodGet, "/v1/jobs?state=succeeded", "")
 	if filtered.status != http.StatusOK {
 		t.Fatalf("状态过滤失败: %d %s", filtered.status, filtered.body)
 	}
@@ -127,7 +125,7 @@ func TestListJobsEndpoint(t *testing.T) {
 		"/v1/jobs?limit=0",
 		"/v1/jobs?limit=201",
 	} {
-		if got := do(t, client, fasthttp.MethodGet, path, ""); got.status != http.StatusBadRequest {
+		if got := do(t, client, http.MethodGet, path, ""); got.status != http.StatusBadRequest {
 			t.Errorf("%s 状态 = %d，期望 400", path, got.status)
 		}
 	}
@@ -219,7 +217,7 @@ func helperOFDBytes(t *testing.T) []byte {
 func TestFormatsEndpoint(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/v1/formats", "")
+	got := do(t, client, http.MethodGet, "/v1/formats", "")
 	if got.status != http.StatusOK {
 		t.Fatalf("/v1/formats = %d %s", got.status, got.body)
 	}
@@ -251,9 +249,9 @@ func TestDeleteJobEndpointRemovesArtifacts(t *testing.T) {
 	s, store, cfg := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	queued := do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, "pdf"))
+	queued := do(t, client, http.MethodPost, "/v1/convert", submitBody(t, "pdf"))
 	id := queued.decode(t)["id"].(string)
-	if got := do(t, client, fasthttp.MethodDelete, "/v1/jobs/"+id, ""); got.status != http.StatusConflict {
+	if got := do(t, client, http.MethodDelete, "/v1/jobs/"+id, ""); got.status != http.StatusConflict {
 		t.Errorf("删除排队任务 = %d，期望 409", got.status)
 	}
 
@@ -274,17 +272,17 @@ func TestDeleteJobEndpointRemovesArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := do(t, client, fasthttp.MethodDelete, "/v1/jobs/"+id, "")
+	got := do(t, client, http.MethodDelete, "/v1/jobs/"+id, "")
 	if got.status != http.StatusNoContent {
 		t.Fatalf("删除终态任务 = %d %s", got.status, got.body)
 	}
 	if _, err := os.Stat(artifact); !os.IsNotExist(err) {
 		t.Errorf("产物仍存在: %v", err)
 	}
-	if got := do(t, client, fasthttp.MethodGet, "/v1/jobs/"+id, ""); got.status != http.StatusNotFound {
+	if got := do(t, client, http.MethodGet, "/v1/jobs/"+id, ""); got.status != http.StatusNotFound {
 		t.Errorf("删除后查询 = %d，期望 404", got.status)
 	}
-	if got := do(t, client, fasthttp.MethodDelete, "/v1/jobs/"+id, ""); got.status != http.StatusNotFound {
+	if got := do(t, client, http.MethodDelete, "/v1/jobs/"+id, ""); got.status != http.StatusNotFound {
 		t.Errorf("重复删除 = %d，期望 404", got.status)
 	}
 }
@@ -295,7 +293,7 @@ func TestMetricsIncludesServerInfoAndObservations(t *testing.T) {
 	registry.ObserveConversion(observe.Conversion{Lane: "fast", From: "ofd", To: "pdf", State: "succeeded"}, time.Second)
 	registry.ObserveNotification(observe.Notification{Target: "erp", Event: "succeeded", Result: observe.ResultSuccess})
 	client := newPipeServer(t, s.Handler())
-	got := do(t, client, fasthttp.MethodGet, "/metrics", "")
+	got := do(t, client, http.MethodGet, "/metrics", "")
 	if got.status != http.StatusOK {
 		t.Fatalf("/metrics = %d", got.status)
 	}
@@ -315,10 +313,10 @@ func TestQueueLimitEndpoint(t *testing.T) {
 	s, _, cfg := newTestServer(t)
 	cfg.MaxQueueDepth = 1
 	client := newPipeServer(t, s.Handler())
-	if got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, "pdf")); got.status != http.StatusAccepted {
+	if got := do(t, client, http.MethodPost, "/v1/convert", submitBody(t, "pdf")); got.status != http.StatusAccepted {
 		t.Fatalf("首个任务 = %d %s", got.status, got.body)
 	}
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", submitBody(t, "pdf"))
+	got := do(t, client, http.MethodPost, "/v1/convert", submitBody(t, "pdf"))
 	if got.status != http.StatusTooManyRequests {
 		t.Fatalf("超过队列上限 = %d %s", got.status, got.body)
 	}

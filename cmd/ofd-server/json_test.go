@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	jsonv2 "github.com/goccy/go-json/v2"
-	"github.com/valyala/fasthttp"
+	"net/http"
 
 	"github.com/zc310/ofd/internal/server/jobstore"
 )
@@ -108,8 +108,8 @@ func TestSubmitRejectsTrailingJSON(t *testing.T) {
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-			if got.status != fasthttp.StatusBadRequest {
+			got := do(t, client, http.MethodPost, "/v1/convert", body)
+			if got.status != http.StatusBadRequest {
 				t.Errorf("状态码 = %d，期望 400；尾随内容被静默接受了", got.status)
 			}
 		})

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/valyala/fasthttp"
+	"net/http"
 
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
@@ -28,8 +28,8 @@ func TestSubmitOmittedOutputKindIsSynchronous(t *testing.T) {
 	s, store, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", withoutOutputKind(t, "pdf"))
-	if got.status != fasthttp.StatusOK {
+	got := do(t, client, http.MethodPost, "/v1/convert", withoutOutputKind(t, "pdf"))
+	if got.status != http.StatusOK {
 		t.Fatalf("状态码 = %d，期望 200（省略 kind 等同于 stream）", got.status)
 	}
 	if !strings.HasPrefix(string(got.body), "%PDF") {
@@ -51,8 +51,8 @@ func TestSubmitOmittedOutputKindImageFormatRejected(t *testing.T) {
 	s, store, _ := newTestServer(t)
 	client := newPipeServer(t, s.Handler())
 
-	got := do(t, client, fasthttp.MethodPost, "/v1/convert", withoutOutputKind(t, "png"))
-	if got.status != fasthttp.StatusBadRequest {
+	got := do(t, client, http.MethodPost, "/v1/convert", withoutOutputKind(t, "png"))
+	if got.status != http.StatusBadRequest {
 		t.Fatalf("状态码 = %d，期望 400；实际 %s", got.status, got.body)
 	}
 	if !strings.Contains(got.body, "请使用 dir") {
@@ -77,8 +77,8 @@ func TestSubmitUnknownOutputKindRejected(t *testing.T) {
 	for _, kind := range []string{"dirr", "streamm", "ftp2", "local"} {
 		t.Run(kind, func(t *testing.T) {
 			body := strings.Replace(submitBodyWith(t, "pdf", "dir"), `"kind":"dir"`, `"kind":"`+kind+`"`, 1)
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-			if got.status != fasthttp.StatusBadRequest {
+			got := do(t, client, http.MethodPost, "/v1/convert", body)
+			if got.status != http.StatusBadRequest {
 				t.Fatalf("kind=%q 状态码 = %d，期望 400；实际 %s", kind, got.status, got.body)
 			}
 			if !strings.Contains(got.body, kind) {
@@ -127,8 +127,8 @@ func TestSubmitNotifyEventsUnknownRejected(t *testing.T) {
 		t.Run(events, func(t *testing.T) {
 			body := strings.Replace(submitBodyWith(t, "pdf", "dir"),
 				`"output":{`, `"notify":{"target":"erp","events":`+events+`},"output":{`, 1)
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-			if got.status != fasthttp.StatusBadRequest {
+			got := do(t, client, http.MethodPost, "/v1/convert", body)
+			if got.status != http.StatusBadRequest {
 				t.Fatalf("events=%s 状态码 = %d，期望 400；实际 %s", events, got.status, got.body)
 			}
 		})
@@ -149,8 +149,8 @@ func TestSubmitNotifyEventsAccepted(t *testing.T) {
 		t.Run(events, func(t *testing.T) {
 			body := strings.Replace(submitBodyWith(t, "pdf", "dir"),
 				`"output":{`, `"notify":{"target":"erp","events":`+events+`},"output":{`, 1)
-			got := do(t, client, fasthttp.MethodPost, "/v1/convert", body)
-			if got.status != fasthttp.StatusAccepted {
+			got := do(t, client, http.MethodPost, "/v1/convert", body)
+			if got.status != http.StatusAccepted {
 				t.Fatalf("events=%s 状态码 = %d，期望 202；实际 %s", events, got.status, got.body)
 			}
 		})
