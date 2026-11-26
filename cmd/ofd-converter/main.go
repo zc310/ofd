@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -1058,7 +1059,12 @@ func convertToPDF(opts *options, _ string) error {
 	if opts.page > 0 {
 		option = append(option, converter.Page(opts.page))
 	}
-	err := converter.Encode(opts.ctx, "pdf", opts.input, output, option...)
+	// PDF 对象字典和引用由许多短写入组成；合并后再写入文件或标准输出。
+	buffer := bufio.NewWriterSize(output, 32<<10)
+	err := converter.Encode(opts.ctx, "pdf", opts.input, buffer, option...)
+	if err == nil {
+		err = buffer.Flush()
+	}
 	if fileOutput != nil {
 		if closeErr := fileOutput.Finish(err == nil); err == nil {
 			err = closeErr

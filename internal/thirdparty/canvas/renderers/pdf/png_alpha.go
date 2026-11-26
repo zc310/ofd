@@ -73,6 +73,8 @@ func pngPredictorStream(data []byte, size image.Point, colors int) pdfStream {
 			}},
 		},
 		stream: data,
+		// 已做 PNG 行预测，只需快速无损压缩。
+		fastFlate: true,
 	}
 }
 

@@ -246,8 +246,9 @@ type pdfArray []interface{}
 type pdfDict map[pdfName]interface{}
 type pdfFilter string
 type pdfStream struct {
-	dict   pdfDict
-	stream []byte
+	dict      pdfDict
+	stream    []byte
+	fastFlate bool
 }
 
 const (
@@ -359,8 +360,8 @@ func (w *pdfWriter) writeVal(i interface{}) {
 		// DCT 图像流本身已是压缩数据，flate 只能勉强再压 ~1.7%，用低级别
 		// 即可拿到几乎相同的压缩率，同时省下大量 CPU。
 		flateLevel := zlib.DefaultCompression
-		if slices.Contains(filters, pdfFilterDCT) {
-			flateLevel = 1
+		if v.fastFlate || slices.Contains(filters, pdfFilterDCT) {
+			flateLevel = zlib.BestSpeed
 		}
 
 		b := v.stream
@@ -385,8 +386,7 @@ func (w *pdfWriter) writeVal(i interface{}) {
 				_ = w.flateWriter.Close()
 				b = b2.Bytes()
 			case pdfFilterStoredFlate:
-				b2.Write(b)
-				b = b2.Bytes()
+				// 已经是 zlib 流，直接写出借用的字节。
 			default:
 				// assume already in the right format
 			}
