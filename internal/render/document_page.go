@@ -108,7 +108,7 @@ func (p *Document) pageWithReport(page *parser.Page, visibility PageVisibility, 
 // drawPage 绘制页面背景及全部内容，供 Draw 与 Page 复用。
 func (p *Document) drawPage(ctx DrawContext, page *parser.Page, pageContent *models.PageContent, budget *renderBudget) {
 	p.drawPageBackground(ctx, pageContent.Area.PhysicalBox)
-	p.pageContent(ctx, page, true, budget)
+	p.drawPageContent(ctx, page, pageContent, true, budget)
 }
 
 // drawPageBackground 绘制页面背景。
@@ -144,7 +144,11 @@ func (p *Document) pageContent(ctx DrawContext, page *parser.Page, seal bool, bu
 		return
 	}
 	defer lease.Release()
-	pageContent := lease.Content()
+	p.drawPageContent(ctx, page, lease.Content(), seal, budget)
+}
+
+// drawPageContent 使用调用方租约保护的页面，直至本次同步绘制结束。
+func (p *Document) drawPageContent(ctx DrawContext, page *parser.Page, pageContent *models.PageContent, seal bool, budget *renderBudget) {
 	if pageContent == nil || pageContent.Area == nil {
 		budget.diagnose("page_content_invalid", "页面缺少内容或物理区域", 0)
 		return
@@ -187,8 +191,9 @@ func (p *Document) pageContent(ctx DrawContext, page *parser.Page, seal bool, bu
 			}
 		}
 	}
+	var layers []*spec.Layer
 	if pageContent.Content != nil {
-		layers := pageContent.Content.Layer
+		layers = pageContent.Content.Layer
 		if len(budget.visibility.HiddenLayers) > 0 {
 			layers = visiblePageLayers(layers, budget.visibility.HiddenLayers)
 		}
@@ -200,9 +205,7 @@ func (p *Document) pageContent(ctx DrawContext, page *parser.Page, seal bool, bu
 			p.template(ctx, template, pb, budget)
 		}
 	}
-	if pageContent.Content != nil {
-		p.drawLayerType(ctx, visiblePageLayers(pageContent.Content.Layer, budget.visibility.HiddenLayers), spec.LayerForeground, pb, budget)
-	}
+	p.drawLayerType(ctx, layers, spec.LayerForeground, pb, budget)
 	if seal {
 		p.drawSealsWithBudget(ctx, page.ID, pb, budget)
 	}
