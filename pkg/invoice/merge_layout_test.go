@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/zc310/ofd/internal/render"
 )
 
@@ -574,29 +576,17 @@ func TestMergePDFOutlinesFollowInvoices(t *testing.T) {
 func pdfPageSizes(data []byte) ([]struct{ width, height float64 }, int) {
 	type size = struct{ width, height float64 }
 	var sizes []size
-	for _, match := range regexp.MustCompile(`/MediaBox\[([^\]]*)\]`).FindAllSubmatch(data, -1) {
-		fields := strings.Fields(string(match[1]))
-		if len(fields) != 4 {
-			continue
-		}
-		values := make([]float64, 0, 4)
-		for _, field := range fields {
-			value, err := strconv.ParseFloat(field, 64)
-			if err != nil {
-				values = nil
-				break
-			}
-			values = append(values, value)
-		}
-		if values == nil {
-			continue
-		}
+	dimensions, err := api.PageDims(context.Background(), bytes.NewReader(data), model.NewStatelessConfiguration())
+	if err != nil {
+		return nil, -1
+	}
+	for _, dimension := range dimensions {
 		sizes = append(sizes, size{
-			width:  (values[2] - values[0]) * 25.4 / 72,
-			height: (values[3] - values[1]) * 25.4 / 72,
+			width:  dimension.Width * 25.4 / 72,
+			height: dimension.Height * 25.4 / 72,
 		})
 	}
-	return sizes, len(pdfPagePattern.FindAll(data, -1))
+	return sizes, len(dimensions)
 }
 
 // TestSheetEntriesKeepPageOrder 确认一格多票时票序与输入一致（第一张在上）。

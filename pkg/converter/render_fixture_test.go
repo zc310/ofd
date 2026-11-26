@@ -31,15 +31,21 @@ func TestRender_PDF_gradientTextHasNoEmptyShading(t *testing.T) {
 	if err := PDF(t.Context(), input, &output); err != nil {
 		t.Fatal(err)
 	}
+	var decoded bytes.Buffer
+	decoded.Write(output.Bytes())
+	for _, stream := range inflatePDFStreams(output.Bytes()) {
+		decoded.Write(stream)
+	}
+	content := decoded.String()
 	re := regexp.MustCompile(`(?s)/PatternType\s*2\s*/Shading\s*<<(.*?)>>`)
-	for _, match := range re.FindAllStringSubmatch(output.String(), -1) {
+	for _, match := range re.FindAllStringSubmatch(content, -1) {
 		shading := match[1]
 		if !strings.Contains(shading, "/ShadingType") && !strings.Contains(shading, "/Function") {
 			t.Fatalf("空的着色图案 /Shading: %q", shading)
 		}
 	}
 	// 文字渐变的 Extend 位要写成 PDF 的 /Extend 数组（ofd-creator/shading.ofd 的渐变文字为 Extend=0）。
-	if !strings.Contains(output.String(), "/Extend[false false]") {
+	if !strings.Contains(content, "/Extend[false false]") {
 		t.Fatal("文字渐变缺少 /Extend[false false]")
 	}
 }
@@ -65,7 +71,7 @@ func TestRender_PDF_gradientTextKeepsText(t *testing.T) {
 	}
 }
 
-// inflatePDFStreams 返回 PDF 中所有可 inflate 的内容流（字典流未压缩，无需处理）。
+// inflatePDFStreams 返回 PDF 中所有可 inflate 的流，包括页面对象流。
 func inflatePDFStreams(data []byte) [][]byte {
 	var out [][]byte
 	search := 0

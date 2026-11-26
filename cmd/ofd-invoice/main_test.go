@@ -2,14 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zip"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/zc310/ofd/internal/version"
 )
 
@@ -440,12 +442,13 @@ func buildNotInvoiceOFD(t *testing.T) []byte {
 	return data.Bytes()
 }
 
-// pagePattern 匹配 PDF 页对象，Pages 是页树根节点，不算页。
-var pagePattern = regexp.MustCompile(`/Type\s*/Page[^s]`)
-
 // countPages 统计 PDF 页数。
 func countPages(data []byte) int {
-	return len(pagePattern.FindAll(data, -1))
+	count, err := api.PageCount(context.Background(), bytes.NewReader(data), model.NewStatelessConfiguration())
+	if err != nil {
+		return -1
+	}
+	return count
 }
 
 func TestRunMissingInputFileIsUsageError(t *testing.T) {

@@ -112,9 +112,14 @@ type pdfWriter struct {
 	w   io.Writer
 	err error
 
-	pos        int
-	objOffsets []int
-	pages      []pdfRef
+	pos                 int
+	objOffsets          []int
+	pages               []pdfRef
+	objectStreamRef     pdfRef
+	objectStreamData    bytes.Buffer
+	objectStreamRefs    []pdfRef
+	objectStreamOffsets []int
+	compressedObjects   map[pdfRef]objectStreamLocation
 
 	page       *pdfPageWriter
 	fontSubset map[*canvas.Font]*pdfFontSubsetter
@@ -147,6 +152,11 @@ type pdfWriter struct {
 
 	// textBuf 复用文字编码缓冲区；WriteText 同步执行，不跨文档共享。
 	textBuf []byte
+}
+
+type objectStreamLocation struct {
+	stream pdfRef
+	index  int
 }
 
 func newPDFWriter(writer io.Writer) *pdfWriter {
@@ -403,12 +413,92 @@ func (w *pdfWriter) writeVal(i interface{}) {
 }
 
 func (w *pdfWriter) writeObject(val interface{}) pdfRef {
+	// 单页文档避免对象流和交叉引用流的固定开销。
+	if dict, ok := val.(pdfDict); ok && w.compress && len(w.pages) > 0 && dict["Type"] == pdfName("Page") {
+		return w.writeCompressedPage(dict)
+	}
 	// newlines before and after obj and endobj are required by PDF/A
 	w.objOffsets = append(w.objOffsets, w.pos)
 	w.write("%v 0 obj\n", len(w.objOffsets))
 	w.writeVal(val)
 	w.write("\nendobj\n")
 	return pdfRef(len(w.objOffsets))
+}
+
+// 页面字典分批写入对象流，避免长文档持有全部页面正文。
+func (w *pdfWriter) writeCompressedPage(dict pdfDict) pdfRef {
+	w.objOffsets = append(w.objOffsets, 0)
+	ref := pdfRef(len(w.objOffsets))
+	if w.objectStreamRef == 0 {
+		w.objOffsets = append(w.objOffsets, 0)
+		w.objectStreamRef = pdfRef(len(w.objOffsets))
+	}
+	if w.compressedObjects == nil {
+		w.compressedObjects = make(map[pdfRef]objectStreamLocation)
+	}
+	w.compressedObjects[ref] = objectStreamLocation{stream: w.objectStreamRef, index: len(w.objectStreamRefs)}
+	w.objectStreamRefs = append(w.objectStreamRefs, ref)
+	w.objectStreamOffsets = append(w.objectStreamOffsets, w.objectStreamData.Len())
+	tmp := &pdfWriter{w: &w.objectStreamData}
+	tmp.writeVal(dict)
+	tmp.writeString("\n")
+	if len(w.objectStreamRefs) >= 100 {
+		w.flushObjectStream()
+	}
+	return ref
+}
+
+func (w *pdfWriter) flushObjectStream() {
+	if w.objectStreamRef == 0 {
+		return
+	}
+	var header bytes.Buffer
+	for i, ref := range w.objectStreamRefs {
+		fmt.Fprintf(&header, "%d %d ", ref, w.objectStreamOffsets[i])
+	}
+	first := header.Len()
+	header.Write(w.objectStreamData.Bytes())
+	ref := w.objectStreamRef
+	w.objOffsets[ref-1] = w.pos
+	w.write("%d 0 obj\n", ref)
+	w.writeVal(pdfStream{
+		dict:   pdfDict{"Type": pdfName("ObjStm"), "N": len(w.objectStreamRefs), "First": first, "Filter": pdfFilterFlate},
+		stream: header.Bytes(),
+	})
+	w.write("\nendobj\n")
+	w.objectStreamRef = 0
+	w.objectStreamData.Reset()
+	w.objectStreamRefs = w.objectStreamRefs[:0]
+	w.objectStreamOffsets = w.objectStreamOffsets[:0]
+}
+
+func (w *pdfWriter) writeCrossReferenceStream() {
+	w.objOffsets = append(w.objOffsets, w.pos)
+	ref := pdfRef(len(w.objOffsets))
+	xrefOffset := w.pos
+	var entries bytes.Buffer
+	entries.WriteByte(0)
+	entries.Write(make([]byte, 8))
+	entries.Write([]byte{0xff, 0xff})
+	for i, offset := range w.objOffsets {
+		var entry [11]byte
+		if location, ok := w.compressedObjects[pdfRef(i+1)]; ok {
+			entry[0] = 2
+			binary.BigEndian.PutUint64(entry[1:9], uint64(location.stream))
+			binary.BigEndian.PutUint16(entry[9:], uint16(location.index))
+		} else {
+			entry[0] = 1
+			binary.BigEndian.PutUint64(entry[1:9], uint64(offset))
+		}
+		entries.Write(entry[:])
+	}
+	w.write("%d 0 obj\n", ref)
+	w.writeVal(pdfStream{dict: pdfDict{
+		"Type": pdfName("XRef"), "Size": len(w.objOffsets) + 1,
+		"Root": pdfRef(1), "Info": pdfRef(2),
+		"W": pdfArray{1, 8, 2}, "Filter": pdfFilterFlate,
+	}, stream: entries.Bytes()})
+	w.write("\nendobj\nstartxref\n%d\n%%%%EOF\n", xrefOffset)
 }
 
 func standardFontName(font *canvas.Font) string {
@@ -950,10 +1040,10 @@ func (w *pdfWriter) Close() error {
 		w.pngAlpha = nil
 		w.textBuf = nil
 	}()
-	// TODO: support cross reference table streams and compressed objects for all dicts
 	if w.page != nil {
 		w.pages = append(w.pages, w.page.writePage(pdfRef(3)))
 	}
+	w.flushObjectStream()
 
 	kids := pdfArray{}
 	for _, page := range w.pages {
@@ -1064,6 +1154,10 @@ func (w *pdfWriter) Close() error {
 	})
 	w.write("\nendobj\n")
 
+	if len(w.compressedObjects) != 0 {
+		w.writeCrossReferenceStream()
+		return w.err
+	}
 	xrefOffset := w.pos
 	w.write("xref\n0 %d\n0000000000 65535 f \n", len(w.objOffsets)+1)
 	for _, objOffset := range w.objOffsets {

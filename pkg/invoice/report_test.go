@@ -6,12 +6,13 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zip"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/xuri/excelize/v2"
 	"github.com/zc310/ofd/internal/models"
 	"github.com/zc310/ofd/internal/parser"
@@ -465,12 +466,13 @@ func assertNumericFormat(t *testing.T, file *excelize.File, sheet, cell string) 
 	}
 }
 
-// pdfPagePattern 匹配页对象字典，Pages 是页树根节点，不算页。
-var pdfPagePattern = regexp.MustCompile(`/Type\s*/Page[^s]`)
-
 // countPDFPages 统计 PDF 的页数。
 func countPDFPages(data []byte) int {
-	return len(pdfPagePattern.FindAll(data, -1))
+	count, err := api.PageCount(context.Background(), bytes.NewReader(data), model.NewStatelessConfiguration())
+	if err != nil {
+		return -1
+	}
+	return count
 }
 
 // TestWriteXLSXUsesReportLayout 锁定三张表的版式：标题、副标题、第 4 行表头、
