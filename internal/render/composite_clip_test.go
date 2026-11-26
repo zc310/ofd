@@ -93,7 +93,7 @@ func TestCompositeClipPlacementKeepsCanvasAndChargesActualMaskPixels(t *testing.
 	var budget renderBudget
 	budget.reset()
 	capture := &compositeClipCapture{}
-	if !doc.placeCompositeImage(capture, object, source, box, false, 100, 80, false, box, nil,
+	if !doc.placeCompositeImage(capture, object, source, box, false, 100, 80, nil,
 		geom.Rectangle(1, 80), &budget) || capture.img == nil {
 		t.Fatal("窄裁剪的复合图元未绘制")
 	}
@@ -191,7 +191,7 @@ func BenchmarkCompositeNarrowClipPlacement(b *testing.B) {
 		var budget renderBudget
 		budget.reset()
 		if !doc.placeCompositeImage(capture, object, source, box, false, box.Width, box.Height,
-			false, box, nil, parentClip, &budget) {
+			nil, parentClip, &budget) {
 			b.Fatal("复合图元未绘制")
 		}
 	}

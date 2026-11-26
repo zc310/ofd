@@ -93,15 +93,15 @@ func TestCompositeTightInkMappingMatchesFullCanvas(t *testing.T) {
 // 收缩画布后若整幅空白，说明包围盒推断与实际绘制范围不符，必须回退整幅
 // 画布重新栅格化，不能因为包围盒算错就丢掉内容。
 func TestCompositeRasterBlankDetectsEmptyRaster(t *testing.T) {
-	if !compositeRasterBlank(nil) {
+	if !compositeInk(nil).Empty() {
 		t.Error("nil 栅格应视为空白")
 	}
-	if !compositeRasterBlank(image.NewRGBA(image.Rect(0, 0, 4, 4))) {
+	if !compositeInk(image.NewRGBA(image.Rect(0, 0, 4, 4))).Empty() {
 		t.Error("全透明栅格应视为空白")
 	}
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	img.Set(1, 1, color.RGBA{R: 255, A: 255})
-	if compositeRasterBlank(img) {
+	if compositeInk(img).Empty() {
 		t.Error("含不透明像素的栅格不应视为空白")
 	}
 }

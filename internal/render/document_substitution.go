@@ -85,7 +85,7 @@ func (p *Document) renderCompositePreview(ctx DrawContext, object spec.Composite
 	if imageSampleQuality(img, width, height) < 1 {
 		return false
 	}
-	if !p.placeCompositeImage(ctx, object, img, spec.StBox{Width: unit.Width, Height: unit.Height}, false, unit.Width, unit.Height, false, pb, parent, clip, budget) {
+	if !p.placeCompositeImage(ctx, object, img, spec.StBox{Width: unit.Width, Height: unit.Height}, false, unit.Width, unit.Height, parent, clip, budget) {
 		return false
 	}
 	p.drawCompositePreviewText(ctx, object, unit, dp, pb, parent, clip, budget)

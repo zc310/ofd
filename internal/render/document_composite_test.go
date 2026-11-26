@@ -3,6 +3,7 @@ package render
 import (
 	"archive/zip"
 	"fmt"
+	"image"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -11,6 +12,34 @@ import (
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render/geom"
 )
+
+func TestSinglePathCompositeClipsToChildBoundaryBeforeScalingInk(t *testing.T) {
+	unit := `<CompositeGraphicUnit ID="20" Width="25.4" Height="25.4"><Content><PathObject ID="4" Boundary="0 0 5 5" Fill="true" Stroke="false"><FillColor Value="255 0 0"/><AbbreviatedData>M 12 12 L 16 12 L 16 16 L 12 16 C</AbbreviatedData></PathObject></Content></CompositeGraphicUnit>`
+	doc, page := substitutionDocument(t, `<CompositeObject ID="3" ResourceID="20" Boundary="0 0 25.4 25.4"/>`, unit, 254, false)
+	checkStandardSurface(t, doc, page, func(t *testing.T, img image.Image) {
+		t.Helper()
+		if got := standardPixel(t, img, 100, 100); got != (color.NRGBA{R: 255, G: 255, B: 255, A: 255}) {
+			t.Fatalf("超出子图元边界的路径出现在页面中心：%v", got)
+		}
+	})
+}
+
+func TestCompositeWithoutOffscreenSurfaceReportsFailureAndContinuesPage(t *testing.T) {
+	unit := `<CompositeGraphicUnit ID="20" Width="25.4" Height="25.4"><Content><ImageObject ID="4" ResourceID="10" Boundary="0 0 10 10"/></Content></CompositeGraphicUnit>`
+	doc, page := substitutionDocument(t, `<CompositeObject ID="3" ResourceID="20" Boundary="0 0 25.4 25.4"/>`+standardRect(5, "0 255 0"), unit, 254, false)
+	setOffscreenSurfaceFactory(t, nil)
+	surface, report, err := doc.PageWithReport(page, PageVisibility{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "composite_raster_unavailable" ||
+		report.Diagnostics[0].ObjectID != 3 || report.Diagnostics[0].ResourceID != 20 {
+		t.Fatalf("离屏失败未关联到复合图元及其资源：%+v", report.Diagnostics)
+	}
+	if got := standardPixel(t, surface.Rasterize(geom.DPMM(10), nil), 100, 100); got != (color.NRGBA{G: 255, A: 255}) {
+		t.Fatalf("离屏失败后未继续绘制后续图元：%v", got)
+	}
+}
 
 // writeCompositeOFD 生成只含一个复合图元的最小 OFD。unitW/unitH 是复合单元
 // 声明的尺寸，rect 是单元坐标系内的一个实心方块，用于量出它在页面上的落点。

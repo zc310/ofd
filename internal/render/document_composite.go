@@ -8,7 +8,6 @@ import (
 	"github.com/zc310/ofd/internal/render/imageops"
 	compositelayout "github.com/zc310/ofd/internal/render/layout/composite"
 	imagelayout "github.com/zc310/ofd/internal/render/layout/image"
-	"github.com/zc310/ofd/internal/render/pathbuild"
 	"github.com/zc310/ofd/pkg/spec"
 )
 
@@ -24,6 +23,7 @@ func (p *Document) rasterizeCompositeUnit(unit *spec.CompositeGraphicUnit, dp *s
 	compositeDepth int, budget *renderBudget) image.Image {
 	surface := newOffscreenSurface(canvasBox.Width, canvasBox.Height, geom.DPI(dpi))
 	if surface == nil {
+		budget.diagnose("composite_raster_unavailable", "无法创建复合图元离屏画布", budget.ResourceID)
 		return nil
 	}
 	if tight {
@@ -33,16 +33,21 @@ func (p *Document) rasterizeCompositeUnit(unit *spec.CompositeGraphicUnit, dp *s
 	}
 	p.drawItemsWithTransform(surface, unit.Content.Items, dp,
 		spec.StBox{Width: w, Height: h}, nil, nil, compositeDepth+1, budget)
-	return surface.Raster()
+	img := surface.Raster()
+	if img == nil || img.Bounds().Empty() {
+		budget.diagnose("composite_raster_unavailable", "复合图元离屏画布未返回像素", budget.ResourceID)
+		return nil
+	}
+	return img
 }
 
-// compositeRasterBlank 判断离屏栅格结果是否整幅透明。
-func compositeRasterBlank(raster image.Image) bool {
-	if raster == nil || raster.Bounds().Empty() {
-		return true
+// compositeInk 返回像素空间的墨迹范围，供裁图、重采样和文字定位共用。
+func compositeInk(raster image.Image) geom.Rect {
+	if raster == nil {
+		return geom.Rect{}
 	}
 	x0, y0, x1, y1 := contentImageBounds(raster)
-	return x1 <= x0 || y1 <= y0
+	return geom.Rect{X0: x0, Y0: y0, X1: x1, Y1: y1}
 }
 
 // Composite 绘制复合图元（CompositeObject）。
@@ -153,7 +158,10 @@ func (p *Document) compositeWithBudget(ctx DrawContext, object spec.CompositeObj
 	}
 
 	raster := p.rasterizeCompositeUnit(unit, dp, canvasBox, tight, w, h, dpi, compositeDepth, budget)
-	if tight && compositeRasterBlank(raster) {
+	if raster == nil {
+		return
+	}
+	if tight && compositeInk(raster).Empty() {
 		// 包围盒推断与实际绘制范围不符时，收缩后的画布会整幅空白。回退到
 		// 整幅画布重新栅格化，保证收缩只是优化而不会丢内容。
 		canvasBox, tight = spec.StBox{Width: w, Height: h}, false
@@ -161,36 +169,35 @@ func (p *Document) compositeWithBudget(ctx DrawContext, object spec.CompositeObj
 			return
 		}
 		raster = p.rasterizeCompositeUnit(unit, dp, canvasBox, false, w, h, dpi, compositeDepth, budget)
+		if raster == nil {
+			return
+		}
 	}
-	// cropToInk 为真时 tight 必为假：收缩画布只在按内容范围建画布（cropToInk
-	// 为假）时发生，上面的回退分支也已把 tight 复位。这里等价于判断 cropToInk。
 	source := spec.StBox{Width: w, Height: h}
 	if cropToInk {
-		if resampled, croppedSource, ok := p.resampleCompositeUnitSource(unit, dp, raster, w, h, dpi,
+		ink := compositeInk(raster)
+		if ink.Empty() {
+			return
+		}
+		if resampled, croppedSource, ok := p.resampleCompositeUnitSource(unit, dp, ink, w, h, dpi,
 			object.Boundary, outputDPI, compositeDepth, budget); ok {
-			// 重画的结果已经裁到可见范围，不能再走 tight 分支：那个分支把画布
-			// 映射到 Boundary 的子矩形，而这里要的正是「裁掉透明边后铺满整个
-			// Boundary」。裁剪在这里做，映射留给整块 Boundary。
-			raster, cropToInk, tight = resampled, false, false
-			source = croppedSource
+			raster, source = resampled, croppedSource
 		} else {
-			x0, y0, x1, y1 := contentImageBounds(raster)
-			step := 25.4 / dpi
-			source = spec.StBox{X: x0 * step, Y: y0 * step, Width: (x1 - x0) * step, Height: (y1 - y0) * step}
+			source = inkBoxMM(ink, dpi)
+			raster = cropImage(raster, int(ink.X0), int(ink.Y0), int(ink.X1), int(ink.Y1))
 		}
 	}
 
-	// 这里使用调用方传入的输出分辨率，根据复合单元在页面上的放置宽度
-	// 推算离屏栅格分辨率；实际值还会受到上下限和离屏像素预算限制。
-	if raster == nil || raster.Bounds().Empty() {
-		return
-	}
-
-	if p.placeCompositeImage(ctx, object, raster, canvasBox, tight, w, h, cropToInk, pb, parentCTM, parentClip, budget) && semanticGroup {
+	if p.placeCompositeImage(ctx, object, raster, canvasBox, tight, w, h, parentCTM, parentClip, budget) && semanticGroup {
 		if items, ok := copyCompositeVectorItems(unit.Content.Items, nil, 0); ok {
 			p.drawCompositeSemanticText(ctx, object, items, dp, pb, w, h, source, budget)
 		}
 	}
+}
+
+func inkBoxMM(ink geom.Rect, dpi float64) spec.StBox {
+	step := 25.4 / dpi
+	return spec.StBox{X: ink.X0 * step, Y: ink.Y0 * step, Width: ink.W() * step, Height: ink.H() * step}
 }
 
 // resampleCompositeUnitSource 按首遍量到的可见范围重画一遍复合单元，返回裁到
@@ -209,10 +216,9 @@ func (p *Document) compositeWithBudget(ctx DrawContext, object spec.CompositeObj
 //
 // contentImageBounds 与 canvasBox 均从左上角量取，仅需按 DPI 换算像素与毫米。
 func (p *Document) resampleCompositeUnitSource(unit *spec.CompositeGraphicUnit, dp *spec.DrawParam,
-	raster image.Image, w, h, dpi float64, box spec.StBox, outDPI float64,
+	ink geom.Rect, w, h, dpi float64, box spec.StBox, outDPI float64,
 	compositeDepth int, budget *renderBudget) (image.Image, spec.StBox, bool) {
-	cx0, cy0, cx1, cy1 := contentImageBounds(raster)
-	canvasBounds, next, ok := compositelayout.Resample(geom.Rect{X0: cx0, Y0: cy0, X1: cx1, Y1: cy1}, w, h, dpi, box, outDPI)
+	canvasBounds, next, ok := compositelayout.Resample(ink, w, h, dpi, box, outDPI)
 	if !ok {
 		return nil, spec.StBox{}, false
 	}
@@ -223,42 +229,28 @@ func (p *Document) resampleCompositeUnitSource(unit *spec.CompositeGraphicUnit, 
 	}
 	out := p.rasterizeCompositeUnit(unit, dp,
 		canvasBox, true, w, h, next, compositeDepth, budget)
-	if compositeRasterBlank(out) {
-		return nil, spec.StBox{}, false
-	}
 	// 裁到重画后的实际可见范围：调用方按整块 Boundary 贴图，多余的透明边会让
 	// 内容整体缩小。
-	nx0, ny0, nx1, ny1 := contentImageBounds(out)
-	if nx1 <= nx0 || ny1 <= ny0 {
+	finalInk := compositeInk(out)
+	if finalInk.Empty() {
 		return nil, spec.StBox{}, false
 	}
-	step := 25.4 / next
-	source := spec.StBox{X: canvasBounds.X0 + nx0*step, Y: canvasBounds.Y0 + ny0*step, Width: (nx1 - nx0) * step, Height: (ny1 - ny0) * step}
-	return cropImage(out, int(nx0), int(ny0), int(nx1), int(ny1)), source, true
+	source := inkBoxMM(finalInk, next)
+	source.X += canvasBounds.X0
+	source.Y += canvasBounds.Y0
+	return cropImage(out, int(finalInk.X0), int(finalInk.Y0), int(finalInk.X1), int(finalInk.Y1)), source, true
 }
 
 // placeCompositeImage 把已栅格化的复合单元内容按 CompositeObject 的 Boundary
-// 贴回页面：按需裁掉透明边、计算放置矩阵、应用裁剪区与整体透明度，最后经
+// 贴回页面：计算放置矩阵、应用裁剪区与整体透明度，最后经
 // RenderImage 绘制。放置矩阵不可用时放弃该复合图元，返回 false。
 //
 // canvasBox/tight 描述离屏画布覆盖单元画布的范围：tight 为真时画布只覆盖
 // canvasBox 子区域，离屏图必须映射回该子区域对应的 Boundary 矩形，否则内容
-// 会整体偏移。cropToInk 为真表示单元声明尺寸可信，需要裁掉四周透明区域再把
-// 可见面板铺满 Boundary。
-func (p *Document) placeCompositeImage(ctx DrawContext, object spec.CompositeObject, raster image.Image,
-	canvasBox spec.StBox, tight bool, w, h float64, cropToInk bool,
-	pb spec.StBox, parentCTM *spec.CTM, parentClip *geom.Path, budget *renderBudget) bool {
-	// CompositeGraphicUnit 经常使用比实际内容更大的坐标系。去掉单元四周的
-	// 透明区域后，才能把实际可见面板映射到 CompositeObject 的 Boundary。
-	// 声明尺寸与 Boundary/CTM 不符时画布本身已是内容范围，无需再裁剪。
-	img := raster
-	if cropToInk {
-		cx0, cy0, cx1, cy1 := contentImageBounds(raster)
-		if cx1 <= cx0 || cy1 <= cy0 {
-			return false
-		}
-		img = cropImage(raster, int(cx0), int(cy0), int(cx1), int(cy1))
-	}
+// 会整体偏移。
+func (p *Document) placeCompositeImage(ctx DrawContext, object spec.CompositeObject, img image.Image,
+	canvasBox spec.StBox, tight bool, w, h float64,
+	parentCTM *spec.CTM, parentClip *geom.Path, budget *renderBudget) bool {
 	box := object.Boundary
 	// 离屏画布收缩到内容包围盒后，离屏图只代表单元画布的 canvasBox 子区域，
 	// 必须映射回该子区域对应的 Boundary 矩形，否则内容会整体偏移。
@@ -317,35 +309,21 @@ func (p *Document) placeCompositeImage(ctx DrawContext, object spec.CompositeObj
 // 裁剪、图像、渐变、嵌套复合图元以及其他需要独立绘制表面的情况，
 // 仍然交由下面的栅格化回退逻辑处理。
 func (p *Document) renderSimpleCompositeVector(ctx DrawContext, object spec.CompositeObject, unit *spec.CompositeGraphicUnit, dp *spec.DrawParam, pb spec.StBox, parentCTM *spec.CTM, parentClip *geom.Path) bool {
-	if unit == nil || unit.Thumbnail != 0 || unit.Substitution != 0 || len(unit.Content.Items) != 1 || unit.Content.Items[0].Kind != spec.PageItemPath || unit.Content.Items[0].Path == nil {
+	if parentCTM != nil || parentClip != nil {
 		return false
 	}
-	w, h, cropToInk := unit.Width, unit.Height, true
+	path, source := compositelayout.SingleFillPath(unit)
+	if path == nil || source.Width == 0 {
+		return false
+	}
 	// 与 compositeWithBudget 的兼容处理一致：声明尺寸不可信时保留完整内容
 	// 坐标系，不能把单个小路径的墨迹包围盒拉伸铺满 Boundary。
 	if extentW, extentH, ok := compositelayout.ContentExtent(object); ok &&
-		(compositelayout.ExtentMismatch(w, extentW) || compositelayout.ExtentMismatch(h, extentH)) {
-		w, h, cropToInk = extentW, extentH, false
-	}
-	pathObject := *unit.Content.Items[0].Path
-	if parentCTM != nil || parentClip != nil || !simpleCompositePath(pathObject) {
-		return false
+		(compositelayout.ExtentMismatch(unit.Width, extentW) || compositelayout.ExtentMismatch(unit.Height, extentH)) {
+		source = spec.StBox{Width: extentW, Height: extentH}
 	}
 
-	path := pathbuild.Object(pathObject, nil)
-	pathBounds := path.Bounds()
-	if pathBounds.Empty() || pathBounds.W() <= 0 || pathBounds.H() <= 0 ||
-		!finiteFloat(pathBounds.X0) || !finiteFloat(pathBounds.Y0) || !finiteFloat(pathBounds.X1) || !finiteFloat(pathBounds.Y1) {
-		return false
-	}
-	if !cropToInk {
-		pathBounds = geom.RectFromSize(0, 0, w, h)
-	}
-
-	matrix, ok := content.MapBox(
-		spec.StBox{X: pathBounds.X0, Y: pathBounds.Y0, Width: pathBounds.W(), Height: pathBounds.H()},
-		object.Boundary,
-	)
+	matrix, ok := content.MapBox(source, object.Boundary)
 	if !ok {
 		return false
 	}
@@ -353,10 +331,11 @@ func (p *Document) renderSimpleCompositeVector(ctx DrawContext, object spec.Comp
 
 	// Composite Alpha 表示复合图元整体透明度。当前情况只有一个纯色填充，
 	// 合并到图元 Alpha，保留原始颜色指针供缓存复用。
+	pathObject := *unit.Content.Items[0].Path
 	pathObject.Alpha = compositeItemAlpha(pathObject.Alpha, object.Alpha)
 	ctx.Push()
 	defer ctx.Pop()
-	// 该分支只处理纯填充路径（simpleCompositePath 要求未勾边），描边缩放不适用。
+	// 该分支只处理纯填充路径，描边缩放不适用。
 	p.updateCtPathStyle(ctx, &pathObject.CtPath, dp, 1)
 	clip := p.graphicClip(object.CTGraphicUnit, nil, nil)
 	if clipContainsRect(clip, path.Bounds()) {
@@ -476,21 +455,6 @@ func compositeItemAlpha(child, parent *uint8) *uint8 {
 	}
 	alpha := uint8(uint16(graphicOpacity(child)) * uint16(*parent) / 255)
 	return &alpha
-}
-
-func simpleCompositePath(object spec.PathObject) bool {
-	if !object.VisibleValue() || !object.CTM.IsFinite() || object.Clips != nil || !object.Fill || object.Stroke.Value(true) {
-		return false
-	}
-	if object.FillColor == nil || object.FillColor.Value == nil {
-		return false
-	}
-	return object.FillColor.Pattern == nil &&
-		object.FillColor.AxialShd == nil &&
-		object.FillColor.RadialShd == nil &&
-		object.FillColor.GouraudShd == nil &&
-		object.FillColor.LaGourandShd == nil &&
-		object.FillColor.LaGouraudShd == nil
 }
 
 // contentImageBounds 返回离屏复合单元中非透明内容的像素包围盒。
