@@ -311,7 +311,7 @@ func (v *viewer) layoutToolbarContentForOS(gtx layout.Context, th *material.Them
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(toolbarSquareButton(th, &v.open, v.toolbarIcons.open, "打开 (O)", v.busy, false)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if goos == "android" {
+				if goos == "android" || goos == "js" {
 					return layout.Dimensions{}
 				}
 				return toolbarSquareButton(th, &v.recentButton, v.toolbarIcons.recent, "最近文件", v.busy, v.showRecent)(gtx)

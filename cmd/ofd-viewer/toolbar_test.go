@@ -30,8 +30,8 @@ func TestToolbarIconsAreValidAndReusedPerViewer(t *testing.T) {
 	}
 }
 
-func TestAndroidToolbarHidesRecentFilesButton(t *testing.T) {
-	for _, goos := range []string{"android", "linux"} {
+func TestToolbarHidesRecentFilesOnAndroidAndWASM(t *testing.T) {
+	for _, goos := range []string{"android", "js", "linux"} {
 		t.Run(goos, func(t *testing.T) {
 			v := viewer{scene: &countedScene{Canvas: canvas.New(100, 100)}}
 			var router input.Router
@@ -43,10 +43,10 @@ func TestAndroidToolbarHidesRecentFilesButton(t *testing.T) {
 			router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(85, 35)})
 			recent := v.recentButton.Clicked(gtx)
 			thumbnail := v.thumbnailButton.Clicked(gtx)
-			if goos == "android" && (recent || !thumbnail) {
-				t.Fatalf("Android 应隐藏最近文件并让缩略图按钮前移: recent=%v thumbnail=%v", recent, thumbnail)
+			if (goos == "android" || goos == "js") && (recent || !thumbnail) {
+				t.Fatalf("%s 应隐藏最近文件并让缩略图按钮前移: recent=%v thumbnail=%v", goos, recent, thumbnail)
 			}
-			if goos != "android" && (!recent || thumbnail) {
+			if goos == "linux" && (!recent || thumbnail) {
 				t.Fatalf("桌面应保留最近文件按钮: recent=%v thumbnail=%v", recent, thumbnail)
 			}
 		})

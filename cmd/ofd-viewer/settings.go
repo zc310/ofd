@@ -30,9 +30,34 @@ type viewerSettings struct {
 	BackgroundCustom string   `json:"background_custom"`
 }
 
+func defaultViewerSettings() viewerSettings {
+	return viewerSettings{Fit: "width", Continuous: true, NavigationTab: "outlines"}
+}
+
+func (v *viewer) applySettings(settings viewerSettings) {
+	v.recentFiles = slices.Clone(settings.Recent)
+	v.thumbnails.open = settings.Thumbnails
+	v.navigation.open = settings.Navigation
+	if settings.NavigationTab == "bookmarks" {
+		v.navigation.tab = navigationBookmarks
+	}
+	if v.navigation.open {
+		v.thumbnails.open = false
+	}
+	v.continuous.enabled = settings.Continuous
+	v.continuous.double = settings.DoublePage && settings.Continuous
+	v.hidePageControls = settings.HidePageControls
+	v.background, v.backgroundCustom = settings.Background, settings.BackgroundCustom
+	if settings.Fit == "width" {
+		v.viewport.mode = fitWidth
+	} else {
+		v.viewport.mode = fitWhole
+	}
+}
+
 // loadSettings 不覆盖损坏的文件；调用者可选择在本次会话禁用持久化。
 func loadSettings(path string) (viewerSettings, error) {
-	settings := viewerSettings{Fit: "page", NavigationTab: "outlines"}
+	settings := defaultViewerSettings()
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return settings, nil
@@ -51,8 +76,8 @@ func loadSettings(path string) (viewerSettings, error) {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return viewerSettings{}, fmt.Errorf("解析偏好文件: %w", err)
 	}
-	if settings.Fit != "width" {
-		settings.Fit = "page"
+	if settings.Fit != "page" && settings.Fit != "width" {
+		settings.Fit = "width"
 	}
 	if settings.NavigationTab != "bookmarks" {
 		settings.NavigationTab = "outlines"

@@ -12,18 +12,24 @@ import (
 func TestSettingsRoundTripAndMissingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config", "settings.json")
 	initial, err := loadSettings(path)
-	if err != nil || initial.Fit != "page" || len(initial.Recent) != 0 || initial.HidePageControls {
+	if err != nil || initial.Fit != "width" || !initial.Continuous || initial.DoublePage || len(initial.Recent) != 0 || initial.HidePageControls {
 		t.Fatalf("缺省偏好错误: %v %v", initial, err)
 	}
-	want := viewerSettings{Fit: "width", Recent: []string{filepath.Join(t.TempDir(), "文档.ofd")}, Thumbnails: true, Continuous: true, HidePageControls: true,
-		Navigation: true, NavigationTab: "bookmarks"}
+	want := viewerSettings{Fit: "page", Recent: []string{filepath.Join(t.TempDir(), "文档.ofd")}, Thumbnails: true, Continuous: true, DoublePage: true, HidePageControls: true,
+		Navigation: true, NavigationTab: "bookmarks", Background: "custom", BackgroundCustom: "#12345680"}
 	if err := saveSettings(path, want); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadSettings(path)
-	if err != nil || got.Fit != want.Fit || got.Thumbnails != want.Thumbnails || got.Continuous != want.Continuous || got.HidePageControls != want.HidePageControls ||
-		got.Navigation != want.Navigation || got.NavigationTab != want.NavigationTab || !slices.Equal(got.Recent, want.Recent) {
+	if err != nil || got.Fit != want.Fit || got.Thumbnails != want.Thumbnails || got.Continuous != want.Continuous || got.DoublePage != want.DoublePage || got.HidePageControls != want.HidePageControls ||
+		got.Navigation != want.Navigation || got.NavigationTab != want.NavigationTab || got.Background != want.Background || got.BackgroundCustom != want.BackgroundCustom || !slices.Equal(got.Recent, want.Recent) {
 		t.Fatalf("偏好往返错误: got=%v err=%v", got, err)
+	}
+	var v viewer
+	v.applySettings(got)
+	if v.viewport.mode != fitWhole || !v.continuous.enabled || !v.continuous.double || !v.hidePageControls ||
+		v.background != want.Background || v.backgroundCustom != want.BackgroundCustom {
+		t.Fatalf("阅读偏好未恢复到视图: %+v", v)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -31,6 +37,31 @@ func TestSettingsRoundTripAndMissingFile(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("最近文件路径应仅用户可读: %v", info.Mode())
+	}
+}
+
+func TestSettingsPreserveExplicitSinglePageAndDefaultMissingFields(t *testing.T) {
+	for _, tc := range []struct {
+		data       string
+		continuous bool
+		fit        string
+	}{
+		{`{"continuous":false,"fit":"page"}`, false, "page"},
+		{`{}`, true, "width"},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := loadSettings(path)
+		if err != nil || got.Continuous != tc.continuous || got.Fit != tc.fit {
+			t.Fatalf("配置 %s 恢复错误: %+v %v", tc.data, got, err)
+		}
+		var v viewer
+		v.applySettings(got)
+		if v.continuous.enabled != tc.continuous || (v.viewport.mode == fitWidth) != (tc.fit == "width") {
+			t.Fatalf("配置 %s 未应用到视图", tc.data)
+		}
 	}
 }
 

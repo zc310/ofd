@@ -199,22 +199,7 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 	v.titlebar.title = initialWindowTitle
 	defer func() { v.sceneLease.release() }()
 	settings, settingsPath := loadViewerSettings()
-	v.recentFiles = slices.Clone(settings.Recent)
-	v.thumbnails.open = settings.Thumbnails
-	v.navigation.open = settings.Navigation
-	if settings.NavigationTab == "bookmarks" {
-		v.navigation.tab = navigationBookmarks
-	}
-	if v.navigation.open {
-		v.thumbnails.open = false
-	}
-	v.continuous.enabled = settings.Continuous
-	v.continuous.double = settings.DoublePage && settings.Continuous
-	v.hidePageControls = settings.HidePageControls
-	v.background, v.backgroundCustom = settings.Background, settings.BackgroundCustom
-	if settings.Fit == "width" {
-		v.viewport.mode = fitWidth
-	}
+	v.applySettings(settings)
 	persist := func() {
 		if settingsPath == "" {
 			return
@@ -505,7 +490,7 @@ func (v *viewer) updateScrollTitle(previousPage int, setTitle func(string)) {
 }
 
 func loadViewerSettings() (viewerSettings, string) {
-	defaults := viewerSettings{Fit: "page", NavigationTab: "outlines"}
+	defaults := defaultViewerSettings()
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		slog.Warn("无法确定阅读器偏好目录", "error", err)
