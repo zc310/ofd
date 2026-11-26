@@ -52,6 +52,11 @@ func NewShaperSFNT(sfnt *font.SFNT) (Shaper, error) {
 	return NewShaper(sfnt.Write(), 0)
 }
 
+// NewShaperSFNTData 在原生 HarfBuzz 路径保留原有字体重建行为。
+func NewShaperSFNTData(sfnt *font.SFNT, _ []byte, _ int) (Shaper, error) {
+	return NewShaperSFNT(sfnt)
+}
+
 // Destroy destroys the allocated C memory.
 func (s Shaper) Destroy() {
 	for _, font := range s.fonts {

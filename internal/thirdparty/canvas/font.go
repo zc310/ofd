@@ -308,7 +308,7 @@ func LoadFont(b []byte, index int, style FontStyle) (*Font, error) {
 		return nil, err
 	}
 
-	shaper, err := text.NewShaperSFNT(SFNT)
+	shaper, err := text.NewShaperSFNTData(SFNT, b, index)
 	if err != nil {
 		return nil, err
 	}

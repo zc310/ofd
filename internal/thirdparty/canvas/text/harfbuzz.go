@@ -55,6 +55,19 @@ func NewShaperSFNT(sfnt *font.SFNT) (Shaper, error) {
 	return s, err
 }
 
+// NewShaperSFNTData 优先直接读取独立 SFNT，避免将刚解析的字体重新序列化。
+// 其他封装格式及无法直接解析的字体仍使用原有的重建路径。
+func NewShaperSFNTData(sfnt *font.SFNT, data []byte, index int) (Shaper, error) {
+	if index == 0 && len(data) >= 4 &&
+		(string(data[:4]) == "\x00\x01\x00\x00" || string(data[:4]) == "OTTO") {
+		if shaper, err := NewShaper(data, 0); err == nil {
+			shaper.sfnt = sfnt
+			return shaper, nil
+		}
+	}
+	return NewShaperSFNT(sfnt)
+}
+
 // Destroy destroys the allocated C memory.
 func (s Shaper) Destroy() {
 }
