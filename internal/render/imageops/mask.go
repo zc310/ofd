@@ -10,12 +10,34 @@ import (
 // ApplyMaskAlpha 一次合成源 Alpha、覆盖率掩码和对象 Alpha。掩码左上角对应原图
 // 左上角，尺寸须覆盖原图；返回独立 NRGBA，不修改共享图片或掩码。
 func ApplyMaskAlpha(img image.Image, mask *image.Alpha, alpha uint8) image.Image {
+	return applyMask(img, mask, maskOpacity{value: alpha})
+}
+
+// ApplyAlphaThenMask 以普通图片的绘制顺序先乘图元 Alpha，再乘裁剪覆盖率。
+// 两次整数除法各自取整，交换次序会改变抗锯齿边缘。
+func ApplyAlphaThenMask(img image.Image, mask *image.Alpha, alpha uint8) image.Image {
+	return applyMask(img, mask, maskOpacity{value: alpha, alphaFirst: true})
+}
+
+type maskOpacity struct {
+	value      uint8
+	alphaFirst bool
+}
+
+func (o maskOpacity) combine(src, coverage uint8) uint8 {
+	if o.alphaFirst {
+		return alphaMul(alphaMul(src, o.value), coverage)
+	}
+	return alphaMul(alphaMul(src, coverage), o.value)
+}
+
+func applyMask(img image.Image, mask *image.Alpha, alpha maskOpacity) image.Image {
 	bounds := img.Bounds()
 	out := image.NewNRGBA(bounds)
 	src := decodedImage(img)
 	switch source := src.(type) {
 	case *image.YCbCr:
-		applyMaskYCbCr(source, mask, out, bounds.Min, mask.Rect.Min, alpha)
+		applyMaskYCbCr(source, mask, out, bounds.Min, mask.Rect.Min, alpha.value)
 	case *image.NRGBA:
 		applyMaskNRGBA(source, mask, out, bounds.Min, mask.Rect.Min, alpha)
 	case *image.RGBA:
@@ -25,7 +47,7 @@ func ApplyMaskAlpha(img image.Image, mask *image.Alpha, alpha uint8) image.Image
 			for x := bounds.Min.X; x < bounds.Max.X; x++ {
 				c := nrgbaAt(src, x, y)
 				ma := mask.AlphaAt(x-bounds.Min.X+mask.Rect.Min.X, y-bounds.Min.Y+mask.Rect.Min.Y).A
-				c.A = alphaMul(alphaMul(c.A, ma), alpha)
+				c.A = alpha.combine(c.A, ma)
 				out.SetNRGBA(x, y, c)
 			}
 		}
@@ -42,7 +64,7 @@ func ApplyMaskAlphaRegion(img *image.RGBA, mask *image.Alpha, region image.Recta
 		return out
 	}
 	source, _ := img.SubImage(clipped).(*image.RGBA)
-	applyMaskRGBA(source, mask, out, region.Min, mask.Rect.Min, alpha)
+	applyMaskRGBA(source, mask, out, region.Min, mask.Rect.Min, maskOpacity{value: alpha})
 	return out
 }
 
@@ -112,7 +134,7 @@ func runMaskRows(workers, height int, fn func(lo, hi int)) {
 	wg.Wait()
 }
 
-func applyMaskNRGBA(src *image.NRGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, alpha uint8) {
+func applyMaskNRGBA(src *image.NRGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, alpha maskOpacity) {
 	width, height := src.Rect.Dx(), src.Rect.Dy()
 	if workers := maskRowWorkers(width, height); workers > 1 {
 		runMaskRows(workers, height, func(lo, hi int) {
@@ -123,7 +145,7 @@ func applyMaskNRGBA(src *image.NRGBA, mask *image.Alpha, out *image.NRGBA, imgMi
 	maskNRGBARowsAlpha(src, mask, out, imgMin, maskMin, 0, height, alpha)
 }
 
-func maskNRGBARowsAlpha(src *image.NRGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, lo, hi int, alpha uint8) {
+func maskNRGBARowsAlpha(src *image.NRGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, lo, hi int, alpha maskOpacity) {
 	width := src.Rect.Dx()
 	maskX := src.Rect.Min.X - imgMin.X + maskMin.X
 	for row := lo; row < hi; row++ {
@@ -135,7 +157,7 @@ func maskNRGBARowsAlpha(src *image.NRGBA, mask *image.Alpha, out *image.NRGBA, i
 			out.Pix[oi+0] = src.Pix[si+0]
 			out.Pix[oi+1] = src.Pix[si+1]
 			out.Pix[oi+2] = src.Pix[si+2]
-			out.Pix[oi+3] = alphaMul(alphaMul(src.Pix[si+3], mask.Pix[mi]), alpha)
+			out.Pix[oi+3] = alpha.combine(src.Pix[si+3], mask.Pix[mi])
 			si += 4
 			oi += 4
 			mi++
@@ -143,7 +165,7 @@ func maskNRGBARowsAlpha(src *image.NRGBA, mask *image.Alpha, out *image.NRGBA, i
 	}
 }
 
-func applyMaskRGBA(src *image.RGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, alpha uint8) {
+func applyMaskRGBA(src *image.RGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, alpha maskOpacity) {
 	width, height := src.Rect.Dx(), src.Rect.Dy()
 	if workers := maskRowWorkers(width, height); workers > 1 {
 		runMaskRows(workers, height, func(lo, hi int) {
@@ -154,7 +176,7 @@ func applyMaskRGBA(src *image.RGBA, mask *image.Alpha, out *image.NRGBA, imgMin,
 	maskRGBARows(src, mask, out, imgMin, maskMin, 0, height, alpha)
 }
 
-func maskRGBARows(src *image.RGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, lo, hi int, alpha uint8) {
+func maskRGBARows(src *image.RGBA, mask *image.Alpha, out *image.NRGBA, imgMin, maskMin image.Point, lo, hi int, alpha maskOpacity) {
 	width := src.Rect.Dx()
 	maskX := src.Rect.Min.X - imgMin.X + maskMin.X
 	for row := lo; row < hi; row++ {
@@ -168,12 +190,12 @@ func maskRGBARows(src *image.RGBA, mask *image.Alpha, out *image.NRGBA, imgMin, 
 			switch a {
 			case 0xff:
 				out.Pix[oi+0], out.Pix[oi+1], out.Pix[oi+2] = r, g, b
-				out.Pix[oi+3] = alphaMul(ma, alpha)
+				out.Pix[oi+3] = alphaMul(ma, alpha.value)
 			case 0:
 				out.Pix[oi+0], out.Pix[oi+1], out.Pix[oi+2], out.Pix[oi+3] = 0, 0, 0, 0
 			default:
 				// 与 NRGBAModel.Convert 一致，先去预乘再叠加掩码。
-				out.Pix[oi+3] = alphaMul(alphaMul(a, ma), alpha)
+				out.Pix[oi+3] = alpha.combine(a, ma)
 				r16 := uint32(r) * 0xffff / uint32(a)
 				g16 := uint32(g) * 0xffff / uint32(a)
 				b16 := uint32(b) * 0xffff / uint32(a)

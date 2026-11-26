@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 
+	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/internal/render/geom"
 	"github.com/zc310/ofd/internal/render/imageasset"
 	"github.com/zc310/ofd/internal/render/imageops"
@@ -140,28 +141,29 @@ func (p *Document) imageWithBudget(ctx DrawContext, object spec.ImageObject, _ *
 	if opacity == 0 {
 		return
 	}
-	if opacity != 255 {
+	var native drawing.ImageClipper
+	if localClip != nil {
+		if backend, ok := ctx.(interface{ ImageClipper() drawing.ImageClipper }); ok {
+			native = backend.ImageClipper()
+		}
+	}
+	if localClip != nil && native == nil {
+		// 软件裁剪只分配掩码和输出，先乘对象透明度，再乘裁剪覆盖率。
+		if !allowImageAllocation(img, 2, budget) {
+			return
+		}
+		img = imageWithLocalClip(img, localClip, opacity, imageops.ApplyAlphaThenMask)
+	} else if opacity != 255 {
 		if !allowImageAllocation(img, 1, budget) {
 			return
 		}
 		img = applyImageAlpha(img, opacity)
 	}
-	if localClip != nil && !localClip.Empty() {
-		if clipped, ok := ctx.(interface {
-			RenderClippedImage(image.Image, geom.Matrix, *geom.Path) bool
-		}); ok {
-			if clipped.RenderClippedImage(img, m, localClip) {
-				p.drawImageBorder(ctx, object, parentCTM, borderClip)
-				return
-			}
-		}
-		// 软件裁剪会同时创建覆盖率掩码和输出像素，必须先为两份分配预留额度。
-		if !allowImageAllocation(img, 2, budget) {
-			return
-		}
+	if native != nil {
+		native(img, m, localClip)
+	} else {
+		ctx.RenderImage(img, m)
 	}
-	img = imageWithLocalClipAlpha(img, localClip, 255)
-	ctx.RenderImage(img, m)
 	p.drawImageBorder(ctx, object, parentCTM, borderClip)
 }
 
@@ -277,6 +279,10 @@ func imageWithClipAlpha(img image.Image, clip *geom.Path, m geom.Matrix, alpha u
 }
 
 func imageWithLocalClipAlpha(img image.Image, clip *geom.Path, alpha uint8) image.Image {
+	return imageWithLocalClip(img, clip, alpha, imageops.ApplyMaskAlpha)
+}
+
+func imageWithLocalClip(img image.Image, clip *geom.Path, alpha uint8, compose func(image.Image, *image.Alpha, uint8) image.Image) image.Image {
 	if img == nil || imageasset.CheckSize(img.Bounds().Dx(), img.Bounds().Dy()) != nil {
 		return image.NewNRGBA(image.Rectangle{})
 	}
@@ -296,7 +302,7 @@ func imageWithLocalClipAlpha(img image.Image, clip *geom.Path, alpha uint8) imag
 		// 无法实现裁剪时跳过图片内容，避免显示原本应被裁掉的区域。
 		return image.NewNRGBA(bounds)
 	}
-	return applyImageMaskAlpha(img, mask, alpha)
+	return compose(img, mask, alpha)
 }
 
 // imageClipMask 将图片局部裁剪路径栅格化为单通道覆盖率掩码。

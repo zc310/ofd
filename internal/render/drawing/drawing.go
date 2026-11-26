@@ -99,6 +99,10 @@ type DrawContext interface { //nolint:interfacebloat // 后端必须实现完整
 	RenderImage(img image.Image, m geom.Matrix)
 }
 
+// ImageClipper 绘制带原生裁剪的图片。可选的 ImageClipper() 方法返回 nil
+// 表示使用软件裁剪，核心据此决定是否将图元透明度与覆盖率合成到同一张图。
+type ImageClipper func(image.Image, geom.Matrix, *geom.Path)
+
 // Backend 是可切换的页面栅格化后端：以 DrawContext 接口接收 OFD 页面
 // 绘制指令，绘制结束后把结果取回为标准 RGBA 图像。
 type Backend interface {

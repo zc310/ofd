@@ -178,14 +178,14 @@ func (b *canvasBackend) RenderImage(img image.Image, m geom.Matrix) {
 	b.ctx.RenderImage(canvasImage(img), canvas.Matrix(m))
 }
 
-// RenderClippedImage 在矢量表面记录图片与图片局部裁剪路径。非矢量后端返回
-// false，由 render 核心烘焙 alpha 掩码。
-func (b *canvasBackend) RenderClippedImage(img image.Image, m geom.Matrix, clip *geom.Path) bool {
+// ImageClipper 仅在矢量表面记录图片与局部裁剪路径。
+func (b *canvasBackend) ImageClipper() drawing.ImageClipper {
 	if !b.vector {
-		return false
+		return nil
 	}
-	b.ctx.RenderClippedImage(canvasImage(img), m, canvasconv.ToCanvasPath(clip))
-	return true
+	return func(img image.Image, m geom.Matrix, clip *geom.Path) {
+		b.ctx.RenderClippedImage(canvasImage(img), m, canvasconv.ToCanvasPath(clip))
+	}
 }
 
 // canvasImage 把保留原始编码字节的懒解码图片转换为 canvas/image.Image，使

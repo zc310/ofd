@@ -195,13 +195,11 @@ func (b *gpuBackend) DrawTemplateSurface(surface drawing.VectorSurface) bool {
 	return false
 }
 
-func (b *gpuBackend) RenderClippedImage(img image.Image, m geom.Matrix, clip *geom.Path) bool {
-	if backend, ok := b.Backend.(interface {
-		RenderClippedImage(img image.Image, m geom.Matrix, clip *geom.Path) bool
-	}); ok {
-		return backend.RenderClippedImage(img, m, clip)
+func (b *gpuBackend) ImageClipper() drawing.ImageClipper {
+	if backend, ok := b.Backend.(interface{ ImageClipper() drawing.ImageClipper }); ok {
+		return backend.ImageClipper()
 	}
-	return false
+	return nil
 }
 
 var _ drawing.Backend = (*gpuBackend)(nil)

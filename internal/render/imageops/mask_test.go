@@ -47,6 +47,11 @@ func TestImageMaskAlphaMatchesSeparatePasses(t *testing.T) {
 				if got.Rect != want.Rect || !bytes.Equal(got.Pix, want.Pix) {
 					t.Fatalf("合并掩码与Alpha=%d后与独立计算不一致", alpha)
 				}
+				want = applyImageMaskReference(referenceImageAlpha(img, alpha), mask)
+				got = requireNRGBA(t, ApplyAlphaThenMask(img, mask, alpha))
+				if got.Rect != want.Rect || !bytes.Equal(got.Pix, want.Pix) {
+					t.Fatalf("先乘图元 Alpha=%d 再裁剪与两遍计算不一致", alpha)
+				}
 			}
 			if !bytes.Equal(before.Pix, referenceImageAlpha(img, 255).Pix) {
 				t.Fatal("修改了共享源图")
@@ -82,7 +87,7 @@ func TestApplyImageMaskParallelMatchesReference(t *testing.T) {
 	rows := src.Rect.Dy() / 3
 	for lo := 0; lo < src.Rect.Dy(); lo += rows {
 		hi := min(lo+rows, src.Rect.Dy())
-		maskNRGBARowsAlpha(src, mask, chunked, imgMin, maskMin, lo, hi, 255)
+		maskNRGBARowsAlpha(src, mask, chunked, imgMin, maskMin, lo, hi, maskOpacity{value: 255})
 	}
 	if !bytes.Equal(want.Pix, chunked.Pix) {
 		t.Fatal("分块合成结果与参考实现不一致")
