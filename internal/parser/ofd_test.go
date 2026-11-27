@@ -233,3 +233,18 @@ func (r errorReader) Read([]byte) (int, error) {
 }
 
 var _ io.Reader = errorReader{}
+
+func TestNewOFDRejectsNegativeLimits(t *testing.T) {
+	if _, err := NewOFD(nil, Options{MaxInputBytes: -1}); err == nil {
+		t.Fatal("负数输入大小应返回错误")
+	}
+}
+
+func TestNewOFDRejectsNegativeCacheLimits(t *testing.T) {
+	if _, err := NewOFD(nil, Options{PageCacheCapacity: -1}); err == nil {
+		t.Fatal("负数页面缓存数量应返回错误")
+	}
+	if _, err := NewOFD(nil, Options{PageCacheBytes: -1}); err == nil {
+		t.Fatal("负数页面缓存大小应返回错误")
+	}
+}

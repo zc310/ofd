@@ -9,23 +9,13 @@ import (
 
 // SignedValue 是 OFD SignedValue.dat 的解析结果。
 // Raw 和 ASN1 保留完整原始内容，识别为 SES 后同时提供结构化字段。
+// Raw 与 ASN1 中的字节切片共享只读存储，不与调用方输入共享。
 type SignedValue struct {
 	Raw    []byte
 	ASN1   *ASN1Node
 	Format string
 
 	SES *SESSignedValue
-}
-
-// ASN1Node 是 SignedValue.dat 的通用 ASN.1 节点，用于保留标准结构之外的
-// 厂商扩展，避免解析未知字段时丢失原始内容。
-type ASN1Node struct {
-	Class       int
-	Tag         int
-	Constructed bool
-	Bytes       []byte
-	FullBytes   []byte
-	Children    []*ASN1Node
 }
 
 // SESSignedValue 是 OFD 和 GM/T 电子印章签名结构。
@@ -116,12 +106,14 @@ type BitString struct {
 
 // ParseSignedValue 解析 SignedValue.dat。
 // 合法但不是 SES 电子印章格式的 ASN.1 文件仍会返回结果，并通过 Format="ASN.1"
-// 保留完整通用树；只有二进制不是完整 ASN.1 数据时才返回错误。
+// 保留完整通用树；数据损坏、嵌套超过 128 层或节点超过 65536 个时返回错误。
 func ParseSignedValue(data []byte) (*SignedValue, error) {
 	if len(data) == 0 {
 		return nil, errors.New("SignedValue.dat 为空")
 	}
 
+	// 只复制一次原始数据，通用树的各层引用同一份存储，避免嵌套导致重复复制。
+	data = cloneBytes(data)
 	var root asn1.RawValue
 	rest, err := asn1.Unmarshal(data, &root)
 	if err != nil {
@@ -136,7 +128,7 @@ func ParseSignedValue(data []byte) (*SignedValue, error) {
 		return nil, fmt.Errorf("构建 SignedValue.dat ASN.1 树失败: %w", err)
 	}
 	result := &SignedValue{
-		Raw:    append([]byte(nil), data...),
+		Raw:    data,
 		ASN1:   tree,
 		Format: "ASN.1",
 	}
@@ -507,155 +499,4 @@ func explicitSESField(value asn1.RawValue, field string) (asn1.RawValue, error) 
 		return inner, fmt.Errorf("%s 的 [0] 内容无效", field)
 	}
 	return inner, nil
-}
-
-func signedValueSequence(value asn1.RawValue, field string) ([]asn1.RawValue, error) {
-	if !isUniversal(value, asn1.TagSequence) {
-		return nil, fmt.Errorf("%s 不是 SEQUENCE", field)
-	}
-	var result []asn1.RawValue
-	rest := value.Bytes
-	for len(rest) > 0 {
-		var child asn1.RawValue
-		remaining, err := asn1.Unmarshal(rest, &child)
-		if err != nil {
-			return nil, fmt.Errorf("%s 子节点解析失败: %w", field, err)
-		}
-		if len(remaining) >= len(rest) {
-			return nil, fmt.Errorf("%s 子节点长度无效", field)
-		}
-		result = append(result, child)
-		rest = remaining
-	}
-	return result, nil
-}
-
-func signedValueInt(value asn1.RawValue, field string) (int64, error) {
-	if !isUniversal(value, asn1.TagInteger) {
-		return 0, fmt.Errorf("%s 不是 INTEGER", field)
-	}
-	var result int64
-	if rest, err := asn1.Unmarshal(value.FullBytes, &result); err != nil || len(rest) != 0 {
-		if err != nil {
-			return 0, fmt.Errorf("%s 解析失败: %w", field, err)
-		}
-		return 0, fmt.Errorf("%s 存在尾随数据", field)
-	}
-	return result, nil
-}
-
-func signedValueBool(value asn1.RawValue, field string) (bool, error) {
-	if !isUniversal(value, asn1.TagBoolean) {
-		return false, fmt.Errorf("%s 不是 BOOLEAN", field)
-	}
-	var result bool
-	if rest, err := asn1.Unmarshal(value.FullBytes, &result); err != nil || len(rest) != 0 {
-		if err != nil {
-			return false, fmt.Errorf("%s 解析失败: %w", field, err)
-		}
-		return false, fmt.Errorf("%s 存在尾随数据", field)
-	}
-	return result, nil
-}
-
-func signedValueOID(value asn1.RawValue, field string) (asn1.ObjectIdentifier, error) {
-	if !isUniversal(value, asn1.TagOID) {
-		return nil, fmt.Errorf("%s 不是 OBJECT IDENTIFIER", field)
-	}
-	var result asn1.ObjectIdentifier
-	if rest, err := asn1.Unmarshal(value.FullBytes, &result); err != nil || len(rest) != 0 {
-		if err != nil {
-			return nil, fmt.Errorf("%s 解析失败: %w", field, err)
-		}
-		return nil, fmt.Errorf("%s 存在尾随数据", field)
-	}
-	return result, nil
-}
-
-func signedValueString(value asn1.RawValue, tag int, field string) (string, error) {
-	if !isUniversal(value, tag) {
-		return "", fmt.Errorf("%s 类型错误，期望 tag %d", field, tag)
-	}
-	var result string
-	if rest, err := asn1.Unmarshal(value.FullBytes, &result); err != nil || len(rest) != 0 {
-		if err != nil {
-			return "", fmt.Errorf("%s 解析失败: %w", field, err)
-		}
-		return "", fmt.Errorf("%s 存在尾随数据", field)
-	}
-	return result, nil
-}
-
-func signedValueOctets(value asn1.RawValue, field string) ([]byte, error) {
-	if !isUniversal(value, asn1.TagOctetString) {
-		return nil, fmt.Errorf("%s 不是 OCTET STRING", field)
-	}
-	var result []byte
-	if rest, err := asn1.Unmarshal(value.FullBytes, &result); err != nil || len(rest) != 0 {
-		if err != nil {
-			return nil, fmt.Errorf("%s 解析失败: %w", field, err)
-		}
-		return nil, fmt.Errorf("%s 存在尾随数据", field)
-	}
-	return append([]byte(nil), result...), nil
-}
-
-func signedValueBitString(value asn1.RawValue, field string) (BitString, error) {
-	if !isUniversal(value, asn1.TagBitString) {
-		return BitString{}, fmt.Errorf("%s 不是 BIT STRING", field)
-	}
-	var result asn1.BitString
-	if rest, err := asn1.Unmarshal(value.FullBytes, &result); err != nil || len(rest) != 0 {
-		if err != nil {
-			return BitString{}, fmt.Errorf("%s 解析失败: %w", field, err)
-		}
-		return BitString{}, fmt.Errorf("%s 存在尾随数据", field)
-	}
-	return BitString{Bytes: append([]byte(nil), result.Bytes...), UnusedBits: len(result.Bytes)*8 - result.BitLength}, nil
-}
-
-func signedValueTime(value asn1.RawValue, field string) (time.Time, error) {
-	if !isUniversal(value, asn1.TagGeneralizedTime) {
-		return time.Time{}, fmt.Errorf("%s 不是 GeneralizedTime", field)
-	}
-	var result time.Time
-	if rest, err := asn1.Unmarshal(value.FullBytes, &result); err != nil || len(rest) != 0 {
-		if err != nil {
-			return time.Time{}, fmt.Errorf("%s 解析失败: %w", field, err)
-		}
-		return time.Time{}, fmt.Errorf("%s 存在尾随数据", field)
-	}
-	return result, nil
-}
-
-func isUniversal(value asn1.RawValue, tag int) bool {
-	return value.Class == asn1.ClassUniversal && value.Tag == tag
-}
-
-func buildASN1Node(value asn1.RawValue) (*ASN1Node, error) {
-	node := &ASN1Node{
-		Class:       value.Class,
-		Tag:         value.Tag,
-		Constructed: value.IsCompound,
-		Bytes:       append([]byte(nil), value.Bytes...),
-		FullBytes:   append([]byte(nil), value.FullBytes...),
-	}
-	if !value.IsCompound {
-		return node, nil
-	}
-	rest := value.Bytes
-	for len(rest) > 0 {
-		var child asn1.RawValue
-		remaining, err := asn1.Unmarshal(rest, &child)
-		if err != nil {
-			return nil, err
-		}
-		childNode, err := buildASN1Node(child)
-		if err != nil {
-			return nil, err
-		}
-		node.Children = append(node.Children, childNode)
-		rest = remaining
-	}
-	return node, nil
 }

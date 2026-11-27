@@ -1,6 +1,48 @@
 package parser
 
-import "fmt"
+import (
+	"fmt"
+	"log/slog"
+
+	"github.com/zc310/ofd/pkg/spec"
+)
+
+// LoadVersion 按需读取指定版本。
+//
+//nolint:nilnil // 未声明此版本时返回 nil,nil，由版本选择入口报告版本不存在。
+func (p *Document) LoadVersion(id string) (*spec.DocVersion, error) {
+	p.metadataMu.Lock()
+	defer p.metadataMu.Unlock()
+	if p.versionLoaded == nil {
+		p.versionLoaded = make(map[string]bool)
+		p.versionErrors = make(map[string]error)
+	}
+	if p.versions == nil {
+		p.versions = make(map[string]*spec.DocVersion)
+	}
+	if p.versionLoaded[id] {
+		return p.versions[id], p.versionErrors[id]
+	}
+	p.versionLoaded[id] = true
+	location, ok := p.versionLocations[id]
+	if !ok {
+		return nil, nil
+	}
+	var value spec.DocVersion
+	if err := p.FileCache.ReadXML(location.String(), &value); err != nil {
+		p.versionErrors[id] = err
+		slog.Warn("读取文档版本失败", "version_id", id, "file", location.String(), "error", err)
+		return nil, err
+	}
+	p.versions[id] = &value
+	return &value, nil
+}
+
+// GetVersion 返回指定版本，读取失败时返回 nil。
+func (p *Document) GetVersion(id string) *spec.DocVersion {
+	value, _ := p.LoadVersion(id)
+	return value
+}
 
 // SelectVersion 打开指定文档体的版本，其余文档体恢复主入口。
 // id 为空时恢复所有主入口文档。失败时保留当前文档；调用方应排除并发读取。

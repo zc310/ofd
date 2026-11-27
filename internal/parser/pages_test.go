@@ -143,3 +143,95 @@ func TestPageLoadFailureIsCachedWithoutLeakingLease(t *testing.T) {
 		})
 	}
 }
+
+func TestWithPageContentHoldsPageLease(t *testing.T) {
+	page := NewPage(models.PageContent{Content: &spec.Content{}})
+	called := false
+	err := page.WithPageContent(func(content *models.PageContent) error {
+		called = content != nil && content.Content != nil
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("页面内容回调未收到已加载内容")
+	}
+}
+
+func TestPageLeaseReleaseIsIdempotent(t *testing.T) {
+	page := NewPage(models.PageContent{Content: &spec.Content{}})
+	lease, err := page.AcquireLease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	lease.Release()
+	if lease.Content() != nil {
+		t.Fatal("释放后的租约不应继续返回页面内容")
+	}
+	if page.pinCount.Load() != 0 {
+		t.Fatalf("页面租约计数 = %d, want 0", page.pinCount.Load())
+	}
+}
+
+func TestPageLeaseWithContentRejectsReleasedLease(t *testing.T) {
+	page := NewPage(models.PageContent{Content: &spec.Content{}})
+	lease, err := page.AcquireLease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	if err := lease.WithContent(func(*models.PageContent) error { return nil }); err == nil {
+		t.Fatal("释放后的租约不应继续访问页面内容")
+	}
+}
+
+func TestAcquireMarksStandalonePageLoaded(t *testing.T) {
+	page := &Page{}
+	lease, err := page.AcquireLease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	if !page.loaded {
+		t.Fatal("无文档页面 Acquire 后应标记为已加载")
+	}
+}
+
+func TestPhysicalBoxReturnsValueCopy(t *testing.T) {
+	page := NewPage(models.PageContent{Area: &spec.PageArea{PhysicalBox: spec.StBox{Width: 100, Height: 200}}})
+	box, err := page.PhysicalBox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box.Width = 999
+	original, err := page.PhysicalBox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if original.Width != 100 {
+		t.Fatalf("页面物理区域被外部修改: %v", original.Width)
+	}
+}
+
+func TestReadPagePhysicalBoxOnlyReadsArea(t *testing.T) {
+	content := `<?xml version="1.0" encoding="UTF-8"?>
+<Page>
+  <Area><PhysicalBox>0 0 100 200</PhysicalBox></Area>
+  <Content><Layer><TextObject>This content must not be decoded.</TextObject></Layer></Content>
+</Page>`
+	fileCache, err := container.OpenBytes(parserTestArchive(t, map[string]string{"Pages/Page_0/Content.xml": content}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fileCache.Close()
+
+	box, err := readPagePhysicalBox(fileCache, spec.StLoc("Pages/Page_0/Content.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if box != (spec.StBox{Width: 100, Height: 200}) {
+		t.Fatalf("页面尺寸 = %+v, want 100 x 200", box)
+	}
+}

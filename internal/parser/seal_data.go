@@ -9,30 +9,20 @@ import (
 	"strings"
 )
 
-var errInvalidSignatureID = errors.New("普通签名标识不是合法 xs:ID")
+var (
+	errUnsupportedSealSource = errors.New("不支持的源类型")
+	errSealDataNotFound      = errors.New("未找到有效的签章数据")
+	errSealOctetString       = errors.New("不是OctetString类型")
+)
 
-// supportedTypes 支持的签章文件类型。
-var supportedTypes = map[string]bool{
-	"png":  true,
-	"ofd":  true,
-	"jpg":  true,
-	"jpeg": true,
-	"bmp":  true,
-	"svg":  true,
-}
-
-// legacyNumericSignatureID 仅兼容真实旧文档使用的非空 ASCII 十进制标识。
-// 标识不转整数，避免丢失前导零或改变签名间的引用关系。
-func legacyNumericSignatureID(value string) bool {
-	if value == "" {
+// supportedSealType 判断是否支持该签章文件类型。
+func supportedSealType(fileType string) bool {
+	switch fileType {
+	case "png", "ofd", "jpg", "jpeg", "bmp", "svg":
+		return true
+	default:
 		return false
 	}
-	for i := range len(value) {
-		if value[i] < '0' || value[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // SealData 存储提取的签章数据。
@@ -43,7 +33,7 @@ type SealData struct {
 
 // ExtractSealData 从签章数据中提取文件类型与内容，支持文件路径(string)、字节数据([]byte)
 // 或 io.Reader 输入。
-func ExtractSealData(source interface{}) (*SealData, error) {
+func ExtractSealData(source any) (*SealData, error) {
 	var data []byte
 	var err error
 	switch src := source.(type) {
@@ -54,7 +44,7 @@ func ExtractSealData(source interface{}) (*SealData, error) {
 	case io.Reader:
 		data, err = io.ReadAll(src)
 	default:
-		return nil, fmt.Errorf("不支持的源类型: %T", source)
+		return nil, fmt.Errorf("%w: %T", errUnsupportedSealSource, source)
 	}
 	if err != nil {
 		return nil, err
@@ -90,7 +80,7 @@ func ExtractSealData(source interface{}) (*SealData, error) {
 		}
 	}
 
-	return nil, fmt.Errorf("未找到有效的签章数据")
+	return nil, errSealDataNotFound
 }
 
 // parseChildren 解析节点的所有子元素。
@@ -125,7 +115,7 @@ func extractSealData(children []asn1.RawValue) *SealData {
 		return nil
 	}
 	fileType = strings.ToLower(fileType)
-	if !supportedTypes[fileType] {
+	if !supportedSealType(fileType) {
 		return nil
 	}
 	octetData, err := octetStringValue(&children[1])
@@ -176,7 +166,7 @@ func ia5StringValue(node *asn1.RawValue) string {
 // octetStringValue 获取 OctetString 的值。
 func octetStringValue(node *asn1.RawValue) ([]byte, error) {
 	if !isOctetString(node) {
-		return nil, fmt.Errorf("不是OctetString类型")
+		return nil, errSealOctetString
 	}
 	var data []byte
 	_, err := asn1.Unmarshal(node.FullBytes, &data)

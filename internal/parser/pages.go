@@ -25,17 +25,10 @@ var (
 	errEmptyPage            = errors.New("页面为空")
 )
 
-type pageResources struct {
-	media       map[spec.StID]*spec.MultiMedia
-	drawParams  map[spec.StID]*spec.DrawParam
-	fonts       map[spec.StID]*spec.Font
-	colorSpaces map[spec.StID]*spec.ColorSpace
-	composites  map[spec.StID]*spec.CompositeGraphicUnit
-}
-
 type Page struct {
 	pageContent models.PageContent
 	ID          spec.StID
+	ordinal     int
 	pageResPath []spec.StLoc
 
 	document          *Document

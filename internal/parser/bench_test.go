@@ -10,6 +10,29 @@ import (
 	"github.com/zc310/ofd/pkg/spec"
 )
 
+// BenchmarkPageResourceEviction 固定一个存活资源页面，检查淘汰成本是否随总页数增长。
+func BenchmarkPageResourceEviction(b *testing.B) {
+	for _, test := range []struct {
+		name  string
+		pages int
+	}{{"1000", 1000}, {"10000", 10000}} {
+		b.Run(test.name, func(b *testing.B) {
+			doc := &Document{Pages: make([]*Page, test.pages), res: make(map[spec.StID]*spec.MultiMedia)}
+			media := &spec.MultiMedia{ID: 7}
+			page := &Page{resources: pageResources{media: map[spec.StID]*spec.MultiMedia{7: media}}}
+			doc.Pages[0] = page
+			doc.Pages[1] = &Page{resources: pageResources{media: map[spec.StID]*spec.MultiMedia{8: {ID: 8}}}}
+			doc.resourcePages = []pageResourceOwner{{page: doc.Pages[1], resources: doc.Pages[1].resources}}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				doc.res[7] = media
+				doc.forgetResourceOwnership(page.resources)
+			}
+		})
+	}
+}
+
 func parserBenchFile(b *testing.B, name string) []byte {
 	b.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", name))

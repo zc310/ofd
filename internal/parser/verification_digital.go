@@ -17,6 +17,14 @@ import (
 	"github.com/zc310/ofd/pkg/spec"
 )
 
+var (
+	errUnsupportedSignatureType = errors.New("未支持的签名类型")
+	errDigitalContainerPath     = errors.New("数字签名容器路径重复或无效")
+	errMissingDigitalValue      = errors.New("缺少数字签名值")
+	errDigitalReferenceScope    = errors.New("数字签名保护范围包含重复、越界或本次签名自身")
+	errDigitalReferenceCase     = errors.New("数字签名引用不得使用大小写路径回退")
+)
+
 // VerifyDigitalSignedValue 验证 GB/T 35275/CMS SignedData 对完整文件字节的绑定。
 // 数学验证与完整结论分开；未提供信任或吊销证据时结果为 incomplete。
 func VerifyDigitalSignedValue(original, value []byte, options *SignatureVerificationOptions) (*SignatureVerificationResult, error) {
@@ -132,20 +140,31 @@ func VerifyDocumentSignature(ctx context.Context, pkg *container.Package, signat
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	result, _, err := verifyDocumentSignature(ctx, pkg, signature, value, options, signature.FilePath)
+	return result, err
+}
+
+// 同时返回本次验签产生的摘要结果，供打开操作保存；每次验签始终重新读取原文。
+// GB/T 33190—2016 §18.2.2 表68的引用摘要与签名值验证仍分别执行。
+func verifyDocumentSignature(ctx context.Context, pkg *container.Package, signature *models.Signature, value *SignedValue, options *SignatureVerificationOptions, signaturePath string) (*SignatureVerificationResult, *SignatureDigestResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	if signature.Type == "" || signature.Type == spec.SigTypeSeal {
 		result, err := VerifySESSignedValueWithOptions(value, options)
-		if err == nil {
-			result.Kind = spec.SigTypeSeal
-			digest, digestErr := VerifySignatureDigest(pkg, signature.FilePath, signature, value)
-			if digestErr != nil {
-				return nil, digestErr
-			}
-			BindSignatureDigest(result, digest)
+		if err != nil {
+			return nil, nil, err
 		}
-		return result, err
+		result.Kind = spec.SigTypeSeal
+		digest, err := VerifySignatureDigest(pkg, signaturePath, signature, value)
+		if err != nil {
+			return nil, nil, err
+		}
+		BindSignatureDigest(result, digest)
+		return result, digest, nil
 	}
 	if signature.Type != spec.SigTypeSign {
-		return nil, fmt.Errorf("未支持的签名类型 %s", signature.Type)
+		return nil, nil, fmt.Errorf("%w %s", errUnsupportedSignatureType, signature.Type)
 	}
 	seenEntries := map[string]bool{}
 	if err := pkg.WalkEntries(func(entry container.Entry) bool {
@@ -157,62 +176,62 @@ func VerifyDocumentSignature(ctx context.Context, pkg *container.Package, signat
 		seenEntries[key] = true
 		return !seenEntries[""] && ctx.Err() == nil
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if seenEntries[""] {
-		return nil, fmt.Errorf("数字签名容器路径重复或无效")
+		return nil, nil, errDigitalContainerPath
 	}
 	data, err := readDigitalEntry(pkg, signature.FilePath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var checked models.Signature
 	if err := securexml.Decode(ctx, data, "Signature", &checked); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !signeddata.SupportsAlgorithm(checked.SignedInfo.SignatureMethod) {
-		return nil, fmt.Errorf("%w: 普通数字签名算法 %s", signeddata.ErrUnsupported, checked.SignedInfo.SignatureMethod)
+		return nil, nil, fmt.Errorf("%w: 普通数字签名算法 %s", signeddata.ErrUnsupported, checked.SignedInfo.SignatureMethod)
 	}
 	// References 与 SignedData 内部摘要独立（GB/T 33190 §18.2.2 表68）。
 	switch normalizeDigestMethod(checked.SignedInfo.References.CheckMethod) {
 	case "SM3", "1.2.156.10197.1.401", "SHA256", "SHA384", "SHA512":
 	default:
-		return nil, fmt.Errorf("%w: 普通数字签名仅支持 SM3 或 SHA256/SHA384/SHA512 引用摘要", signeddata.ErrUnsupported)
+		return nil, nil, fmt.Errorf("%w: 普通数字签名仅支持 SM3 或 SHA256/SHA384/SHA512 引用摘要", signeddata.ErrUnsupported)
 	}
 	if value == nil {
-		return nil, fmt.Errorf("缺少数字签名值")
+		return nil, nil, errMissingDigitalValue
 	}
 	valuePath, err := securexml.Resolve(signature.FilePath, checked.SignedValue.String())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	seen := map[string]bool{}
 	for _, ref := range checked.SignedInfo.References.Reference {
 		name, err := securexml.Resolve(signature.FilePath, ref.FileRef.String())
 		if err != nil || seen[name] || name == signature.FilePath || name == valuePath {
-			return nil, fmt.Errorf("数字签名保护范围包含重复、越界或本次签名自身")
+			return nil, nil, errDigitalReferenceScope
 		}
 		seen[name] = true
 		if entry, exists := pkg.Lookup(name); exists && entry.Path != name {
-			return nil, fmt.Errorf("数字签名引用不得使用大小写路径回退")
+			return nil, nil, errDigitalReferenceCase
 		}
 	}
 	result, err := VerifyDigitalSignedValue(data, value.Raw, options)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if result.Outer.Algorithm != "" && result.Outer.Algorithm != checked.SignedInfo.SignatureMethod {
 		result.Validation.set("document.signature_method", "invalid", "Signature.xml 与 SignedData 声明的签名算法不一致")
 	}
-	digest, err := VerifySignatureDigest(pkg, signature.FilePath, &checked, nil)
+	digest, err := VerifySignatureDigest(pkg, signaturePath, &checked, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	BindDigitalReferences(result, digest)
-	return result, ctx.Err()
+	return result, digest, ctx.Err()
 }
 
 func readDigitalEntry(pkg *container.Package, name string) ([]byte, error) {
