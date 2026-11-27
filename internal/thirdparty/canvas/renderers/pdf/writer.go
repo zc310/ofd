@@ -20,6 +20,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/klauspost/compress/zlib"
+	"github.com/valyala/bytebufferpool"
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/unicode/norm"
 
@@ -375,28 +376,39 @@ func (w *pdfWriter) writeVal(i interface{}) {
 		}
 
 		b := v.stream
+		var compressed *bytebufferpool.ByteBuffer
 		for _, filter := range filters {
-			var b2 bytes.Buffer
 			switch filter {
 			case pdfFilterASCII85:
-				w := ascii85.NewEncoder(&b2)
+				var encoded bytes.Buffer
+				w := ascii85.NewEncoder(&encoded)
 				_, _ = w.Write(b)
 				_ = w.Close()
-				_, _ = fmt.Fprintf(&b2, "~>")
-				b = b2.Bytes()
+				_, _ = fmt.Fprintf(&encoded, "~>")
+				if compressed != nil {
+					releaseFlateBuffer(compressed)
+					compressed = nil
+				}
+				b = encoded.Bytes()
 			case pdfFilterFlate:
+				buffer := flateBuffers.Get()
 				if w.flateWriter == nil || w.flateLevel != flateLevel {
 					releaseFlateWriter(w.flateWriter, w.flateLevel)
-					w.flateWriter = acquireFlateWriter(&b2, flateLevel)
+					w.flateWriter = acquireFlateWriter(buffer, flateLevel)
 					w.flateLevel = flateLevel
 				} else {
-					w.flateWriter.Reset(&b2)
+					w.flateWriter.Reset(buffer)
 				}
 				_, _ = w.flateWriter.Write(b)
 				_ = w.flateWriter.Close()
-				b = b2.Bytes()
+				// 下一层编码完成后，上一层的输入缓冲区才可归还。
+				if compressed != nil {
+					releaseFlateBuffer(compressed)
+				}
+				compressed = buffer
+				b = buffer.B
 			case pdfFilterStoredFlate:
-				// 已经是 zlib 流，直接写出借用的字节。
+				// 数据已按 zlib 格式压缩，此层保持字节不变，避免重复压缩。
 			default:
 				// assume already in the right format
 			}
@@ -407,6 +419,9 @@ func (w *pdfWriter) writeVal(i interface{}) {
 		w.write("stream\n")
 		w.writeBytes(b)
 		w.write("\nendstream")
+		if compressed != nil {
+			releaseFlateBuffer(compressed)
+		}
 	default:
 		panic(fmt.Sprintf("unknown PDF type %T", i))
 	}
@@ -1948,33 +1963,13 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 func alphaGray(img image.Image, size image.Point) (*image.Gray, bool) {
 	hasAlpha := false
 	mask := image.NewGray(image.Rect(0, 0, size.X, size.Y))
+	var pix []byte
+	var stride int
 	switch src := img.(type) {
 	case *image.NRGBA:
-		pix, stride := src.Pix, src.Stride
-		for y := 0; y < size.Y; y++ {
-			row := pix[y*stride : y*stride+size.X*4]
-			out := mask.Pix[y*mask.Stride : y*mask.Stride+size.X]
-			for x := 0; x < size.X; x++ {
-				// NRGBA.RGBA 的 alpha 为 A*257，右移 8 位后恰好等于 A。
-				out[x] = row[x*4+3]
-				if out[x] != 0xff {
-					hasAlpha = true
-				}
-			}
-		}
+		pix, stride = src.Pix, src.Stride
 	case *image.RGBA:
-		pix, stride := src.Pix, src.Stride
-		for y := 0; y < size.Y; y++ {
-			row := pix[y*stride : y*stride+size.X*4]
-			out := mask.Pix[y*mask.Stride : y*mask.Stride+size.X]
-			for x := 0; x < size.X; x++ {
-				// RGBA.RGBA 的 alpha 为 A*257，右移 8 位后恰好等于 A。
-				out[x] = row[x*4+3]
-				if out[x] != 0xff {
-					hasAlpha = true
-				}
-			}
-		}
+		pix, stride = src.Pix, src.Stride
 	default:
 		sp := img.Bounds().Min // starting point
 		for y := 0; y < size.Y; y++ {
@@ -1986,6 +1981,18 @@ func alphaGray(img image.Image, size image.Point) (*image.Gray, bool) {
 				if a>>8 != 255 {
 					hasAlpha = true
 				}
+			}
+		}
+		return mask, hasAlpha
+	}
+	// RGBA/NRGBA 的 alpha 均为 A*257，右移 8 位后恰好等于原始 A 字节。
+	for y := 0; y < size.Y; y++ {
+		row := pix[y*stride : y*stride+size.X*4]
+		out := mask.Pix[y*mask.Stride : y*mask.Stride+size.X]
+		for x := 0; x < size.X; x++ {
+			out[x] = row[x*4+3]
+			if out[x] != 0xff {
+				hasAlpha = true
 			}
 		}
 	}
@@ -2016,6 +2023,7 @@ func rgbStream(img image.Image, size image.Point) (rgb, alpha []byte, hasAlpha b
 		}
 	}
 
+	// 两类像素分别扫描，避免在半透明像素的热循环内判断预乘类型。
 	switch src := img.(type) {
 	case *image.NRGBA:
 		pix, stride := src.Pix, src.Stride
@@ -2027,7 +2035,6 @@ func rgbStream(img image.Image, size image.Point) (rgb, alpha []byte, hasAlpha b
 				i := (o + x) * 3
 				a8 := row[p+3]
 				if a8 == 0xff {
-					// NRGBA.RGBA 在 alpha 为 255 时恰好还原为原字节。
 					rgb[i+0] = row[p+0]
 					rgb[i+1] = row[p+1]
 					rgb[i+2] = row[p+2]
@@ -2056,7 +2063,6 @@ func rgbStream(img image.Image, size image.Point) (rgb, alpha []byte, hasAlpha b
 				i := (o + x) * 3
 				a8 := row[p+3]
 				if a8 == 0xff {
-					// RGBA.RGBA 在 alpha 为 255 时恰好还原为原字节。
 					rgb[i+0] = row[p+0]
 					rgb[i+1] = row[p+1]
 					rgb[i+2] = row[p+2]

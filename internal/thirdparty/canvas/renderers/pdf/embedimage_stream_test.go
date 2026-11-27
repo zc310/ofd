@@ -88,6 +88,11 @@ func sampleImages(t *testing.T) map[string]image.Image {
 		full.Pix[i] = byte(rnd.Intn(256))
 	}
 	imgs["NRGBA sub-image"] = full.SubImage(image.Rect(3, 5, 3+w, 5+h))
+	fullRGBA := image.NewRGBA(full.Rect)
+	for i := range fullRGBA.Pix {
+		fullRGBA.Pix[i] = byte(rnd.Intn(256))
+	}
+	imgs["RGBA sub-image"] = fullRGBA.SubImage(image.Rect(3, 5, 3+w, 5+h))
 
 	gray := image.NewGray(image.Rect(0, 0, w, h))
 	for i := range gray.Pix {
@@ -156,6 +161,29 @@ func TestRGBStreamMatchesReference(t *testing.T) {
 			}
 			if !bytes.Equal(gotAlpha, wantAlpha) {
 				t.Fatalf("alpha 流不一致:\n got %v\nwant %v", gotAlpha, wantAlpha)
+			}
+		})
+	}
+}
+
+// 穷举 8 位通道值与透明度，保护 RGBA/NRGBA 快路径的预乘与反预乘舍入结果。
+func TestRGBStreamPreservesEveryChannelAlphaPair(t *testing.T) {
+	size := image.Pt(256, 256)
+	nrgba := image.NewNRGBA(image.Rectangle{Max: size})
+	for a := range 256 {
+		for value := range 256 {
+			offset := a*nrgba.Stride + value*4
+			copy(nrgba.Pix[offset:offset+4], []byte{byte(value), byte(255 - value), byte(value * 17), byte(a)})
+		}
+	}
+	rgba := image.NewRGBA(nrgba.Rect)
+	copy(rgba.Pix, nrgba.Pix)
+	for name, img := range map[string]image.Image{"NRGBA": nrgba, "RGBA": rgba} {
+		t.Run(name, func(t *testing.T) {
+			rgb, alpha, hasAlpha := rgbStream(img, size)
+			wantRGB, wantAlpha, wantHasAlpha := refRGBStream(img, size)
+			if !bytes.Equal(rgb, wantRGB) || !bytes.Equal(alpha, wantAlpha) || hasAlpha != wantHasAlpha {
+				t.Fatal("颜色或透明度与逐像素接口的舍入结果不一致")
 			}
 		})
 	}

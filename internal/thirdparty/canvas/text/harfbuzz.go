@@ -59,7 +59,7 @@ func NewShaperSFNT(sfnt *font.SFNT) (Shaper, error) {
 // 其他封装格式及无法直接解析的字体仍使用原有的重建路径。
 func NewShaperSFNTData(sfnt *font.SFNT, data []byte, index int) (Shaper, error) {
 	if index == 0 && len(data) >= 4 &&
-		(string(data[:4]) == "\x00\x01\x00\x00" || string(data[:4]) == "OTTO") {
+		(string(data[:4]) == "\x00\x01\x00\x00" || string(data[:4]) == "true" || string(data[:4]) == "OTTO") {
 		if shaper, err := NewShaper(data, 0); err == nil {
 			shaper.sfnt = sfnt
 			return shaper, nil

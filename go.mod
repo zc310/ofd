@@ -44,6 +44,7 @@ require (
 	github.com/tdewolff/minify/v2 v2.25.0
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tdewolff/test v1.0.12
+	github.com/valyala/bytebufferpool v1.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/woozymasta/png v1.2.0
 	github.com/xuri/excelize/v2 v2.11.1

@@ -1,6 +1,7 @@
 package text
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 
@@ -11,7 +12,9 @@ import (
 
 // 直接读取字体与重建 SFNT 的路径必须生成相同的字形及位置。
 func TestShaperSFNTDataMatchesRebuiltFont(t *testing.T) {
-	for _, data := range [][]byte{goregular.TTF, gobold.TTF} {
+	apple := bytes.Clone(goregular.TTF)
+	copy(apple, "true")
+	for _, data := range [][]byte{goregular.TTF, gobold.TTF, apple} {
 		sfnt, err := font.ParseSFNT(data, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -40,5 +43,35 @@ func TestShaperSFNTDataMatchesRebuiltFont(t *testing.T) {
 		original.Destroy()
 		direct.Destroy()
 		fallback.Destroy()
+	}
+}
+
+// true 是合法的独立 TrueType 文件头，不应触发整份字体的重建分配。
+func BenchmarkShaperAppleTrueTypeData(b *testing.B) {
+	data := bytes.Clone(goregular.TTF)
+	copy(data, "true")
+	sfnt, err := font.ParseSFNT(data, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, rebuild := range []bool{false, true} {
+		name := "direct"
+		if rebuild {
+			name = "rebuilt"
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				input := data
+				if rebuild {
+					input = nil
+				}
+				shaper, err := NewShaperSFNTData(sfnt, input, 0)
+				if err != nil {
+					b.Fatal(err)
+				}
+				shaper.Destroy()
+			}
+		})
 	}
 }

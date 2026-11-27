@@ -3,6 +3,7 @@ package pdf
 import (
 	"bytes"
 	"compress/zlib"
+	"encoding/ascii85"
 	"errors"
 	"io"
 	"math/rand"
@@ -90,4 +91,69 @@ func TestPDFCompressionReuseAfterOutputErrorKeepsNextDocumentIndependent(t *test
 		t.Fatal("输出失败后仍持有压缩器")
 	}
 	checkPDFCompressionWriterResets(t, 99)
+}
+
+// 多级过滤器的中间压缩数据须保留到整条流写出，不能提前归还缓冲区。
+// 同时覆盖超过保留上限的大流，以及随后复用缓冲区的小流。
+func TestPDFCompressionBuffersPreserveFilterChainsAndOversizedStreams(t *testing.T) {
+	random := make([]byte, flateBufferLimit+257)
+	_, _ = rand.New(rand.NewSource(117)).Read(random)
+	chains := []pdfArray{
+		{pdfFilterFlate, pdfFilterFlate},
+		{pdfFilterASCII85, pdfFilterFlate},
+		{pdfFilterFlate, pdfFilterASCII85},
+		{pdfFilterFlate, pdfFilterASCII85, pdfFilterFlate},
+		{pdfFilterFlate, pdfFilterDCT, pdfFilterFlate},
+	}
+	for index, filters := range chains {
+		t.Run(strconv.Itoa(index), func(t *testing.T) {
+			checkPDFCompressionBufferChain(t, filters, random)
+		})
+	}
+}
+
+func checkPDFCompressionBufferChain(t *testing.T, filters pdfArray, random []byte) {
+	t.Helper()
+	var output bytes.Buffer
+	writer := newPDFWriter(&output)
+	for _, input := range [][]byte{random, []byte("中文小流"), nil, random[:1024]} {
+		start := output.Len()
+		writer.writeVal(pdfStream{
+			dict:   pdfDict{"Filter": filters},
+			stream: input,
+		})
+		stream := output.Bytes()[start:]
+		first := bytes.Index(stream, []byte("stream\n"))
+		last := bytes.LastIndex(stream, []byte("\nendstream"))
+		if first < 0 || last < first {
+			t.Fatal("未写出有效的 PDF 流边界")
+		}
+		decoded := stream[first+7 : last]
+		for _, filter := range filters {
+			var reader io.ReadCloser
+			var err error
+			switch filter {
+			case pdfFilterFlate:
+				reader, err = zlib.NewReader(bytes.NewReader(decoded))
+				if err != nil {
+					t.Fatal(err)
+				}
+			case pdfFilterASCII85:
+				reader = io.NopCloser(ascii85.NewDecoder(bytes.NewReader(bytes.TrimSuffix(decoded, []byte("~>")))))
+			default:
+				continue
+			}
+			decoded, err = io.ReadAll(reader)
+			closeErr := reader.Close()
+			if err != nil || closeErr != nil {
+				t.Fatalf("解压失败: %v, %v", err, closeErr)
+			}
+		}
+		if !bytes.Equal(decoded, input) {
+			t.Fatal("压缩缓冲区提前复用或残留了上一条流的数据")
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
