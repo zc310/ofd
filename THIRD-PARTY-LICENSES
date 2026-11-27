@@ -1,6 +1,6 @@
 # 第三方许可清单
 
-本清单依据当前 `go.mod` 的 `require` 块重新整理：直接依赖 56 个、间接依赖 47 个。
+本清单依据当前 `go.mod` 的 `require` 块重新整理：直接依赖 55 个、间接依赖 44 个。
 版本取自 `go.mod`，许可依据各模块在该版本下随源码分发的 LICENSE、COPYING、NOTICE
 及源码文件头；未收录仅由依赖的测试或工具链引入、未列入 `go.mod` 的模块。
 内置源码副本和随包嵌入的数据单独列出，完整许可文本随对应目录保存。
@@ -87,10 +87,6 @@ Source: https://github.com/dkrisman/gobig2
 License: MIT
 Source: https://github.com/emmansun/gmsm
 
-### github.com/go-images/jpeg2000 v0.14.0
-License: Apache-2.0
-Source: https://github.com/go-images/jpeg2000
-
 ### github.com/go-text/typesetting v0.3.5
 License: Unlicense OR BSD-3-Clause
 Source: https://github.com/go-text/typesetting
@@ -138,10 +134,6 @@ Source: https://github.com/kovidgoyal/imaging
 ### github.com/minio/minio-go/v7 v7.4.1
 License: Apache-2.0
 Source: https://github.com/minio/minio-go
-
-### github.com/mrjoshuak/go-jpeg2000 v1.5.12
-License: Apache-2.0
-Source: https://github.com/mrjoshuak/go-jpeg2000
 
 ### github.com/natefinch/lumberjack/v3 v3.0.0-alpha
 License: MIT
@@ -255,6 +247,14 @@ Source: https://github.com/golang/sys
 License: BSD-3-Clause
 Source: https://github.com/golang/text
 
+### seehuhn.de/go/jpx v0.8.0
+License: BSD-3-Clause
+Source: https://github.com/seehuhn/go-jpx
+
+### seehuhn.de/go/membudget v0.8.0
+License: BSD-3-Clause
+Source: https://github.com/seehuhn/go-membudget
+
 ## Indirect Dependencies
 
 ### gioui.org/shader v1.0.9
@@ -316,10 +316,6 @@ Source: https://github.com/go-json-experiment/json
 ### github.com/go-ole/go-ole v1.3.0
 License: MIT
 Source: https://github.com/go-ole/go-ole
-
-### github.com/go-simd/highway v0.0.13
-License: Apache-2.0
-Source: https://github.com/go-simd/highway
 
 ### github.com/godbus/dbus/v5 v5.2.4
 License: BSD-2-Clause

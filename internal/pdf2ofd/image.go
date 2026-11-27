@@ -1106,7 +1106,7 @@ func pdfImageMaskSamples(ctx *model.Context, stream *types.StreamDict, width, he
 		if err != nil {
 			return nil, err
 		}
-		if info.family != "DeviceGray" || (pdfImageIsMask(ctx, stream) && info.metadata.BitsPerComponent[0] != 1) {
+		if info.family != "DeviceGray" || (pdfImageIsMask(ctx, stream) && info.metadata.Components[0].Depth != 1) {
 			return nil, fmt.Errorf("JPX 掩码需要灰度分量，ImageMask 必须为 1 位")
 		}
 		m := info.metadata
@@ -1114,7 +1114,7 @@ func pdfImageMaskSamples(ctx *model.Context, stream *types.StreamDict, width, he
 		if err != nil {
 			return nil, err
 		}
-		maximum := float64(uint32(1)<<uint(m.BitsPerComponent[0]) - 1)
+		maximum := float64(uint32(1)<<uint(m.Components[0].Depth) - 1)
 		samples := make([]byte, width*height)
 		for y := 0; y < height; y++ {
 			if err := control.check(); err != nil {
@@ -1122,7 +1122,7 @@ func pdfImageMaskSamples(ctx *model.Context, stream *types.StreamDict, width, he
 			}
 			row := pdfSoftMaskRow(y, m.Height, height) * m.Width
 			for x := 0; x < width; x++ {
-				samples[y*width+x] = floatToByte(float64(decoded.Components[0][row+pdfSoftMaskColumn(x, m.Width, width)]) / maximum)
+				samples[y*width+x] = floatToByte(float64(decoded.Planes[0].Pix[row+pdfSoftMaskColumn(x, m.Width, width)]) / maximum)
 			}
 		}
 		return samples, nil

@@ -10,7 +10,6 @@ import (
 	"image/jpeg"
 	"testing"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
@@ -158,7 +157,7 @@ func TestPDFSoftMaskKeepsCompressedMaskResolution(t *testing.T) {
 					for i, a := range want {
 						gray.SetGray16(i%4, i/4, color.Gray16{Y: a})
 					}
-					mask.Raw, mask.Content = encodeJPX(t, gray, jpeg2000.FormatJP2), nil
+					mask.Raw, mask.Content = encodeJPX(t, gray, jpxTestJP2), nil
 					mask.FilterPipeline = []types.PDFFilter{{Name: "JPXDecode"}}
 					// JPX 必须按实际 4x2 码流合成，忽略错误字典尺寸和位深。
 					mask.Dict["Width"], mask.Dict["Height"], mask.Dict["BitsPerComponent"] = types.Integer(1), types.Integer(1), types.Integer(8)

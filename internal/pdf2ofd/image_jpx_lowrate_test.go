@@ -5,16 +5,21 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"image"
 	"image/color"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+	"github.com/zc310/ofd/internal/testutil"
+	"golang.org/x/image/font/gofont/goregular"
 )
 
-// Fixed OpenJPEG 2.5.0 codestreams and independently decoded MSB-first samples.
-// Input: 8x8 sample=(60+x*15+y*3+c*35)%256, or sample*257+x at 16 bits.
-// ImageMagick/OpenJPEG: -quality 25/40 -define jp2:number-resolutions=1/3.
-// No encoder, command or system dependency is required to run these regressions.
+// OpenJPEG 2.5.0 的固定码流与独立解码黄金值（16 位样本使用大端序）。
+// 输入为 8×8，sample=(60+x*15+y*3+c*35)%256，16 位使用 sample*257+x；
+// ImageMagick/OpenJPEG 参数为 -quality 25/40 -define jp2:number-resolutions=1/3。
+// 回归测试不依赖运行时编码器或外部工具，保护低码率下的细节与原分量语义。
 var lowrateJPXFixtures = []struct {
 	name             string
 	bits, components int
@@ -47,7 +52,6 @@ func lowrateJPXBytes(t *testing.T, encoded string) []byte {
 }
 
 func TestPDFJPXLowRateMatchesIndependentOpenJPEGEverySample(t *testing.T) {
-	t.Skip("Go JPEG 2000 解码器的低码率重建采样与 OpenJPEG 黄金值不一致，待修复解码器后恢复")
 	for _, fixture := range lowrateJPXFixtures {
 		for _, raw := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s_raw%v", fixture.name, raw), func(t *testing.T) {
@@ -91,7 +95,6 @@ func TestPDFJPXLowRateMatchesIndependentOpenJPEGEverySample(t *testing.T) {
 }
 
 func TestPDFJPXLowRateColorKeyMatchesReconstructedSamples(t *testing.T) {
-	t.Skip("低码率 JPX 颜色键应基于 OpenJPEG 重建采样，当前 Go 解码器结果不一致")
 	fixture := lowrateJPXFixtures[0]
 	golden := lowrateJPXBytes(t, fixture.samples)
 	stream := jpxMatteStream("DeviceGray", lowrateJPXBytes(t, fixture.encoded))
@@ -109,7 +112,6 @@ func TestPDFJPXLowRateColorKeyMatchesReconstructedSamples(t *testing.T) {
 }
 
 func TestPDFJPXLowRateSoftMaskAndMatteUseReconstructedAlpha(t *testing.T) {
-	t.Skip("低码率 JPX 软掩码 Alpha 与 OpenJPEG 重建采样不一致，待修复解码器后恢复")
 	fixture := lowrateJPXFixtures[0]
 	golden := lowrateJPXBytes(t, fixture.samples)
 	for _, matte := range []bool{false, true} {
@@ -132,4 +134,61 @@ func TestPDFJPXLowRateSoftMaskAndMatteUseReconstructedAlpha(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestPDFJPXLowRateSurvivesOFDRasterPDFExportAndTextExtraction(t *testing.T) {
+	fixture := lowrateJPXFixtures[0]
+	data := lowrateJPXBytes(t, fixture.encoded)
+	golden := lowrateJPXBytes(t, fixture.samples)
+	content := "q 160 0 0 80 20 60 cm /Im0 Do Q BT /F1 12 Tf 20 160 Td (JPX sample) Tj ET"
+	input := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 5 0 R >> /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /Filter /JPXDecode /Length %d >>\nstream\n%s\nendstream", len(data), data),
+		"<< /Type /Font /Subtype /TrueType /BaseFont /GoRegular /Encoding /WinAnsiEncoding /FirstChar 0 /LastChar 255 /Widths [" + strings.Repeat("1000 ", 256) + "] /FontDescriptor 7 0 R >>",
+		"<< /Type /FontDescriptor /FontName /GoRegular /Flags 32 /Ascent 1000 /Descent -200 /FontBBox [0 -200 1100 1000] /CapHeight 800 /ItalicAngle 0 /StemV 80 /FontFile2 8 0 R >>",
+		fmt.Sprintf("<< /Length %d /Length1 %d >>\nstream\n%s\nendstream", len(goregular.TTF), len(goregular.TTF), goregular.TTF),
+	})
+	doc, page, _ := textFidelityConvert(t, input)
+	assertSamples := func(t *testing.T, raster image.Image, flatOnly bool) {
+		t.Helper()
+		for i, want := range golden {
+			// PDF 阅读器可能插值图片；只在相邻四个样本一致的区域核对 PDF 光栅，
+			// 原始 PNG、颜色键和掩码的逐像素精度由前面的回归独立保证。
+			if flatOnly && (i%8 == 7 || i/8 == 7 || golden[i+1] != want || golden[i+8] != want || golden[i+9] != want) {
+				continue
+			}
+			// 144 DPI 下图像每列 40 px、每行 20 px；采样各原像素中心，避开插值边缘。
+			x, y := 60+i%8*40, 130+i/8*20
+			got, _ := color.NRGBAModel.Convert(raster.At(x, y)).(color.NRGBA)
+			for _, value := range []byte{got.R, got.G, got.B} {
+				if difference := int(value) - int(want); difference < -1 || difference > 1 {
+					t.Fatalf("像素 %d=%v，需要灰度 %d", i, got, want)
+				}
+			}
+		}
+	}
+	assertSamples(t, textFidelityRaster(t, doc, page), false)
+	roundtrip := textFidelityPDFOutput(t, doc, page)
+	t.Run("PDF光栅", func(t *testing.T) {
+		tool, err := exec.LookPath("pdftoppm")
+		if err != nil {
+			t.Skip("缺少 pdftoppm，跳过 PDF 光栅验证")
+		}
+		rasters, err := testutil.RasterizePDFPages(t.Context(), tool, roundtrip, 144)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rasters) != 1 {
+			t.Fatalf("导出 PDF 页数=%d，需要 1", len(rasters))
+		}
+		assertSamples(t, rasters[0], true)
+	})
+	t.Run("文字提取", func(t *testing.T) {
+		if text := strings.Join(strings.Fields(textFidelityExtractPDF(t, roundtrip)), ""); text != "JPXsample" {
+			t.Fatalf("导出 PDF 文字=%q", text)
+		}
+	})
 }

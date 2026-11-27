@@ -7,8 +7,6 @@ import (
 	"image/color"
 	"math"
 	"testing"
-
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 )
 
 func TestPDFJPXEYCCMatchesOpenJPEGGoldenSamples(t *testing.T) {
@@ -35,7 +33,7 @@ func TestPDFJPXEYCCMatchesOpenJPEGGoldenSamples(t *testing.T) {
 		t.Run(fmt.Sprintf("%d_%v", tc.bits, tc.samples), func(t *testing.T) {
 			maximum := float64(uint32(1)<<uint(tc.bits) - 1)
 			values := [4]float64{float64(tc.samples[0]) / maximum, float64(tc.samples[1]) / maximum, float64(tc.samples[2]) / maximum, 1}
-			got := jpxColourToRGB(values, jpeg2000.ColorSpaceEYCC, tc.bits)
+			got := jpxColourToRGB(values, jpxColorEYCC, tc.bits)
 			for c, want := range tc.want {
 				if math.Abs(got[c]*maximum-float64(want)) > .51 {
 					t.Fatalf("channel %d=%v want %d", c, got[c]*maximum, want)
@@ -49,7 +47,7 @@ func TestPDFJPXEYCCReordersBeforeMatrixAndPreservesHighDepth(t *testing.T) {
 	// 16 位输出必须保留低位：旧矩阵可产生相似灰色，但这些非中性样本
 	// 既检测矩阵，也检测归一化中心及 8 位中间结果造成的精度损失。
 	for _, bits := range []int{8, 12, 16} {
-		data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", bits, []uint16{210, 100, 170}, jpeg2000.FormatJP2), 24), 3, 0, 3, 1, 2)
+		data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", bits, []uint16{210, 100, 170}, jpxTestJP2), 24), 3, 0, 3, 1, 2)
 		img := jpxDecodedImage(t, &pdfInterpreter{}, jpxMatteStream("DeviceRGB", data))
 		got := color.NRGBA64Model.Convert(img.At(4, 4)).(color.NRGBA64)
 		if bits == 8 && got != (color.NRGBA64{R: 215 * 257, G: 27 * 257, B: 174 * 257, A: 65535}) {
@@ -62,7 +60,7 @@ func TestPDFJPXEYCCReordersBeforeMatrixAndPreservesHighDepth(t *testing.T) {
 }
 
 func TestPDFJPXEYCCStrictConversionUsesBudgetAndCache(t *testing.T) {
-	data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{210, 100, 170}, jpeg2000.FormatJP2), 24), 3, 0, 3, 1, 2)
+	data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{210, 100, 170}, jpxTestJP2), 24), 3, 0, 3, 1, 2)
 	object := fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /Filter /JPXDecode /Length %d >>\nstream\n%s\nendstream", len(data), data)
 	requireBudgetError(t, budgetImagePDF("/Im0 Do", object), Limits{MaxOperations: 459}, "operations")
 	var output bytes.Buffer

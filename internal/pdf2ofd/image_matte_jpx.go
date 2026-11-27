@@ -5,20 +5,21 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/coloricc"
 	"github.com/zc310/ofd/internal/pdf2ofd/config"
+	"seehuhn.de/go/jpx"
 )
 
 type matteJPXInfo struct {
-	metadata  *jpeg2000.Metadata
-	family    string
-	alpha     int // SMaskInData: 0 无内嵌透明度，1 非预乘，2 预乘。
-	colours   int
-	converted bool   // 普通三分量图像在通道重排后转换为 RGB。
-	channels  [5]int // 逻辑颜色分量及尾部 opacity 对应的原采样平面。
-	icc       *coloricc.Transformer
+	metadata    *jpx.Header
+	colourSpace int
+	family      string
+	alpha       int // SMaskInData: 0 无内嵌透明度，1 非预乘，2 预乘。
+	colours     int
+	converted   bool   // 普通三分量图像在通道重排后转换为 RGB。
+	channels    [5]int // 逻辑颜色分量及尾部 opacity 对应的原采样平面。
+	icc         *coloricc.Transformer
 }
 
 // matteJPXHeader 只接受可直接作为 PDF DeviceGray/RGB/CMYK 分量的整数采样。
@@ -48,38 +49,39 @@ func (p *pdfInterpreter) jpxHeader(stream *types.StreamDict, allowAlpha bool) (*
 			return nil, err
 		}
 	}
-	metadata, err := jpeg2000.DecodeMetadata(bytes.NewReader(data))
+	metadata, err := p.readJPXHeader(data)
 	if cancelled := p.control.check(); cancelled != nil {
 		return nil, cancelled
 	}
 	if err != nil {
 		return nil, fmt.Errorf("读取 JPX 头失败: %w", err)
 	}
-	components := metadata.NumComponents
-	if (components < 1 || components > 5) || len(metadata.BitsPerComponent) != components || len(metadata.Signed) != components {
+	components := len(metadata.Components)
+	if components < 1 || components > 5 {
 		return nil, fmt.Errorf("JPX 分量数量尚未支持")
 	}
-	bits := metadata.BitsPerComponent[0]
-	for i := range components {
-		if bits < 1 || bits > 16 || metadata.BitsPerComponent[i] != bits || metadata.Signed[i] {
+	bits := metadata.Components[0].Depth
+	for _, component := range metadata.Components {
+		if bits < 1 || bits > 16 || component.Depth != bits || component.Signed {
 			return nil, fmt.Errorf("JPX 仅支持同位深的 1 到 16 位无符号整数分量")
 		}
 	}
-	if len(metadata.ICCProfile) != 0 {
-		return nil, fmt.Errorf("JPX 码流内嵌的 ICC 颜色空间尚未支持")
+	colourSpace := jpxColorUnspecified
+	if len(metadata.ColorSpecs) > 0 {
+		colourSpace = metadata.ColorSpecs[0].Enumerated
 	}
 	familyFromCode := ""
 	converted := false
-	switch metadata.ColorSpace {
-	case jpeg2000.ColorSpaceGray, jpeg2000.ColorSpaceBilevel:
+	switch colourSpace {
+	case jpxColorGray, jpxColorBilevel, jpxColorBilevel2:
 		familyFromCode = "DeviceGray"
-	case jpeg2000.ColorSpaceSRGB:
+	case jpxColorSRGB:
 		familyFromCode = "DeviceRGB"
-	case jpeg2000.ColorSpaceCMYK:
+	case jpxColorCMYK:
 		familyFromCode = "DeviceCMYK"
-	case jpeg2000.ColorSpaceUnspecified:
+	case jpxColorUnspecified:
 		// 裸码流由 PDF ColorSpace 指定分量含义。
-	case jpeg2000.ColorSpaceSYCC, jpeg2000.ColorSpaceEYCC, jpeg2000.ColorSpaceYCbCr2, jpeg2000.ColorSpaceYCbCr3, jpeg2000.ColorSpacePhotoYCC, jpeg2000.ColorSpaceCMY:
+	case jpxColorSYCC, jpxColorYCbCr1, jpxColorEYCC, jpxColorYCbCr2, jpxColorYCbCr3, jpxColorPhotoYCC, jpxColorCMY:
 		if !allowAlpha || components != 3 {
 			return nil, fmt.Errorf("JPX 的码流颜色变换尚不支持此掩码路径")
 		}
@@ -161,10 +163,11 @@ func (p *pdfInterpreter) jpxHeader(stream *types.StreamDict, allowAlpha bool) (*
 	if err != nil {
 		return nil, err
 	}
-	return &matteJPXInfo{metadata: metadata, family: family, alpha: alpha, colours: expected, converted: converted, channels: channels, icc: icc}, nil
+	return &matteJPXInfo{metadata: metadata, colourSpace: colourSpace, family: family, alpha: alpha, colours: expected, converted: converted, channels: channels, icc: icc}, nil
 }
 
-// JP2 元数据接口尚未暴露 pclr/cmap/cdef；只扫描盒头，不复制载荷或解析码流。
+// 保留原始盒校验，避免解码库忽略损坏通道定义后改变 PDF 的透明度/颜色含义。
+// 只扫描盒头，不复制载荷或解析码流。
 // 两层扫描覆盖文件盒与 jp2h 子盒，支持 XLBox 和延伸到父盒末尾的零长度。
 func (p *pdfInterpreter) checkMatteJPXBoxes(data []byte, header bool) error {
 	var channelDef []byte
@@ -269,14 +272,14 @@ func (p *pdfInterpreter) jpxChannels(data []byte, components, colours, alpha int
 	return channels, nil
 }
 
-// DecodeFloat 对普通整数码流返回逆小波/MCT/DC 移位后的原样本平面，不应用
-// JP2 的颜色转换。float32 精确表示 16 位整数，CMYK 四分量也不会误当作 RGBA。
-func (p *pdfInterpreter) matteJPXImage(stream *types.StreamDict, info *matteJPXInfo, width, height int) (*jpeg2000.FloatImage, error) {
+// 原样本平面已经完成逆小波/MCT/DC 移位，不应用 JP2 颜色转换，
+// 也不会把 CMYK 四分量误当作 RGBA。
+func (p *pdfInterpreter) matteJPXImage(stream *types.StreamDict, info *matteJPXInfo, width, height int) (*jpx.Image, error) {
 	return p.jpxImagePlanes(stream, info, width, height, true)
 }
 
 // 普通解码已经由 preflightImage 计入像素；Matte/颜色键二次解码需要额外计入。
-func (p *pdfInterpreter) jpxImagePlanes(stream *types.StreamDict, info *matteJPXInfo, width, height int, extraDecode bool) (*jpeg2000.FloatImage, error) {
+func (p *pdfInterpreter) jpxImagePlanes(stream *types.StreamDict, info *matteJPXInfo, width, height int, extraDecode bool) (*jpx.Image, error) {
 	m := info.metadata
 	if m.Width != width || m.Height != height {
 		return nil, fmt.Errorf("JPX 实际尺寸与声明尺寸不一致")
@@ -292,15 +295,15 @@ func (p *pdfInterpreter) jpxImagePlanes(stream *types.StreamDict, info *matteJPX
 			}
 		}
 	}
-	if err := p.control.consumeOperations(pixels * int64(m.NumComponents)); err != nil {
+	if err := p.control.consumeOperations(pixels * int64(len(m.Components))); err != nil {
 		return nil, err
 	}
-	var decoded *jpeg2000.FloatImage
+	var decoded *jpx.Image
 	var err error
 	if p.control != nil && p.control.options.JPXBackend == config.JPXBackendOpenJPEG {
 		decoded, err = decodeJPXOpenJPEG(jpxStreamBytes(stream))
 	} else {
-		decoded, err = jpeg2000.DecodeFloat(bytes.NewReader(jpxStreamBytes(stream)))
+		decoded, err = p.decodeJPXGo(jpxStreamBytes(stream))
 	}
 	if cancelled := p.control.check(); cancelled != nil {
 		return nil, cancelled
@@ -308,20 +311,24 @@ func (p *pdfInterpreter) jpxImagePlanes(stream *types.StreamDict, info *matteJPX
 	if err != nil {
 		return nil, fmt.Errorf("解码 JPX 分量失败: %w", err)
 	}
-	if decoded.Width != width || decoded.Height != height || decoded.BitDepth != m.BitsPerComponent[0] || decoded.Signed || len(decoded.Components) != m.NumComponents {
+	if decoded.Width != width || decoded.Height != height || len(decoded.Components) != len(m.Components) || len(decoded.Planes) != len(m.Components) {
 		return nil, fmt.Errorf("JPX 解码结果不是预期的整数分量")
 	}
-	for _, plane := range decoded.Components {
-		if len(plane) != width*height {
+	for c, plane := range decoded.Planes {
+		component := decoded.Components[c]
+		if component.Depth != m.Components[c].Depth || component.Signed || component.Truncation != 0 {
+			return nil, fmt.Errorf("%w: JPX 分量 %d 的位深或符号与头部不一致", ErrUnsupported, c)
+		}
+		if plane.Width != width || plane.Height != height || len(plane.Pix) != width*height {
 			return nil, fmt.Errorf("JPX 采样平面长度无效")
 		}
 	}
 	// 统一交付逻辑颜色顺序；Matte、普通图像、软掩码共享相同通道含义。
-	var ordered [5][]float32
-	for c := 0; c < m.NumComponents; c++ {
-		ordered[c] = decoded.Components[info.channels[c]]
+	var ordered [5]jpx.Plane
+	for c := range m.Components {
+		ordered[c] = decoded.Planes[info.channels[c]]
 	}
-	copy(decoded.Components, ordered[:m.NumComponents])
+	copy(decoded.Planes, ordered[:len(m.Components)])
 	return decoded, nil
 }
 
@@ -333,14 +340,14 @@ func (p *pdfInterpreter) matteJPXAlpha(mask *types.StreamDict, info *matteJPXInf
 	if err := p.control.consumeOperations(int64(width) * int64(height)); err != nil {
 		return nil, err
 	}
-	maximum := float64(uint32(1)<<uint(info.metadata.BitsPerComponent[0]) - 1)
+	maximum := float64(uint32(1)<<uint(info.metadata.Components[0].Depth) - 1)
 	alpha := make([]uint16, width*height)
 	for y := 0; y < height; y++ {
 		if err := p.control.check(); err != nil {
 			return nil, err
 		}
 		for x := 0; x < width; x++ {
-			alpha[y*width+x] = floatToUint16(float64(decoded.Components[0][y*width+x]) / maximum)
+			alpha[y*width+x] = floatToUint16(float64(decoded.Planes[0].Pix[y*width+x]) / maximum)
 		}
 	}
 	return alpha, nil

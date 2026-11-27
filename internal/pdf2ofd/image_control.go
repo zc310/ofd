@@ -7,7 +7,6 @@ import (
 	"image/jpeg"
 	"math"
 
-	fastjpx "github.com/go-images/jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
@@ -73,7 +72,7 @@ func (p *pdfInterpreter) preflightImage(stream *types.StreamDict, depth int) err
 		}
 		actualWidth, actualHeight = int64(configuration.Width), int64(configuration.Height)
 	case hasJPXFilter(stream):
-		configuration, err := fastjpx.DecodeConfig(bytes.NewReader(jpxStreamBytes(stream)))
+		configuration, err := p.readJPXHeader(jpxStreamBytes(stream))
 		if err != nil {
 			return fmt.Errorf("读取 JPEG 2000 尺寸失败: %w", err)
 		}

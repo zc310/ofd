@@ -9,7 +9,6 @@ import (
 	"image/color"
 	"testing"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
@@ -46,7 +45,7 @@ func TestPDFJPXReordersRGBAndCMYKBeforeColourConversion(t *testing.T) {
 				if bits == 16 && cs == "DeviceCMYK" {
 					samples = []uint16{0x1234, 0x3456, 0x5678, 0x789a}
 				}
-				stream := jpxMatteStream(cs, reorderedJPX(t, matteJPX(t, cs, bits, samples, jpeg2000.FormatJP2), len(samples), 0, associations...))
+				stream := jpxMatteStream(cs, reorderedJPX(t, matteJPX(t, cs, bits, samples, jpxTestJP2), len(samples), 0, associations...))
 				img := jpxDecodedImage(t, &pdfInterpreter{}, stream)
 				var values [4]uint16
 				for plane, association := range associations {
@@ -95,7 +94,7 @@ func TestPDFJPXOpacityCanPrecedeColourPlanes(t *testing.T) {
 }
 
 func TestPDFJPXReordersBeforeMatteColourRecovery(t *testing.T) {
-	stream := jpxMatteStream("DeviceRGB", reorderedJPX(t, matteJPX(t, "DeviceRGB", 8, []uint16{127, 255, 127}, jpeg2000.FormatJP2), 3, 0, 3, 1, 2))
+	stream := jpxMatteStream("DeviceRGB", reorderedJPX(t, matteJPX(t, "DeviceRGB", 8, []uint16{127, 255, 127}, jpxTestJP2), 3, 0, 3, 1, 2))
 	mask := jpegMatteStream("DeviceGray", bytes.Repeat([]byte{128}, 64), false)
 	mask.Dict["Matte"] = types.Array{types.Integer(1), types.Integer(1), types.Integer(1)}
 	stream.Dict["SMask"] = mask
@@ -120,7 +119,7 @@ func TestPDFJPXIndependentOpenJPEGColourAssociation(t *testing.T) {
 }
 
 func TestPDFJPXChannelDefinitionEntryOrderDoesNotChangeMapping(t *testing.T) {
-	stream := jpxMatteStream("DeviceRGB", reorderedJPX(t, matteJPX(t, "DeviceRGB", 8, []uint16{18, 52, 86}, jpeg2000.FormatJP2), 3, 0, 3, 1, 2))
+	stream := jpxMatteStream("DeviceRGB", reorderedJPX(t, matteJPX(t, "DeviceRGB", 8, []uint16{18, 52, 86}, jpxTestJP2), 3, 0, 3, 1, 2))
 	pos := bytes.Index(stream.Raw, []byte("cdef")) + 6
 	first := bytes.Clone(stream.Raw[pos : pos+6])
 	copy(stream.Raw[pos:pos+6], stream.Raw[pos+12:pos+18])
@@ -132,7 +131,7 @@ func TestPDFJPXChannelDefinitionEntryOrderDoesNotChangeMapping(t *testing.T) {
 }
 
 func TestPDFJPXReorderedChannelsUseBudgetCacheAndStrictDiagnostics(t *testing.T) {
-	data := reorderedJPX(t, matteJPX(t, "DeviceRGB", 8, []uint16{18, 52, 86}, jpeg2000.FormatJP2), 3, 0, 3, 1, 2)
+	data := reorderedJPX(t, matteJPX(t, "DeviceRGB", 8, []uint16{18, 52, 86}, jpxTestJP2), 3, 0, 3, 1, 2)
 	object := fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB /Filter /JPXDecode /Length %d >>\nstream\n%s\nendstream", len(data), data)
 	input := budgetImagePDF("/Im0 Do", object)
 	// 四个顶层盒、三个子盒与三条关联，加上 256 个分量/输出处理步骤。

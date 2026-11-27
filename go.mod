@@ -1,6 +1,6 @@
 module github.com/zc310/ofd
 
-go 1.27.0
+go 1.27.2
 
 require (
 	gioui.org v0.10.4-0.20261119190453-13b373adddb7
@@ -16,7 +16,6 @@ require (
 	github.com/chromedp/chromedp v0.24.0
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/emmansun/gmsm v0.45.4
-	github.com/go-images/jpeg2000 v0.14.0
 	github.com/go-text/typesetting v0.3.5
 	github.com/goccy/go-json v0.12.0
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
@@ -29,7 +28,6 @@ require (
 	github.com/knroy/go-xml/v2 v2.3.1
 	github.com/kovidgoyal/imaging v1.9.0
 	github.com/minio/minio-go/v7 v7.4.1
-	github.com/mrjoshuak/go-jpeg2000 v1.5.12
 	github.com/natefinch/lumberjack/v3 v3.0.0-alpha
 	github.com/ncruces/zenity v0.10.15
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
@@ -58,6 +56,8 @@ require (
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
+	seehuhn.de/go/jpx v0.8.0
+	seehuhn.de/go/membudget v0.8.0
 )
 
 require (
@@ -76,7 +76,6 @@ require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
-	github.com/go-simd/highway v0.0.13 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/filter"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/testutil"
@@ -364,7 +363,7 @@ func TestPDFParserCumulativeDecodeAdapterRejectsUnrelatedOrInvalidErrors(t *test
 }
 
 func TestPDFPixelBudgetUsesJPXAndJBIG2Headers(t *testing.T) {
-	jpx := encodeJPX(t, jpxTestSource(), jpeg2000.FormatJP2)
+	jpx := encodeJPX(t, jpxTestSource(), jpxTestJP2)
 	requireBudgetError(t, budgetImagePDF("/Im0 Do", budgetImage(1, 1, "/Filter /JPXDecode", jpx)), Limits{MaxImagePixels: 4}, "image_pixels")
 	// JBIG2 必须声明 1 位灰度；尺寸仍故意小于码流，保护真实尺寸预算检查。
 	jbImage := fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode /Length %d >>\nstream\n%s\nendstream", len(jbig2SampleMask), jbig2SampleMask)

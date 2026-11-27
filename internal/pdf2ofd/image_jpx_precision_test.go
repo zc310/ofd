@@ -11,7 +11,6 @@ import (
 	"image/color"
 	"testing"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
@@ -32,7 +31,7 @@ func jpxDecodedImage(t *testing.T, p *pdfInterpreter, stream *types.StreamDict) 
 }
 
 func TestPDFJPXIgnoresDecodeAndDictionaryDepthForOrdinaryImages(t *testing.T) {
-	for _, format := range []jpeg2000.Format{jpeg2000.FormatJP2, jpeg2000.FormatJ2K} {
+	for _, format := range []jpxTestFormat{jpxTestJP2, jpxTestCodestream} {
 		for _, cs := range []string{"DeviceGray", "DeviceRGB", "DeviceCMYK"} {
 			t.Run(fmt.Sprintf("%v_%s", format, cs), func(t *testing.T) {
 				samples, want := []uint16{0x12, 0x34, 0x56}, color.NRGBA64{R: 0x1212, G: 0x3434, B: 0x5656, A: 65535}
@@ -50,7 +49,7 @@ func TestPDFJPXIgnoresDecodeAndDictionaryDepthForOrdinaryImages(t *testing.T) {
 					decode = append(decode, types.Integer(1), types.Integer(0))
 				}
 				stream.Dict["Decode"] = decode
-				if format == jpeg2000.FormatJP2 {
+				if format == jpxTestJP2 {
 					delete(stream.Dict, "ColorSpace")
 				}
 				options, _ := (Options{Strict: true}).Normalize()
@@ -72,7 +71,7 @@ func TestPDFJPXPreservesHighDepthOrdinaryColour(t *testing.T) {
 				if cs == "DeviceCMYK" {
 					samples = []uint16{0x1234, 0x3456, 0x5678, 0x789a}
 				}
-				stream := jpxMatteStream(cs, matteJPX(t, cs, bits, samples, jpeg2000.FormatJP2))
+				stream := jpxMatteStream(cs, matteJPX(t, cs, bits, samples, jpxTestJP2))
 				delete(stream.Dict, "BitsPerComponent")
 				img := jpxDecodedImage(t, &pdfInterpreter{}, stream)
 				maximum := (1 << bits) - 1
@@ -98,7 +97,7 @@ func TestPDFJPXSoftMaskKeeps16BitAlphaAndResamplesActualDimensions(t *testing.T)
 	gray.SetGray16(0, 0, color.Gray16{Y: 32768})
 	gray.SetGray16(1, 0, color.Gray16{Y: 32769})
 	for _, base16 := range []bool{false, true} {
-		mask := jpxMatteStream("DeviceGray", encodeJPX(t, gray, jpeg2000.FormatJP2))
+		mask := jpxMatteStream("DeviceGray", encodeJPX(t, gray, jpxTestJP2))
 		// 码流实际 2×1；不依据错误字典位深压成 8 位，Decode 同样应忽略。
 		mask.Dict["Width"], mask.Dict["Height"], mask.Dict["BitsPerComponent"] = types.Integer(1), types.Integer(1), types.Integer(1)
 		mask.Dict["Decode"] = types.Array{types.Integer(1), types.Integer(0)}
@@ -150,7 +149,7 @@ func jpxAlphaStream(t *testing.T, bits, mode int, pixel color.NRGBA64) *types.St
 		}
 		src = rgba
 	}
-	s := jpxMatteStream("DeviceRGB", encodeJPX(t, src, jpeg2000.FormatJP2))
+	s := jpxMatteStream("DeviceRGB", encodeJPX(t, src, jpxTestJP2))
 	s.Dict["SMaskInData"] = types.Integer(mode)
 	s.Dict["Decode"] = types.Array{types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0)}
 	return s
@@ -250,7 +249,7 @@ func TestPDFJPXIdentityChannelDefinitionsPreserveColourAndOpacity(t *testing.T) 
 			t.Fatalf("mode %d: %#v want %#v", mode, got, want)
 		}
 	}
-	s := jpxMatteStream("DeviceCMYK", matteJPX(t, "DeviceCMYK", 16, []uint16{65535, 0, 0, 0}, jpeg2000.FormatJP2))
+	s := jpxMatteStream("DeviceCMYK", matteJPX(t, "DeviceCMYK", 16, []uint16{65535, 0, 0, 0}, jpxTestJP2))
 	s.Raw = jpxWithChannelDefinitions(t, s.Raw, 4, 4, 0)
 	img := jpxDecodedImage(t, &pdfInterpreter{}, s)
 	converter := pdfImageCMYKConverter(nil, s)
@@ -324,13 +323,8 @@ func TestPDFJPXOrdinaryKeepsExistingYCbCrColourConversion(t *testing.T) {
 			src.SetNRGBA(x, y, color.NRGBA{R: 100, G: 128, B: 128, A: 255})
 		}
 	}
-	options := jpeg2000.DefaultOptions()
-	options.Lossless, options.ColorSpace = true, jpeg2000.ColorSpaceSYCC
-	var buffer bytes.Buffer
-	if err := jpeg2000.Encode(&buffer, matteJPXRGB{src}, options); err != nil {
-		t.Fatal(err)
-	}
-	stream := jpxMatteStream("DeviceRGB", buffer.Bytes())
+	data := jpxWithColourEnum(t, encodeJPXRGB(t, src, jpxTestJP2), 18)
+	stream := jpxMatteStream("DeviceRGB", data)
 	stream.Dict["Decode"] = types.Array{types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0)}
 	opts, _ := (Options{Strict: true}).Normalize()
 	p := pdfInterpreter{control: &conversionControl{ctx: t.Context(), options: opts}}
@@ -348,7 +342,7 @@ func TestPDFJPX16BitRGBPreservesVaryingSamples(t *testing.T) {
 			src.SetNRGBA64(x, y, color.NRGBA64{R: uint16(x*8191 + y), G: uint16(y*8191 + x), B: uint16(x*257 + y*4096), A: 65535})
 		}
 	}
-	s := jpxMatteStream("DeviceRGB", encodeJPX(t, src, jpeg2000.FormatJP2))
+	s := jpxMatteStream("DeviceRGB", encodeJPX(t, src, jpxTestJP2))
 	s.Dict["BitsPerComponent"] = types.Integer(1)
 	s.Dict["Decode"] = types.Array{types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0)}
 	img := jpxDecodedImage(t, &pdfInterpreter{}, s)
@@ -363,7 +357,7 @@ func TestPDFJPX16BitRGBPreservesVaryingSamples(t *testing.T) {
 }
 
 func TestPDFJPXUnsupportedSoftMaskReportsAndKeepsBase(t *testing.T) {
-	mask := matteJPX(t, "DeviceRGB", 8, []uint16{128, 128, 128}, jpeg2000.FormatJP2)
+	mask := matteJPX(t, "DeviceRGB", 8, []uint16{128, 128, 128}, jpxTestJP2)
 	input := budgetImagePDF("/Im0 Do", budgetImage(8, 8, "/SMask 6 0 R", bytes.Repeat([]byte{255, 0, 0}, 64)),
 		fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /Filter /JPXDecode /Length %d >>\nstream\n%s\nendstream", len(mask), mask))
 	for _, strict := range []bool{false, true} {
@@ -391,7 +385,7 @@ func TestPDFJPXUnsupportedSoftMaskReportsAndKeepsBase(t *testing.T) {
 
 func TestPDFJPXStencilAndExplicitMaskKeepDecodeInversion(t *testing.T) {
 	for _, invert := range []bool{false, true} {
-		mask := jpxMatteStream("DeviceGray", matteJPX(t, "DeviceGray", 1, []uint16{0}, jpeg2000.FormatJP2))
+		mask := jpxMatteStream("DeviceGray", matteJPX(t, "DeviceGray", 1, []uint16{0}, jpxTestJP2))
 		mask.Dict["ImageMask"], mask.Dict["BitsPerComponent"] = types.Boolean(true), types.Integer(1)
 		delete(mask.Dict, "ColorSpace")
 		if invert {
@@ -417,7 +411,7 @@ func TestPDFJPXStencilAndExplicitMaskKeepDecodeInversion(t *testing.T) {
 
 func ordinaryJPXPDF(t *testing.T, content string, alpha bool) []byte {
 	t.Helper()
-	base := matteJPX(t, "DeviceRGB", 8, []uint16{0x12, 0x34, 0x56}, jpeg2000.FormatJ2K)
+	base := matteJPX(t, "DeviceRGB", 8, []uint16{0x12, 0x34, 0x56}, jpxTestCodestream)
 	extra := "/ColorSpace /DeviceRGB /Decode [1 0 1 0 1 0]"
 	if alpha {
 		base = jpxAlphaStream(t, 16, 2, color.NRGBA64{R: 32769, A: 32769}).Raw

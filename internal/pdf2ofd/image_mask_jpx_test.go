@@ -10,7 +10,6 @@ import (
 	"image/color"
 	"testing"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/parser"
@@ -19,7 +18,7 @@ import (
 )
 
 func TestPDFJPXColorKeyMatchesInclusiveOriginalComponents(t *testing.T) {
-	for _, format := range []jpeg2000.Format{jpeg2000.FormatJP2, jpeg2000.FormatJ2K} {
+	for _, format := range []jpxTestFormat{jpxTestJP2, jpxTestCodestream} {
 		src := image.NewNRGBA(image.Rect(0, 0, 8, 8))
 		pixels := []color.NRGBA{{10, 20, 30, 255}, {11, 21, 31, 255}, {10, 22, 30, 255}, {9, 20, 30, 255}}
 		for y := 0; y < 8; y++ {
@@ -27,12 +26,12 @@ func TestPDFJPXColorKeyMatchesInclusiveOriginalComponents(t *testing.T) {
 				src.SetNRGBA(x, y, pixels[x/2])
 			}
 		}
-		stream := jpxMatteStream("DeviceRGB", encodeJPX(t, matteJPXRGB{src}, format))
+		stream := jpxMatteStream("DeviceRGB", encodeJPXRGB(t, src, format))
 		// JPX 按码流的 8 位原值匹配，字典位深和 Decode 都不改变区间。
 		stream.Dict["BitsPerComponent"] = types.Integer(1)
 		stream.Dict["Decode"] = types.Array{types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0), types.Integer(1), types.Integer(0)}
 		stream.Dict["Mask"] = types.Array{types.Integer(10), types.Integer(11), types.Integer(20), types.Integer(21), types.Integer(30), types.Integer(31)}
-		if format == jpeg2000.FormatJP2 {
+		if format == jpxTestJP2 {
 			delete(stream.Dict, "ColorSpace")
 		}
 		options, _ := (Options{Strict: true}).Normalize()
@@ -56,7 +55,7 @@ func TestPDFJPXColorKeyKeepsAdjacent16BitSamplesAndActualDimensions(t *testing.T
 	src := image.NewGray16(image.Rect(0, 0, 2, 1))
 	src.SetGray16(0, 0, color.Gray16{Y: 32768})
 	src.SetGray16(1, 0, color.Gray16{Y: 32769})
-	stream := jpxMatteStream("DeviceGray", encodeJPX(t, src, jpeg2000.FormatJP2))
+	stream := jpxMatteStream("DeviceGray", encodeJPX(t, src, jpxTestJP2))
 	stream.Dict["Width"], stream.Dict["Height"], stream.Dict["BitsPerComponent"] = types.Integer(1), types.Integer(1), types.Integer(8)
 	stream.Dict["Mask"] = types.Array{types.Integer(32768), types.Integer(32768)}
 	img := jpxDecodedImage(t, &pdfInterpreter{}, stream)
@@ -72,7 +71,7 @@ func TestPDFJPXColorKeyKeepsAdjacent16BitSamplesAndActualDimensions(t *testing.T
 
 func TestPDFJPXColorKeyUsesCodestreamDepthFrom1To16Bits(t *testing.T) {
 	for _, bits := range []int{1, 2, 4, 8, 9, 12, 16} {
-		stream := jpxMatteStream("DeviceGray", matteJPX(t, "DeviceGray", bits, []uint16{0}, jpeg2000.FormatJ2K))
+		stream := jpxMatteStream("DeviceGray", matteJPX(t, "DeviceGray", bits, []uint16{0}, jpxTestCodestream))
 		stream.Dict["BitsPerComponent"] = types.Integer(8)
 		stream.Dict["Mask"] = types.Array{types.Integer(0), types.Integer((1 << bits) - 1)}
 		img := jpxDecodedImage(t, &pdfInterpreter{}, stream)
@@ -95,7 +94,7 @@ func TestPDFJPXColorKeyPrecedesCMYKAndSYCCConversion(t *testing.T) {
 		{"reordered sYCC", "DeviceRGB", []uint16{210, 100, 170}, []int{3, 1, 2}, types.Array{types.Integer(100), types.Integer(100), types.Integer(170), types.Integer(170), types.Integer(210), types.Integer(210)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data := matteJPX(t, tc.cs, 8, tc.samples, jpeg2000.FormatJP2)
+			data := matteJPX(t, tc.cs, 8, tc.samples, jpxTestJP2)
 			if tc.name == "reordered sYCC" {
 				data = jpxWithColourEnum(t, data, 18)
 			}
@@ -134,7 +133,7 @@ func TestPDFJPXColorKeyReadsIndependentOpenJPEG16BitSamples(t *testing.T) {
 }
 
 func TestPDFJPXColorKeyReadsIndirectArrayAndEndpoints(t *testing.T) {
-	stream := jpxMatteStream("DeviceGray", matteJPX(t, "DeviceGray", 16, []uint16{32769}, jpeg2000.FormatJP2))
+	stream := jpxMatteStream("DeviceGray", matteJPX(t, "DeviceGray", 16, []uint16{32769}, jpxTestJP2))
 	stream.Dict["Mask"] = *types.NewIndirectRef(7, 0)
 	xref := &model.XRefTable{Table: map[int]*model.XRefTableEntry{
 		7: model.NewXRefTableEntryGen0(types.Array{*types.NewIndirectRef(8, 0), *types.NewIndirectRef(9, 0)}),
@@ -172,7 +171,7 @@ func TestPDFJPXColorKeyStopsDuringCompositionWithoutWrappingCancellation(t *test
 	c := &cancelJPXColorKeyDuringComposition{Context: ctx, control: control, cancel: cancel}
 	control.ctx = c
 	p := pdfInterpreter{control: control}
-	stream := jpxMatteStream("DeviceRGB", matteJPX(t, "DeviceRGB", 8, []uint16{255, 127, 127}, jpeg2000.FormatJP2))
+	stream := jpxMatteStream("DeviceRGB", matteJPX(t, "DeviceRGB", 8, []uint16{255, 127, 127}, jpxTestJP2))
 	stream.Dict["Mask"] = types.Array{types.Integer(255), types.Integer(255), types.Integer(127), types.Integer(127), types.Integer(127), types.Integer(127)}
 	if _, _, err := p.imageData(stream, pdfColor{}); err != context.Canceled || !c.started {
 		t.Fatalf("cancel=%v composition started=%v", err, c.started)
@@ -184,7 +183,7 @@ func jpxColorKeyObject(data []byte, extra string) string {
 }
 
 func TestPDFJPXColorKeyIncludesExtraDecodeBudgetAndCachesComposition(t *testing.T) {
-	data := matteJPX(t, "DeviceRGB", 8, []uint16{255, 127, 127}, jpeg2000.FormatJP2)
+	data := matteJPX(t, "DeviceRGB", 8, []uint16{255, 127, 127}, jpxTestJP2)
 	obj := jpxColorKeyObject(data, "/Mask [255 255 127 127 127 127]")
 	input := budgetImagePDF("/Im0 Do", obj)
 	// 基础解码、原分量二次解码、PNG 合成各计 64 像素。
@@ -221,7 +220,7 @@ func TestPDFJPXColorKeyYieldsToImageSoftMasks(t *testing.T) {
 			t.Fatalf("mode %d=%v", mode, got)
 		}
 	}
-	stream := jpxMatteStream("DeviceRGB", matteJPX(t, "DeviceRGB", 8, []uint16{255, 0, 0}, jpeg2000.FormatJP2))
+	stream := jpxMatteStream("DeviceRGB", matteJPX(t, "DeviceRGB", 8, []uint16{255, 0, 0}, jpxTestJP2))
 	stream.Dict["Mask"] = types.Array{types.Integer(999)} // 被 SMask 覆盖的坏键不能触发诊断。
 	stream.Dict["SMask"] = jpegMatteStream("DeviceGray", bytes.Repeat([]byte{128}, 64), false)
 	options, _ := (Options{Strict: true, Limits: Limits{MaxTotalImagePixels: 192}}).Normalize()
@@ -232,7 +231,7 @@ func TestPDFJPXColorKeyYieldsToImageSoftMasks(t *testing.T) {
 }
 
 func TestPDFJPXInvalidColorKeyReportsAndPreservesBase(t *testing.T) {
-	data := matteJPX(t, "DeviceRGB", 8, []uint16{255, 127, 127}, jpeg2000.FormatJP2)
+	data := matteJPX(t, "DeviceRGB", 8, []uint16{255, 127, 127}, jpxTestJP2)
 	for _, key := range []types.Array{
 		{types.Integer(0), types.Integer(0)},
 		{types.Integer(256), types.Integer(256), types.Integer(0), types.Integer(0), types.Integer(0), types.Integer(0)},
@@ -289,7 +288,7 @@ func TestPDFJPXColorKeyStrictConversionRendersUnderlyingBackground(t *testing.T)
 			src.SetNRGBA(x, y, pixel)
 		}
 	}
-	obj := jpxColorKeyObject(encodeJPX(t, matteJPXRGB{src}, jpeg2000.FormatJP2), "/Mask [255 255 255 255 255 255]")
+	obj := jpxColorKeyObject(encodeJPXRGB(t, src, jpxTestJP2), "/Mask [255 255 255 255 255 255]")
 	var output bytes.Buffer
 	if err := ConvertWithOptions(t.Context(), budgetImagePDF("0 0 1 rg 0 0 200 200 re f q 160 0 0 80 20 60 cm /Im0 Do Q", obj), &output, "", Options{Strict: true}); err != nil {
 		t.Fatal(err)

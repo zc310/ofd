@@ -6,8 +6,8 @@ import (
 	"image/color"
 	"image/draw"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+	"seehuhn.de/go/jpx"
 )
 
 // imageMatteData 在原颜色空间中还原预混合样本：C = (C' - (1-a)M) / a。
@@ -79,10 +79,10 @@ func (p *pdfInterpreter) imageMatteData(base, mask *types.StreamDict) ([]byte, e
 	bpc, _ := integerValue(base.Dict["BitsPerComponent"])
 	maskBPC, _ := integerValue(mask.Dict["BitsPerComponent"])
 	if baseJPX != nil {
-		bpc = baseJPX.metadata.BitsPerComponent[0]
+		bpc = baseJPX.metadata.Components[0].Depth
 	}
 	if maskJPX != nil {
-		maskBPC = maskJPX.metadata.BitsPerComponent[0]
+		maskBPC = maskJPX.metadata.Components[0].Depth
 	}
 	validBits := func(bits int) bool { return bits == 1 || bits == 2 || bits == 4 || bits == 8 || bits == 16 }
 	if (baseJPX == nil && !validBits(bpc)) || (maskJPX == nil && !validBits(maskBPC)) {
@@ -120,7 +120,7 @@ func (p *pdfInterpreter) imageMatteData(base, mask *types.StreamDict) ([]byte, e
 		}
 	}
 	var compressedBase image.Image
-	var jpxBase *jpeg2000.FloatImage
+	var jpxBase *jpx.Image
 	if hasDCTFilter(base) {
 		compressedBase, err = p.rawJPEGImage(base, width, height, components)
 	} else if hasJBIG2Filter(base) {
@@ -203,7 +203,7 @@ func (p *pdfInterpreter) imageMatteData(base, mask *types.StreamDict) ([]byte, e
 			for c := 0; c < components; c++ {
 				sample := values[c]
 				if jpxBase != nil {
-					sample = float64(jpxBase.Components[c][index]) / maxSample
+					sample = float64(jpxBase.Planes[c].Pix[index]) / maxSample
 				} else if compressedBase == nil {
 					sample = float64(readPDFImageSample(row, x*components+c, bpc)) / maxSample
 				}

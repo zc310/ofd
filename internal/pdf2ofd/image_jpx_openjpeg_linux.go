@@ -15,6 +15,7 @@ static void ofd_opj_silent(const char *message, void *data) {
 static opj_image_t *ofd_opj_decode_file(const char *filename, OPJ_CODEC_FORMAT format) {
 	opj_dparameters_t parameters;
 	opj_set_default_decoder_parameters(&parameters);
+	parameters.flags = OPJ_DPARAMETERS_IGNORE_PCLR_CMAP_CDEF_FLAG;
 	opj_codec_t *codec = opj_create_decompress(format);
 	if (codec == NULL) return NULL;
 	opj_set_info_handler(codec, ofd_opj_silent, NULL);
@@ -59,10 +60,10 @@ import (
 	"os"
 	"unsafe"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
+	"seehuhn.de/go/jpx"
 )
 
-func decodeJPXOpenJPEG(data []byte) (*jpeg2000.FloatImage, error) {
+func decodeJPXOpenJPEG(data []byte) (*jpx.Image, error) {
 	file, err := os.CreateTemp("", "ofd-jpx-*.jp2")
 	if err != nil {
 		return nil, fmt.Errorf("创建 OpenJPEG 临时输入失败: %w", err)
@@ -93,23 +94,26 @@ func decodeJPXOpenJPEG(data []byte) (*jpeg2000.FloatImage, error) {
 	if width <= 0 || height <= 0 || components <= 0 || components > 5 || width > int(^uint(0)>>1)/height {
 		return nil, fmt.Errorf("OpenJPEG 返回了无效的图像尺寸或分量数")
 	}
-	result := &jpeg2000.FloatImage{
-		Width: width, Height: height, Components: make([][]float32, components),
-		BitDepth: int(C.ofd_opj_precision(decoded, 0)), Signed: C.ofd_opj_signed(decoded, 0) != 0,
+	result := &jpx.Image{
+		Width: width, Height: height, Components: make([]jpx.Component, components),
+		Planes: make([]jpx.Plane, components),
 	}
 	pixels := width * height
 	for c := 0; c < components; c++ {
 		if int(C.ofd_opj_component_width(decoded, C.OPJ_UINT32(c))) != width || int(C.ofd_opj_component_height(decoded, C.OPJ_UINT32(c))) != height {
 			return nil, fmt.Errorf("OpenJPEG returned subsampled JPX components")
 		}
-		if int(C.ofd_opj_precision(decoded, C.OPJ_UINT32(c))) != result.BitDepth || (C.ofd_opj_signed(decoded, C.OPJ_UINT32(c)) != 0) != result.Signed {
-			return nil, fmt.Errorf("OpenJPEG returned JPX components with mixed precision")
+		depth := int(C.ofd_opj_precision(decoded, C.OPJ_UINT32(c)))
+		signed := C.ofd_opj_signed(decoded, C.OPJ_UINT32(c)) != 0
+		if c > 0 && (depth != result.Components[0].Depth || signed != result.Components[0].Signed) {
+			return nil, fmt.Errorf("%w: OpenJPEG 返回了混合位深或符号的 JPX 分量", ErrUnsupported)
 		}
-		plane := make([]float32, pixels)
+		result.Components[c] = jpx.Component{Depth: depth, Signed: signed, DX: 1, DY: 1, Width: width, Height: height}
+		plane := make([]int32, pixels)
 		for i := range pixels {
-			plane[i] = float32(C.ofd_opj_sample(decoded, C.OPJ_UINT32(c), C.OPJ_SIZE_T(i)))
+			plane[i] = int32(C.ofd_opj_sample(decoded, C.OPJ_UINT32(c), C.OPJ_SIZE_T(i)))
 		}
-		result.Components[c] = plane
+		result.Planes[c] = jpx.Plane{Width: width, Height: height, Pix: plane}
 	}
 	return result, nil
 }

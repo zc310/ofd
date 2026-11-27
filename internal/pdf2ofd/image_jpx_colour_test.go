@@ -9,7 +9,6 @@ import (
 	"math"
 	"testing"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
@@ -39,7 +38,7 @@ func TestPDFJPXColourConversionFollowsReorderedLogicalComponents(t *testing.T) {
 	} {
 		for _, bits := range []int{8, 12, 16} {
 			t.Run(fmt.Sprintf("%s_%d", tc.name, bits), func(t *testing.T) {
-				data := matteJPX(t, "DeviceRGB", bits, []uint16{210, 100, 170}, jpeg2000.FormatJP2)
+				data := matteJPX(t, "DeviceRGB", bits, []uint16{210, 100, 170}, jpxTestJP2)
 				data = jpxWithColourEnum(t, data, tc.enum)
 				data = reorderedJPX(t, data, 3, 0, 3, 1, 2)
 				stream := jpxMatteStream("DeviceRGB", data)
@@ -64,7 +63,7 @@ func TestPDFJPXSYCCMatchesIndependent601Reference(t *testing.T) {
 	// Go 的标准 YCbCrToRGB 使用独立定点 BT.601 实现；非中性、边界和
 	// 超色域输入保护系数及截断顺序，不与被测实现共用矩阵。
 	for _, sample := range [][3]byte{{100, 170, 210}, {180, 90, 50}, {0, 128, 128}, {255, 128, 128}, {0, 0, 255}, {255, 255, 0}} {
-		data := jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{uint16(sample[0]), uint16(sample[1]), uint16(sample[2])}, jpeg2000.FormatJP2), 18)
+		data := jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{uint16(sample[0]), uint16(sample[1]), uint16(sample[2])}, jpxTestJP2), 18)
 		img := jpxDecodedImage(t, &pdfInterpreter{}, jpxMatteStream("DeviceRGB", data))
 		got := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA)
 		r, g, b := color.YCbCrToRGB(sample[0], sample[1], sample[2])
@@ -78,7 +77,7 @@ func TestPDFJPXSYCCMatchesIndependent601Reference(t *testing.T) {
 }
 
 func TestPDFJPXConvertedColoursKeepBudgetAndCachedResult(t *testing.T) {
-	data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{210, 100, 170}, jpeg2000.FormatJP2), 18), 3, 0, 3, 1, 2)
+	data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{210, 100, 170}, jpxTestJP2), 18), 3, 0, 3, 1, 2)
 	object := fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /Filter /JPXDecode /Length %d >>\nstream\n%s\nendstream", len(data), data)
 	requireBudgetError(t, budgetImagePDF("/Im0 Do", object), Limits{MaxOperations: 459}, "operations")
 	var output bytes.Buffer
@@ -91,7 +90,7 @@ func TestPDFJPXConvertedColoursKeepBudgetAndCachedResult(t *testing.T) {
 }
 
 func TestPDFJPXColourTransformsRemainUnsupportedForMatteAndOpacity(t *testing.T) {
-	data := jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{100, 170, 210}, jpeg2000.FormatJP2), 18)
+	data := jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{100, 170, 210}, jpxTestJP2), 18)
 	p := pdfInterpreter{}
 	if _, err := p.matteJPXHeader(jpxMatteStream("DeviceRGB", data)); err == nil {
 		t.Fatal("accepted colour transform in Matte")

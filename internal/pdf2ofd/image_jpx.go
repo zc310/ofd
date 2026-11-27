@@ -1,15 +1,11 @@
 package pdf2ofd
 
 import (
-	"bytes"
-	"context"
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 
-	fastjpx "github.com/go-images/jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/pdf2ofd/config"
 )
@@ -30,19 +26,8 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 		return nil, "", err
 	}
 	m := info.metadata
-	if stencil && (info.family != "DeviceGray" || m.BitsPerComponent[0] != 1) {
+	if stencil && (info.family != "DeviceGray" || m.Components[0].Depth != 1) {
 		return nil, "", fmt.Errorf("JPX ImageMask 需要 1 位灰度码流")
-	}
-	if (p.control == nil || p.control.options.JPXBackend != config.JPXBackendOpenJPEG) &&
-		!stencil && info.icc != nil && info.family == "DeviceRGB" && info.colours == 3 &&
-		info.metadata.NumComponents == 3 && info.metadata.BitsPerComponent[0] == 8 && info.alpha == 0 && !info.converted {
-		data, format, decodeErr := p.encodeICCBasedJPXRGB(source, info)
-		if decodeErr == nil {
-			return data, format, nil
-		}
-		if errors.Is(decodeErr, ErrLimitExceeded) || errors.Is(decodeErr, context.Canceled) || errors.Is(decodeErr, context.DeadlineExceeded) {
-			return nil, "", decodeErr
-		}
 	}
 	decoded, err := p.jpxImagePlanes(source, info, m.Width, m.Height, false)
 	if err != nil {
@@ -56,8 +41,8 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 	if err := p.control.consumeOperations(int64(m.Width) * int64(m.Height) * workPerPixel); err != nil {
 		return nil, "", err
 	}
-	maximum := float64(uint32(1)<<uint(m.BitsPerComponent[0]) - 1)
-	highPrecision := m.BitsPerComponent[0] > 8
+	maximum := float64(uint32(1)<<uint(m.Components[0].Depth) - 1)
+	highPrecision := m.Components[0].Depth > 8
 	var out draw.Image
 	if highPrecision {
 		out = image.NewNRGBA64(image.Rect(0, 0, m.Width, m.Height))
@@ -87,10 +72,10 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 			var values [4]float64
 			alpha := 1.0
 			if info.alpha != 0 {
-				alpha = clamp01(float64(decoded.Components[colourComponents][index]) / maximum)
+				alpha = clamp01(float64(decoded.Planes[colourComponents].Pix[index]) / maximum)
 			}
 			for c := 0; c < colourComponents; c++ {
-				values[c] = clamp01(float64(decoded.Components[c][index]) / maximum)
+				values[c] = clamp01(float64(decoded.Planes[c].Pix[index]) / maximum)
 				if info.alpha == 2 {
 					if alpha == 0 {
 						values[c] = 0
@@ -103,7 +88,7 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 				}
 			}
 			if info.converted {
-				values = jpxColourToRGB(values, m.ColorSpace, m.BitsPerComponent[0])
+				values = jpxColourToRGB(values, info.colourSpace, m.Components[0].Depth)
 			}
 			if info.icc != nil {
 				r, g, b := info.icc.ToRGB([]uint8{floatToByte(values[0]), floatToByte(values[1]), floatToByte(values[2]), floatToByte(values[3])})
@@ -145,40 +130,6 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 	return data, format, err
 }
 
-// encodeICCBasedJPXRGB uses the full-quality RGB decoder for ordinary ICCBased
-// JP2 images. The common decoder remains responsible for masks, Matte, and
-// component-level operations that need the original integer planes.
-func (p *pdfInterpreter) encodeICCBasedJPXRGB(stream *types.StreamDict, info *matteJPXInfo) ([]byte, string, error) {
-	decoded, err := fastjpx.Decode(bytes.NewReader(jpxStreamBytes(stream)))
-	if err != nil {
-		return nil, "", err
-	}
-	width, height := info.metadata.Width, info.metadata.Height
-	if decoded.Bounds().Dx() != width || decoded.Bounds().Dy() != height {
-		return nil, "", fmt.Errorf("JPX 解码尺寸 %v 与头部声明 %dx%d 不一致", decoded.Bounds().Size(), width, height)
-	}
-	pixels := int64(width) * int64(height)
-	if err := p.control.consumeOperations(pixels * int64(info.metadata.NumComponents+1)); err != nil {
-		return nil, "", err
-	}
-	output := image.NewNRGBA(image.Rect(0, 0, width, height))
-	for y := 0; y < height; y++ {
-		if err := p.control.check(); err != nil {
-			return nil, "", err
-		}
-		for x := 0; x < width; x++ {
-			pixel := color.NRGBAModel.Convert(decoded.At(decoded.Bounds().Min.X+x, decoded.Bounds().Min.Y+y)).(color.NRGBA)
-			red, green, blue := info.icc.ToRGB([]uint8{pixel.R, pixel.G, pixel.B})
-			output.SetNRGBA(x, y, color.NRGBA{R: red, G: green, B: blue, A: pixel.A})
-		}
-	}
-	data, format, err := encodePNGImage(output)
-	if err == nil {
-		err = p.control.check()
-	}
-	return data, format, err
-}
-
 // applyJPXSoftMask 单独读取灰度原分量并按实际掩码尺寸对齐；PDF Decode 和
 // 字典位深不改变 JPX alpha。全程保留高位深，避免先缩到 8 位再扩成 16 位。
 func (p *pdfInterpreter) applyJPXSoftMask(base image.Image, mask *types.StreamDict) ([]byte, bool) {
@@ -199,7 +150,7 @@ func (p *pdfInterpreter) applyJPXSoftMask(base image.Image, mask *types.StreamDi
 	if p.control.consumeOperations(int64(width)*int64(height)) != nil {
 		return nil, false
 	}
-	highPrecision := m.BitsPerComponent[0] > 8
+	highPrecision := m.Components[0].Depth > 8
 	switch base.(type) {
 	case *image.Gray16, *image.NRGBA64, *image.RGBA64:
 		highPrecision = true
@@ -210,7 +161,7 @@ func (p *pdfInterpreter) applyJPXSoftMask(base image.Image, mask *types.StreamDi
 	} else {
 		out = image.NewNRGBA(image.Rect(0, 0, width, height))
 	}
-	maximum := float64(uint32(1)<<uint(m.BitsPerComponent[0]) - 1)
+	maximum := float64(uint32(1)<<uint(m.Components[0].Depth) - 1)
 	for y := 0; y < height; y++ {
 		if p.control.check() != nil {
 			return nil, false
@@ -220,7 +171,7 @@ func (p *pdfInterpreter) applyJPXSoftMask(base image.Image, mask *types.StreamDi
 		for x := 0; x < width; x++ {
 			sourceX := bounds.Min.X + pdfSoftMaskColumn(x, bounds.Dx(), width)
 			v := pdfImageNRGBA64At(base, sourceX, sourceY)
-			alpha := float64(decoded.Components[0][row+pdfSoftMaskColumn(x, m.Width, width)]) / maximum
+			alpha := float64(decoded.Planes[0].Pix[row+pdfSoftMaskColumn(x, m.Width, width)]) / maximum
 			v.A = floatToUint16(alpha)
 			if highPrecision {
 				out.(*image.NRGBA64).SetNRGBA64(x, y, v)

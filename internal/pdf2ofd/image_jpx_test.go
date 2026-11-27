@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	jpeg2000 "github.com/mrjoshuak/go-jpeg2000"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
@@ -20,19 +19,6 @@ import (
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/spec"
 )
-
-// encodeJPX 用纯 Go 编码器生成一张无损 JPEG 2000，作为转换回归测试的输入。
-func encodeJPX(t *testing.T, src image.Image, format jpeg2000.Format) []byte {
-	t.Helper()
-	options := jpeg2000.DefaultOptions()
-	options.Lossless = true
-	options.Format = format
-	var buffer bytes.Buffer
-	if err := jpeg2000.Encode(&buffer, src, options); err != nil {
-		t.Fatalf("encode JPX: %v", err)
-	}
-	return buffer.Bytes()
-}
 
 func jpxTestSource() image.Image {
 	src := image.NewGray(image.Rect(0, 0, 4, 4))
@@ -114,12 +100,12 @@ func assertJPXGrayscale(t *testing.T, img image.Image) {
 }
 
 func TestConvertJPXJP2Image(t *testing.T) {
-	assertJPXGrayscale(t, convertJPXImage(t, encodeJPX(t, jpxTestSource(), jpeg2000.FormatJP2)))
+	assertJPXGrayscale(t, convertJPXImage(t, encodeJPX(t, jpxTestSource(), jpxTestJP2)))
 }
 
 func TestConvertJPXRawCodestreamImage(t *testing.T) {
 	// PDF /JPXDecode 也常见裸 JPEG 2000 码流（SOC 开头，无 JP2 盒子）。
-	assertJPXGrayscale(t, convertJPXImage(t, encodeJPX(t, jpxTestSource(), jpeg2000.FormatJ2K)))
+	assertJPXGrayscale(t, convertJPXImage(t, encodeJPX(t, jpxTestSource(), jpxTestCodestream)))
 }
 
 func TestPDFJPXImagesWithICCBasedColorSpaceDecode(t *testing.T) {
