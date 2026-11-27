@@ -1065,6 +1065,7 @@ func (p *pdfInterpreter) ensureFont(resources types.Dict, name string) {
 		data = font.originalData
 	}
 	documentName := name
+	nameConflict := false
 	for _, value := range p.document.Fonts {
 		if value.Name != name {
 			continue
@@ -1075,12 +1076,7 @@ func (p *pdfInterpreter) ensureFont(resources types.Dict, name string) {
 		}
 		// 资源名只在 PDF 页面内局部有效：同名资源在另一页可能指向不同的
 		// 内嵌字体，因此不能按名称合并字体。
-		identity := font.format + ":"
-		if len(data) == 0 {
-			identity = fmt.Sprintf("%s:%s:%t:%t", font.format, family, font.bold, font.italic)
-		}
-		digest := sha256.Sum256(append([]byte(identity), data...))
-		documentName = name + "-" + hex.EncodeToString(digest[:])[:12]
+		nameConflict = true
 		break
 	}
 	_, _, serif, fixedWidth := pdfFontStyleFlags(family)
@@ -1098,6 +1094,20 @@ func (p *pdfInterpreter) ensureFont(resources types.Dict, name string) {
 			p.fontAliases[name] = value.Name
 			return
 		}
+	}
+	// 只有新字体与已有资源重名时才计算摘要；跨页复用已有字体无需复制
+	// 整份字体程序。分段写入与原先 identity+data 的摘要完全一致。
+	if nameConflict {
+		identity := font.format + ":"
+		if len(data) == 0 {
+			identity = fmt.Sprintf("%s:%s:%t:%t", font.format, family, font.bold, font.italic)
+		}
+		hash := sha256.New()
+		_, _ = hash.Write([]byte(identity))
+		_, _ = hash.Write(data)
+		digest := hash.Sum(nil)
+		documentName = name + "-" + hex.EncodeToString(digest)[:12]
+		current.Name = documentName
 	}
 	p.document.Fonts = append(p.document.Fonts, current)
 	if documentName != name {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"strings"
 
@@ -147,7 +148,38 @@ func (p *pdfInterpreter) rasterTransparency(items []creator.Item, rect image.Rec
 		}
 	}
 	box := p.page.Area.PhysicalBox
-	snapshot := creator.Document{ID: "pdf-transparency", PageSize: creator.PageSize{Width: box.Width, Height: box.Height}, Pages: []creator.Page{{Area: p.page.Area, Items: items}}}
+	// 页面图元已保存变换后的边界；沿用单图元合成的保守边界（含描边、
+	// 字形外伸和一像素余量），跳过局部栅格之外的图元。不能直接改写页面，
+	// 也不能改变预算计数或相交图元的顺序、坐标和裁剪。
+	visible := make([]creator.Item, 0, len(items))
+	for _, item := range items {
+		switch v := item.(type) {
+		case creator.Text:
+			// 描边文字还可能引用独立的线宽和斜接参数，字号余量不足以
+			// 覆盖其描边外伸；保留这类文字交由渲染器处理。
+			if v.Stroke {
+				visible = append(visible, item)
+				continue
+			}
+		case creator.Path:
+			if v.CTM != nil || v.DrawParam != "" {
+				visible = append(visible, item)
+				continue
+			}
+		}
+		switch item.(type) {
+		case creator.Path, creator.Text, creator.Image:
+			b := transparencyItemBounds(item)
+			if b[2]*transparencyDPMM <= float64(rect.Min.X) ||
+				b[3]*transparencyDPMM <= float64(rect.Min.Y) ||
+				b[0]*transparencyDPMM >= float64(rect.Max.X) ||
+				b[1]*transparencyDPMM >= float64(rect.Max.Y) {
+				continue
+			}
+		}
+		visible = append(visible, item)
+	}
+	snapshot := creator.Document{ID: "pdf-transparency", PageSize: creator.PageSize{Width: box.Width, Height: box.Height}, Pages: []creator.Page{{Area: p.page.Area, Items: visible}}}
 	if p.document != nil {
 		snapshot.Fonts, snapshot.DrawParams = p.document.Fonts, p.document.DrawParams
 	}
@@ -186,9 +218,9 @@ func (p *pdfInterpreter) rasterTransparency(items []creator.Item, rect image.Rec
 		if err := p.control.check(); err != nil {
 			return nil, err
 		}
-		for x := rect.Min.X; x < rect.Max.X; x++ {
-			output.Set(x, y, raster.At(x-rect.Min.X, y-rect.Min.Y))
-		}
+		// 标准库按具体像素类型转换，避免每个像素经 color.Color 装箱。
+		row := image.Rect(rect.Min.X, y, rect.Max.X, y+1)
+		draw.Draw(output, row, raster, image.Pt(0, y-rect.Min.Y), draw.Src)
 	}
 	return output, nil
 }

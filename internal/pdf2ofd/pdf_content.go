@@ -62,8 +62,14 @@ func (t *pdfContentTokenizer) next() (any, bool, error) {
 				t.pos++
 				continue
 			}
-			if number, err := strconv.ParseFloat(token, 64); err == nil {
-				return number, true, nil
+			// 绘图指令通常以字母开头，不必让 ParseFloat 为它们分配语法
+			// 错误。仍保留其接受的 Inf/NaN 等既有解析行为。
+			first := token[0]
+			if first >= '0' && first <= '9' || first == '+' || first == '-' || first == '.' ||
+				first == 'I' || first == 'i' || first == 'N' || first == 'n' {
+				if number, err := strconv.ParseFloat(token, 64); err == nil {
+					return number, true, nil
+				}
 			}
 			return token, true, nil
 		}

@@ -3,12 +3,53 @@ package pdf2ofd
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+	"github.com/zc310/ofd/pkg/creator"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/goregular"
 )
+
+func TestFontRegistrationReusesAliasesAndPreservesConflictDigest(t *testing.T) {
+	// 同名不同字体仍按原始存储数据生成稳定名称；跨页重复引用和异名引用
+	// 必须指向同一个资源，不能因推迟摘要计算而重复注册或使用修复后的数据。
+	for _, embedded := range []bool{false, true} {
+		t.Run(map[bool]string{false: "逻辑字体", true: "内嵌字体"}[embedded], func(t *testing.T) {
+			font := pdfFontInfo{familyName: "Go", format: "ttf"}
+			old := creator.Font{Name: "F1", FamilyName: "Other", Format: "ttf"}
+			identity := "ttf:Go:false:false"
+			if embedded {
+				old.Data = gobold.TTF
+				font.data, font.originalData = gobold.TTF, goregular.TTF
+				identity = "ttf:"
+			}
+			digest := sha256.Sum256(append([]byte(identity), font.originalData...))
+			want := "F1-" + hex.EncodeToString(digest[:])[:12]
+			document := creator.Document{Fonts: []creator.Font{old}}
+			ref := *types.NewIndirectRef(1, 0)
+			resources := types.Dict{"Font": types.Dict{"F1": ref, "F2": ref}}
+			p := pdfInterpreter{
+				ctx: testPDFContext(t), document: &document,
+				fontCache: map[types.Object]pdfFontInfo{ref: font},
+			}
+			for _, name := range []string{"F1", "F1", "F2"} {
+				p.fonts, p.fontAliases = map[string]pdfFontInfo{}, map[string]string{}
+				p.ensureFont(resources, name)
+				if len(document.Fonts) != 2 || p.fontAliases[name] != want {
+					t.Fatalf("名称=%s，字体数=%d，别名=%q，期望 %q", name, len(document.Fonts), p.fontAliases[name], want)
+				}
+				if !bytes.Equal(document.Fonts[1].Data, font.originalData) {
+					t.Fatal("字体注册改变了原始存储数据")
+				}
+			}
+		})
+	}
+}
 
 type cancelCoreWidthsContext struct {
 	context.Context

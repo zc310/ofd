@@ -110,23 +110,24 @@ func renderablePDFRune(r rune) bool {
 
 // textMergeRun 是一段正在累积的合并文字。
 type textMergeRun struct {
-	first   creator.Text
-	items   []creator.Text
-	units   []textGlyphUnit
-	endX    float64
-	maxEndX float64
-	minX    float64
+	first creator.Text
+	// 后续图元只需横坐标和字形单元，避免重复保留完整文字对象及其引用。
+	positions []float64
+	units     []textGlyphUnit
+	endX      float64
+	maxEndX   float64
+	minX      float64
 }
 
 func newTextMergeRun(text creator.Text, unit textGlyphUnit) *textMergeRun {
 	end := text.X + text.Width
 	return &textMergeRun{
-		first:   text,
-		items:   []creator.Text{text},
-		units:   []textGlyphUnit{unit},
-		endX:    end,
-		maxEndX: end,
-		minX:    text.X,
+		first:     text,
+		positions: []float64{text.X},
+		units:     []textGlyphUnit{unit},
+		endX:      end,
+		maxEndX:   end,
+		minX:      text.X,
 	}
 }
 
@@ -147,7 +148,7 @@ func (r *textMergeRun) canAppend(text creator.Text) bool {
 }
 
 func (r *textMergeRun) append(text creator.Text, unit textGlyphUnit) {
-	r.items = append(r.items, text)
+	r.positions = append(r.positions, text.X)
 	r.units = append(r.units, unit)
 	r.endX = text.X + text.Width
 	if text.X < r.minX {
@@ -160,17 +161,17 @@ func (r *textMergeRun) append(text creator.Text, unit textGlyphUnit) {
 
 // build 生成合并后的文字对象；DeltaX 为相邻单字的实际步进（毫米）。
 func (r *textMergeRun) build() creator.Text {
-	if len(r.items) == 1 {
+	if len(r.positions) == 1 {
 		return r.first
 	}
 	var value strings.Builder
-	value.Grow(len(r.items))
-	deltas := make([]float64, 0, len(r.items)-1)
-	transforms := make([]creator.CGTransform, 0, len(r.items))
+	value.Grow(len(r.positions))
+	deltas := make([]float64, 0, len(r.positions)-1)
+	transforms := make([]creator.CGTransform, 0, len(r.positions))
 	position := 0
-	for index, item := range r.items {
+	for index, x := range r.positions {
 		if index > 0 {
-			deltas = append(deltas, item.X-r.items[index-1].X)
+			deltas = append(deltas, x-r.positions[index-1])
 		}
 		value.WriteString(r.units[index].value)
 		if r.units[index].transform != nil {

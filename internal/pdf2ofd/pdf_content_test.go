@@ -2,9 +2,40 @@ package pdf2ofd
 
 import (
 	"fmt"
+	"math"
 	"reflect"
+	"strconv"
 	"testing"
 )
+
+func TestContentTokenizerKeepsNumericAndOperatorClassification(t *testing.T) {
+	// 快速排除绘图指令时，仍须保留原 ParseFloat 对完整 token 的判断，
+	// 包括带符号小数、指数、非有限值和以数字开头但不合法的 token。
+	for _, token := range []string{
+		"0", "-0", "12", "+12", ".5", "-.5", "1.", "1e3", "-2E-3",
+		"NaN", "nan", "NAN", "Inf", "+inf", "-Infinity", "INFINITY",
+		"1e9999", "12x", "+", "-", ".", "Tf", "TJ", "q", "Q", "cm",
+		"Do", "f*", "n", "true", "false", "null", "nanx", "Infinityx",
+	} {
+		t.Run(token, func(t *testing.T) {
+			want, parseErr := strconv.ParseFloat(token, 64)
+			got, ok, err := newPDFContentTokenizer([]byte(token)).next()
+			if err != nil || !ok {
+				t.Fatalf("读取 token 失败: %v, %v", ok, err)
+			}
+			if parseErr != nil {
+				if got != token {
+					t.Fatalf("非数值 token=%#v，期望 %q", got, token)
+				}
+				return
+			}
+			number, numeric := got.(float64)
+			if !numeric || math.Float64bits(number) != math.Float64bits(want) {
+				t.Fatalf("数值 token=%#v，期望 %v", got, want)
+			}
+		})
+	}
+}
 
 func TestContentTokenizerRecognizesPDFTokenBoundaries(t *testing.T) {
 	// ISO 32000-1, 7.2.2: comments delimit tokens, and NUL/FF are whitespace.
