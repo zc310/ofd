@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"math"
+	"slices"
 	"strconv"
 
 	"gioui.org/f32"
@@ -95,7 +96,10 @@ func (c *continuousView) reset(page int) {
 	c.metadataFailed = false
 	c.list = widget.List{}
 	c.jump(page)
-	c.entries = cache.NewWeightedLRU[int, *continuousEntry](pageSceneCacheEntries, pageSceneCacheBytes, nil)
+	c.entries = cache.NewWeightedLRU[int, *continuousEntry](pageSceneCacheEntries, pageSceneCacheBytes, nil,
+		func(page int, _ *continuousEntry) bool {
+			return !slices.Contains(c.visible, page)
+		})
 	c.failures = cache.NewLRU[int, bool](pageSceneCacheEntries*4, nil)
 	c.next = nil
 	c.visible = nil
@@ -232,14 +236,6 @@ func (c *continuousView) accept(response result) {
 	if c.pending == continuousMetadataRequest {
 		c.metadata = response.metadata
 	} else if c.pending == continuousPagesRequest {
-		var visibleWeight int64
-		for _, page := range c.visible {
-			if entry, ok := c.entries.Get(page); ok {
-				if weighted, ok := entry.scene.(interface{ Weight() int64 }); ok {
-					visibleWeight += weighted.Weight()
-				}
-			}
-		}
 		for _, page := range response.pages {
 			if page.err != nil || page.scene == nil {
 				if errors.Is(page.err, errBatchWeight) {
@@ -254,11 +250,6 @@ func (c *continuousView) accept(response result) {
 				c.failures.Add(page.page, true)
 				continue
 			}
-			if weighted.Weight() > pageSceneCacheBytes-visibleWeight {
-				c.blocked[page.page] = true
-				continue
-			}
-			visibleWeight += weighted.Weight()
 			c.entries.AddWeighted(page.page, &continuousEntry{scene: page.scene}, weighted.Weight())
 		}
 	}
@@ -389,6 +380,9 @@ func (v *viewer) layoutContinuous(gtx layout.Context, th *material.Theme) layout
 		}
 		return layout.Dimensions{Size: image.Pt(size.X, itemHeight)}
 	})
+	// 可见页（含列表预取行）至多四页，暂时保护其绘制记录。
+	// 滚动后及时回收不再可见的页面，使闲置缓存恢复字节预算。
+	c.entries.Trim()
 	// 右侧留给列表滚动条；其余阅读区自行处理滚轮和拖动，避免 Ctrl 滚轮同时滚页。
 	area := clip.Rect{Max: image.Pt(max(0, size.X-gtx.Dp(unit.Dp(14))), size.Y)}.Push(gtx.Ops)
 	pass := pointer.PassOp{}.Push(gtx.Ops)

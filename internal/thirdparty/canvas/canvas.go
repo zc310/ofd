@@ -860,10 +860,18 @@ func (c *Canvas) RenderCanvas(scene *Canvas, m Matrix) {
 	c.layers[c.zindex] = append(c.layers[c.zindex], layer{scene: scene, m: m})
 }
 
-// MemorySize estimates the memory retained by drawing operations, excluding
-// shared font programs. Reusable canvases and images may be counted more than
-// once; the conservative estimate is intended for bounded rendering caches.
+// MemorySize 估算绘制记录保留的内存，不含共享字体程序。
+// 同一次估算中，共享图片和可复用子场景按对象身份仅计一次；
+// 不同页面分别估算，供有界缓存保守计费。
 func (c *Canvas) MemorySize() int64 {
+	return c.memorySize(make(map[*Canvas]bool), make(map[image.Image]bool))
+}
+
+func (c *Canvas) memorySize(scenes map[*Canvas]bool, images map[image.Image]bool) int64 {
+	if scenes[c] {
+		return 0
+	}
+	scenes[c] = true
 	const coordinateBytes = 8
 
 	var size int64 = 128
@@ -882,7 +890,7 @@ func (c *Canvas) MemorySize() int64 {
 				l.text.WalkSpans(func(_, _ float64, span TextSpan) {
 					size += 256 + int64(len(span.Text)) + int64(len(span.Glyphs))*64
 					for _, object := range span.Objects {
-						size += object.Canvas.MemorySize()
+						size += object.memorySize(scenes, images)
 					}
 				})
 
@@ -890,17 +898,24 @@ func (c *Canvas) MemorySize() int64 {
 					size += int64(cap(l.clip.d)) * coordinateBytes
 				}
 			} else if l.img != nil {
-				if weighted, ok := l.img.(interface{ Weight() int64 }); ok {
-					size += weighted.Weight()
-				} else {
-					bounds := l.img.Bounds()
-					size += int64(bounds.Dx()) * int64(bounds.Dy()) * 4
+				// 非指针实现可能包含切片，不能直接用作 map 的键；保持逐次计费。
+				shared := reflect.TypeOf(l.img).Kind() == reflect.Pointer
+				if !shared || !images[l.img] {
+					if shared {
+						images[l.img] = true
+					}
+					if weighted, ok := l.img.(interface{ Weight() int64 }); ok {
+						size += weighted.Weight()
+					} else {
+						bounds := l.img.Bounds()
+						size += int64(bounds.Dx()) * int64(bounds.Dy()) * 4
+					}
 				}
 				if l.clip != nil {
 					size += int64(cap(l.clip.d)) * coordinateBytes
 				}
 			} else if l.scene != nil {
-				size += l.scene.MemorySize()
+				size += l.scene.memorySize(scenes, images)
 			}
 		}
 	}

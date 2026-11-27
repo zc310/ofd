@@ -42,7 +42,7 @@ type result struct {
 
 const (
 	errBatchSize   viewerError = "页面批次超出数量限制"
-	errBatchWeight viewerError = "页面批次超出内存预算或无法估算"
+	errBatchWeight viewerError = "页面超出单页内存预算或无法估算"
 	errBatchMixed  viewerError = "页面批次不能与打开文档请求同时使用"
 )
 

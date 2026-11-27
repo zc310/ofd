@@ -42,6 +42,48 @@ func TestPageBatchLoadsAllInvoicePagesFromMemory(t *testing.T) {
 	}
 }
 
+func TestPageBatchLoadsZSBKPagesFromMemory(t *testing.T) {
+	filename := filepath.Join("..", "..", "testdata", "ofdrw", "zsbk.ofd")
+	data, err := os.ReadFile(filename)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skipf("缺少测试文档: %s", filename)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := openDocumentInput("zsbk.ofd", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer model.close()
+	var view continuousView
+	view.reset(0)
+	pages := make([]int, len(model.pages))
+	for page := range pages {
+		pages[page] = page
+	}
+	results, err := loadPageBatch(context.Background(), model, pages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range results {
+		if page.err != nil || page.scene == nil {
+			t.Fatalf("第 %d 页加载失败: %v", page.page+1, page.err)
+		}
+	}
+	view.visible = pages
+	view.pending = continuousPagesRequest
+	view.accept(result{pages: results})
+	for _, page := range pages {
+		if _, ok := view.entries.Get(page); !ok || view.blocked[page] {
+			t.Errorf("第 %d 页未进入连续阅读缓存", page+1)
+		}
+	}
+	if view.entries.Weight() <= pageSceneCacheBytes {
+		t.Fatal("样本必须覆盖可见页合计超过缓存预算的情况")
+	}
+}
+
 type batchWeightedScene struct {
 	*canvas.Canvas
 
@@ -88,8 +130,13 @@ func TestPageBatchLimitsAndCancellation(t *testing.T) {
 		t.Fatalf("批次条目数未限制: %v", err)
 	}
 	items, err := loadPageBatch(context.Background(), m, []int{0, 0})
-	if err != nil || items[0].scene == nil || !errors.Is(items[1].err, errBatchWeight) || items[1].scene != nil {
-		t.Fatalf("批次重量未限制: %+v, %v", items, err)
+	if err != nil || items[0].err != nil || items[1].err != nil || items[0].scene == nil || items[1].scene == nil {
+		t.Fatalf("单页未超限时不应拒绝后续页: %+v, %v", items, err)
+	}
+	m.scene = &batchWeightedScene{Canvas: canvas.New(1, 1), weight: pageSceneCacheBytes + 1}
+	items, err = loadPageBatch(context.Background(), m, []int{0})
+	if err != nil || !errors.Is(items[0].err, errBatchWeight) || items[0].scene != nil {
+		t.Fatalf("单页重量未限制: %+v, %v", items, err)
 	}
 }
 

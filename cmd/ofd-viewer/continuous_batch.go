@@ -6,7 +6,8 @@ import (
 
 // loadPageBatch 仅在 worker 独占文档时调用。结果须在会话租约期间重放；
 // 租约只保护关闭时序，并不允许与 worker 的文档访问并发重放。
-// 响应中页面总估算重量与数量均有上限，不包括当前页、缓存及共享资源。
+// 每页估算重量最多 64 MiB，响应最多四页，合计最多 256 MiB；
+// 可见页可能同时超过闲置缓存预算，不能因此拒绝批次中的后续页面。
 func loadPageBatch(ctx context.Context, model *documentModel, pages []int) ([]pageResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -18,7 +19,6 @@ func loadPageBatch(ctx context.Context, model *documentModel, pages []int) ([]pa
 		return nil, errBatchSize
 	}
 	results := make([]pageResult, 0, len(pages))
-	var total int64
 	for _, page := range pages {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -28,10 +28,8 @@ func loadPageBatch(ctx context.Context, model *documentModel, pages []int) ([]pa
 			weighted, ok := scene.(interface{ Weight() int64 })
 			if !ok {
 				err = errBatchWeight
-			} else if weight := weighted.Weight(); weight <= 0 || weight > pageSceneCacheBytes-total {
+			} else if weight := weighted.Weight(); weight <= 0 || weight > pageSceneCacheBytes {
 				err = errBatchWeight
-			} else {
-				total += weight
 			}
 		}
 		if err != nil {

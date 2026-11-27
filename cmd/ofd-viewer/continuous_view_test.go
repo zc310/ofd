@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"image"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"gioui.org/f32"
@@ -379,7 +382,7 @@ func TestContinuousViewKeepsScrollbarInteractive(t *testing.T) {
 	}
 }
 
-func TestContinuousViewDoesNotThrashWhenVisiblePagesExceedBudget(t *testing.T) {
+func TestContinuousViewProtectsVisiblePagesUntilTheyLeaveViewport(t *testing.T) {
 	var c continuousView
 	c.reset(0)
 	c.visible = []int{0, 1}
@@ -388,8 +391,79 @@ func TestContinuousViewDoesNotThrashWhenVisiblePagesExceedBudget(t *testing.T) {
 		return &batchWeightedScene{Canvas: canvas.New(10, 10), weight: pageSceneCacheBytes/2 + 1}
 	}
 	c.accept(result{pages: []pageResult{{page: 0, scene: large()}, {page: 1, scene: large()}}})
-	if _, ok := c.entries.Get(0); !ok || !c.blocked[1] || c.entries.Weight() > pageSceneCacheBytes {
-		t.Fatal("超出预算的可见页面不应反复淘汰其他可见页")
+	for _, page := range c.visible {
+		if _, ok := c.entries.Get(page); !ok || c.blocked[page] {
+			t.Fatalf("可见页 %d 被拒绝或淘汰", page+1)
+		}
+	}
+	c.visible = []int{1}
+	c.entries.Trim()
+	if _, ok := c.entries.Get(0); ok || c.entries.Weight() > pageSceneCacheBytes {
+		t.Fatal("离开视口后应回收超出预算的页面")
+	}
+	if _, ok := c.entries.Get(1); !ok {
+		t.Fatal("回收时淘汰了仍然可见的页面")
+	}
+}
+
+func TestContinuousViewLoadsZSBKVisiblePagesThroughWorker(t *testing.T) {
+	filename := filepath.Join("..", "..", "testdata", "ofdrw", "zsbk.ofd")
+	data, err := os.ReadFile(filename)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skipf("缺少测试文档: %s", filename)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, double := range []bool{false, true} {
+		name := "连续阅读"
+		if double {
+			name = "双页阅读"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			requests, results := make(chan request, 1), make(chan result, 1)
+			done := make(chan struct{})
+			go func() { defer close(done); runWorker(ctx, requests, results, func() {}, nil) }()
+			v := viewer{viewport: pageViewport{mode: fitWhole}}
+			v.continuous.enabled, v.continuous.double = true, double
+			defer func() { v.sceneLease.release(); cancel(); <-done }()
+			requests <- request{filename: "zsbk.ofd", input: data}
+			v.pendingOpen = true
+			v.acceptResponse(<-results, func() {}, func(string) {})
+			if v.scene == nil {
+				t.Fatalf("打开文档失败: %s", v.status)
+			}
+			submit := func(req request) {
+				v.busy, v.scene = true, nil
+				requests <- req
+			}
+			v.scheduleContinuous(submit)
+			v.acceptWorkerResponse(<-results, func() {}, func(string) {})
+			var ops op.Ops
+			gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(800, 900)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
+			th := continuousTestTheme()
+			v.layoutContinuous(gtx, th)
+			if len(v.continuous.next) != 2 {
+				t.Fatalf("应同时请求两页: %v", v.continuous.next)
+			}
+			v.scheduleContinuous(submit)
+			v.acceptWorkerResponse(<-results, func() {}, func(string) {})
+			if v.status != "" {
+				t.Fatalf("批量加载失败: %s", v.status)
+			}
+			ops.Reset()
+			v.layoutContinuous(gtx, th)
+			if len(v.continuous.next) != 0 {
+				t.Fatalf("已加载页面被重复请求: %v", v.continuous.next)
+			}
+			for page := range 2 {
+				entry, ok := v.continuous.entries.Get(page)
+				if !ok || entry.recording.scene == nil || v.continuous.blocked[page] {
+					t.Fatalf("第 %d 页未完成绘制记录", page+1)
+				}
+			}
+		})
 	}
 }
 
