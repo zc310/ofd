@@ -7,6 +7,12 @@
 
 ## 未发布
 
+- **移除 OpenJPEG JPX 解码后端**：移除 `converter.PDFJPXBackend`、
+  `PDFJPXBackendGo`、`PDFJPXBackendOpenJPEG` 和 `PDFImportOptions.JPXBackend`；
+  Go 调用方请删除该字段，CLI 请移除 `--pdf-jpx-backend`，构建时移除 `-tags openjpeg`。
+  JPX 统一由纯 Go 的 seehuhn 解码，普通 JPX 忽略 PDF `Decode` 数组；
+  原先显式选择 OpenJPEG 并依赖其应用 `Decode` 的文档，显示结果可能变化。
+
 - **调整 PNG 默认压缩级别**：移除 `converter.DefaultPNGCompressionLevel`；
   引用该常量的调用方请改用 `converter.PNGCompressionLevel(7)` 保留原有压缩级别，
   或使用 `converter.PNGCompressionLevel(0)` 采用编码器默认值。

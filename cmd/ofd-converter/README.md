@@ -75,7 +75,6 @@ ofd-converter --help
 | `-pdf-save-repaired-fonts` | 将修复后的内嵌字体保存到 OFD，默认关闭；默认保存 PDF 解码后的原始字体程序 |
 | `-pdf-image-mode`      | PDF 图片模式：`compatible`（默认）或 `compact`；后者对不透明 CMYK JPEG 转为有损 RGB JPEG |
 | `-pdf-jpeg-quality`    | `compact` 模式的 JPEG 质量，范围 `1-100`；`0` 使用默认 `90`。带 Mask/SMask 的图片仍输出 PNG |
-| `-pdf-jpx-backend`     | JPX 解码器：`go`（默认）或 `openjpeg`；OpenJPEG 需要 Linux、CGO 和系统 `libopenjp2` 开发文件 |
 | `-pdf-max-input-bytes` | PDF 输入字节上限，支持 `B`、`KB`/`KiB`、`MB`/`MiB`、`GB`/`GiB`、`TB`/`TiB`；`0` 使用默认 512MiB |
 | `-pdf-max-total-decoded-bytes` | PDF 累计解码字节上限，支持 `B`、`KB`/`KiB`、`MB`/`MiB`、`GB`/`GiB`、`TB`/`TiB`；`0` 使用默认 1GiB |
 | `-pdf-max-image-pixels` | PDF 单图片像素上限，`0` 使用默认 100,000,000 |
@@ -134,7 +133,7 @@ ofd-converter --pdf-lossy-images input.ofd output.pdf
 | `-raster-backend`                                                        | OFD → PNG/JPG                     | 选择页面栅格化后端                                  |
 | `-png-compression-level`                                                 | OFD → PNG                         | 调整 PNG 编码速度与体积，像素保持无损；单页、目录、ZIP 和批量输出均生效 |
 | `-ocr`、`-ocr-language`                                                  | 图片 → OFD                        | 启用 OCR 文字层并选择 Tesseract 语言                 |
-| `-pdf-strict`、`-pdf-save-repaired-fonts`、`-pdf-image-*`、`-pdf-jpx-backend`、`-pdf-max-*` | PDF 导入，以及 Office/HTML/EML/SVG/XPS → OFD 的 PDF 阶段 | 每次转换独立计数；这些格式直接输出 PDF 时不生效 |
+| `-pdf-strict`、`-pdf-save-repaired-fonts`、`-pdf-image-*`、`-pdf-max-*` | PDF 导入，以及 Office/HTML/EML/SVG/XPS → OFD 的 PDF 阶段 | 每次转换独立计数；这些格式直接输出 PDF 时不生效 |
 | `-html-format`                                                           | OFD → HTML                        | 选择内嵌 `png`/`jpg`/`svg`                           |
 
 需要注意：
@@ -204,13 +203,11 @@ ofd-converter -from pdf -format ofd input.pdf output.ofd
 ofd-converter --pdf-strict --pdf-max-input-bytes 33554432 input.pdf output.ofd
 ofd-converter --pdf-max-total-decoded-bytes 4GiB input.pdf output.ofd
 ofd-converter --pdf-image-mode compact --pdf-jpeg-quality 90 input.pdf compact.ofd
-ofd-converter --pdf-jpx-backend openjpeg input.pdf openjpeg.ofd
 ofd-converter --pdf-save-repaired-fonts input.pdf repaired-fonts.ofd
 ```
 
-OpenJPEG 是可选后端。启用前需安装 `libopenjp2` 开发包和 `pkg-config`，并在 Linux
-上以 `CGO_ENABLED=1 go build -tags openjpeg ./cmd/ofd-converter` 构建。默认构建不链接
-OpenJPEG；非 Linux、禁用 CGO 或未启用构建标签时选择该后端会在遇到 JPX 图片时报错。
+JPX 图片统一使用纯 Go 的 `seehuhn.de/go/jpx` 解码，无需 CGO、额外开发库或构建标签。
+支持范围见 [PDF 支持清单](../../docs/PDF-SUPPORT.md)。
 
 `compatible` 保持默认图像兼容性和无损处理；`compact` 将无软蒙版/颜色键的 CMYK JPEG
 转为 RGB JPEG，以减小照片资源体积，可能产生有损画质变化。带 `Mask` 或 `SMask` 的图像

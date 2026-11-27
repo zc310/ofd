@@ -7,7 +7,6 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/coloricc"
-	"github.com/zc310/ofd/internal/pdf2ofd/config"
 	"seehuhn.de/go/jpx"
 )
 
@@ -298,13 +297,7 @@ func (p *pdfInterpreter) jpxImagePlanes(stream *types.StreamDict, info *matteJPX
 	if err := p.control.consumeOperations(pixels * int64(len(m.Components))); err != nil {
 		return nil, err
 	}
-	var decoded *jpx.Image
-	var err error
-	if p.control != nil && p.control.options.JPXBackend == config.JPXBackendOpenJPEG {
-		decoded, err = decodeJPXOpenJPEG(jpxStreamBytes(stream))
-	} else {
-		decoded, err = p.decodeJPXGo(jpxStreamBytes(stream))
-	}
+	decoded, err := p.decodeJPXGo(jpxStreamBytes(stream))
 	if cancelled := p.control.check(); cancelled != nil {
 		return nil, cancelled
 	}

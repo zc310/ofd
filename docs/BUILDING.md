@@ -197,5 +197,5 @@ Gio 阅读器的 Web 版本使用已有的 <https://zc310.github.io/ofd/fyne/> �
 | XPS → OFD/PDF              | libgxps 的 `xpstopdf`。                           |
 | 图片 → 带 OCR 文字层的 OFD | Tesseract 及对应语言包；未启用 `--ocr` 时不需要。 |
 
-PDF 的 OpenJPEG 解码后端为可选构建项，所需开发库、构建标签和启用方式见
+PDF 的 JPX 图片使用纯 Go 解码，无需额外开发库或构建标签，支持范围见
 [PDF 支持清单](PDF-SUPPORT.md)。

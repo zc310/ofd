@@ -105,7 +105,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | DCTDecode/JPEG | Gray/RGB、四分量 CMYK/YCCK（包括 PDF 声明 CMYK 但 JPEG 无 Adobe 标记）；8 位原分量 Decode、颜色键和 Matte，支持外层 Flate 包装。 | 默认兼容模式下 CMYK 转 RGB PNG；`compact` 模式仅将无 Mask/SMask 的 CMYK JPEG 转为指定质量的有损 RGB JPEG。与码流冲突的 ColorTransform 覆盖暂不支持。 |
 | CCITTFaxDecode | 解码后重编码为 PNG，也可用于 ImageMask。 | 沿用 PDF 解析器的解码能力。 |
 | JBIG2Decode | 灰度图、JBIG2Globals、Decode 反相、ImageMask、灰度软掩码；颜色键和 Matte 使用二值原采样。 | 普通图像的任意 Decode 区间未完整支持；复合过滤器有限制。 |
-| JPXDecode | JP2/裸码流；DeviceGray/RGB/CMYK、1/3/4 分量 PDF ICCBased 配置文件、同位深 1–16 位无符号样本、cdef 颜色重排和单个整体 opacity。 | 默认以 seehuhn.de/go/jpx 解码原始整数分量，普通图片、ICCBased、颜色键、软掩码和 Matte 共用完整质量解码路径。可选 OpenJPEG 后端应用 PDF Decode 数组，以兼容特定阅读器行为。高位深输出 16 位 PNG；复合过滤器、复杂通道、调色板及 JP2 码流内嵌 ICC 暂不支持。 |
+| JPXDecode | JP2/裸码流；DeviceGray/RGB/CMYK、1/3/4 分量 PDF ICCBased 配置文件、同位深 1–16 位无符号样本、cdef 颜色重排和单个整体 opacity。 | 以 seehuhn.de/go/jpx 解码原始整数分量，普通图片、ICCBased、颜色键、软掩码和 Matte 共用完整质量解码路径。普通 JPX 忽略 PDF Decode 数组；ImageMask 仍按 Decode 控制二值反相。高位深输出 16 位 PNG；复合过滤器、复杂通道、调色板及 JP2 码流内嵌 ICC 暂不支持。 |
 | JP2 特殊颜色 | 三分量 sYCC/eYCC、YCbCr2/3、PhotoYCC、CMY 转为 RGB。 | 暂不能与 Matte、灰度掩码或内嵌 opacity 组合；部分源阅读器的转换行为不同。 |
 | 内联图像 | `BI/ID/EI`，展开缩写键；保留 `DecodeParms/DP` 字典或过滤器数组中各项的解码参数，包括预测器。支持当前资源中的颜色空间名称，未给 ColorSpace 时按 DeviceGray。无过滤器图像按每行补齐字节后的总长度读取，保留像素中的 ` EI ` 和末尾空白。 | 沿用普通图片的颜色空间、过滤器和预算限制；过滤器编码数据仍通过分隔符扫描 EI，存在二进制标记歧义。 |
 | ImageMask | 1 位模板图像，按当前填充色绘制，支持 Decode 反相。 | 多位 ImageMask 不支持。 |
@@ -148,16 +148,13 @@ RGB 栅格合成、CMYK 颜色转换、8 位量化、抗锯齿和图片放大插
 
 ## 资源预算与诊断
 
-JPX 后端通过 `Options.JPXBackend` 选择，默认 `go`，使用纯 Go 的
+JPX 图像统一使用纯 Go 的
 [`seehuhn.de/go/jpx`](https://pkg.go.dev/seehuhn.de/go/jpx)，无需 CGO。
 Go 解码器实现 JPEG 2000 Part 1，不支持 HTJ2K（Part 15）或完整的 JPX Part 2 扩展。
 Go 后端单次头部解析或图像解码使用独立的 1GiB 工作预算，计入内部缓冲区、
 原始分量、子采样上采样及熵解码工作；该数值不等于峰值内存。
 超出时返回可由 `ErrLimitExceeded` 识别的 `jpx_decode_budget` 错误。
 PDF 图像的像素、累计处理量和解压流预算仍分别生效。
-`openjpeg` 后端仅在 Linux 上以
-`CGO_ENABLED=1` 和 `-tags openjpeg` 构建时可用，并依赖系统 `libopenjp2` 开发文件和
-`pkg-config`。CLI 对应参数为 `--pdf-jpx-backend openjpeg`。
 
 ### 默认预算
 

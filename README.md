@@ -59,7 +59,7 @@ OFD 转 PDF 默认不新增有损图片压缩。批量转换、压缩选项和�
 [转换工具说明](cmd/ofd-converter/README.md)。
 
 常规 OFD 转 PDF、图片及 PDF、CSV/TSV 导入使用 Go 实现。Office、HTML、EML、SVG、XPS 和 OCR 的
-外部工具要求见 [运行依赖](docs/BUILDING.md#运行依赖)，PDF 的可选 OpenJPEG 后端见
+外部工具要求见 [运行依赖](docs/BUILDING.md#运行依赖)，PDF 图像与格式支持范围见
 [PDF 支持清单](docs/PDF-SUPPORT.md)。
 
 ### 创建与检查
