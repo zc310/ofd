@@ -1,6 +1,56 @@
 package pdf2ofd
 
-import "math"
+import (
+	"math"
+
+	"github.com/zc310/ofd/pkg/creator"
+)
+
+// pdfBlendDiagnostic 随图形状态保存来源；同一次 gs 的多次绘制只报告一次。
+type pdfBlendDiagnostic struct {
+	source   Diagnostic
+	reported bool
+}
+
+// darkenKeepsSource 只接受显式的纯黑 RGB 填充或描边，不推断图片和复杂颜色。
+// ISO 32000-1 11.3.5 表 136：Darken(Cb, 0)=0，因此任意背景及源 alpha 下
+// 均等价于 Normal。颜色 alpha 继续使用 GB/T 33190—2016 8.3.2 表 26 表达。
+// 半透明填充与描边组合仍需合成，避免 OFD 分别绘制时在重叠区重复叠色。
+func darkenKeepsSource(item creator.Item) bool {
+	black := func(c *creator.Color) bool {
+		return c != nil && c.R == 0 && c.G == 0 && c.B == 0 &&
+			len(c.Components) == 0 && c.ColorSpace == 0 && c.Index == nil &&
+			c.Axial == nil && c.Radial == nil && c.Gouraud == nil &&
+			c.LaGouraud == nil && c.Pattern == nil
+	}
+	opaque := func(c *creator.Color) bool {
+		return c != nil && (c.Alpha == nil || *c.Alpha == 255)
+	}
+	switch v := item.(type) {
+	case creator.Path:
+		return v.DrawParam == "" && (v.Fill || v.Stroke) &&
+			(!v.Fill || !v.Stroke || ((v.Alpha == nil || *v.Alpha == 255) && opaque(v.FillColor) && opaque(v.StrokeColor))) &&
+			(!v.Fill || black(v.FillColor)) && (!v.Stroke || black(v.StrokeColor))
+	case creator.Text:
+		fill := v.Fill == nil || *v.Fill
+		return v.DrawParam == "" && (fill || v.Stroke) &&
+			(!fill || !v.Stroke || (opaque(v.FillColor) && opaque(v.StrokeColor))) &&
+			(!fill || black(v.FillColor)) && (!v.Stroke || black(v.StrokeColor))
+	}
+	return false
+}
+
+func (p *pdfInterpreter) reportDarkenBlend() {
+	d := p.state.blendDiagnostic
+	if p.state.blendMode != "Darken" || d == nil || d.reported {
+		return
+	}
+	d.reported = true
+	previous := p.source
+	p.source = d.source
+	p.report("graphics.blend", "混合模式 Darken 以 300dpi 在 RGB 空间局部合成")
+	p.source = previous
+}
 
 // 按 PDF 32000 在工作 RGB 空间计算可分离与不可分离混合函数；
 // 不透明度由调用方独立处理，不参与颜色函数计算。

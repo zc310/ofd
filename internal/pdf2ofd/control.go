@@ -246,7 +246,9 @@ func (p *pdfInterpreter) appendItem(item creator.Item) bool {
 			item = value
 		}
 	}
-	if p.transparency != nil || p.state.softMask != nil || !isNormalBlendMode(p.state.blendMode) {
+	normalBlend := isNormalBlendMode(p.state.blendMode) ||
+		(p.state.blendMode == "Darken" && p.state.lumMask == nil && darkenKeepsSource(item))
+	if p.transparency != nil || p.state.softMask != nil || !normalBlend {
 		if err := p.compositeTransparencyItem(item); err != nil {
 			if p.control != nil {
 				p.control.fail(err)

@@ -147,8 +147,10 @@ type pdfGraphicsState struct {
 	// 覆盖外层透明度。多图元组在独立合成缓冲中处理。
 	groupAlpha    float64
 	groupAlphaSet bool
-	// blendMode 是 ExtGState 的 BM 名称；非 Normal 模式在实际背景上合成。
+	// blendMode 是 ExtGState 的 BM 名称；非 Normal 模式通常在实际背景上合成。
 	blendMode string
+	// blendDiagnostic 将 Darken 诊断推迟到无法等价保留矢量的实际绘制。
+	blendDiagnostic *pdfBlendDiagnostic
 	// lumMask 是 ExtGState 的 /SMask（/S /Luminosity）解析出的掩码图像流，
 	// 为 nil 表示当前没有软掩码。OFD 没有软掩码语义，该图像会被当作 alpha
 	// 烘进随后绘制的图像里，因此只在掩码确实由图像生成时才非 nil。

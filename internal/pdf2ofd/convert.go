@@ -592,7 +592,10 @@ func (p *pdfInterpreter) applyExtGState(resources types.Dict, name string) {
 			}
 			if name, ok := number.(types.Name); ok {
 				p.state.blendMode = name.Value()
-				if !isNormalBlendMode(p.state.blendMode) {
+				p.state.blendDiagnostic = nil
+				if p.state.blendMode == "Darken" {
+					p.state.blendDiagnostic = &pdfBlendDiagnostic{source: p.source}
+				} else if !isNormalBlendMode(p.state.blendMode) {
 					p.report("graphics.blend", "混合模式 "+p.state.blendMode+" 以 300dpi 在 RGB 空间局部合成")
 					if !supportedPDFBlend(p.state.blendMode) {
 						p.report("graphics.blend_unsupported", "未知混合模式按 Normal 绘制")

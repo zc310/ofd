@@ -351,6 +351,7 @@ func transparencyConstantOpacity(item creator.Item) (float64, bool) {
 }
 
 func (p *pdfInterpreter) compositeTransparencyItem(item creator.Item) error {
+	p.reportDarkenBlend()
 	if mask := p.state.softMask; mask != nil && !mask.reported {
 		p.report("graphics.mask", "矢量软掩码以 300dpi 局部合成，保留 Alpha/Luminosity、BC 和 TR")
 		mask.reported = true
