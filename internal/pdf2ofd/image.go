@@ -109,83 +109,89 @@ func (p *pdfInterpreter) paintXObject(object types.Object, name string, resource
 		return nil
 	}
 	if *subtype == "Form" {
-		if err := p.decodeStream(stream, 0); err != nil {
-			p.report("form.decode", err.Error())
-			return nil
-		}
-		formState := p.state
-		formResources := resources
-		if object, found := stream.Find("Resources"); found {
-			if value, err := p.ctx.XRefTable.DereferenceDict(object); err == nil {
-				formResources = value
-			}
-		}
-		matrix := identityPDFMatrix()
-		if array := stream.ArrayEntry("Matrix"); len(array) == 6 {
-			for i := range matrix {
-				matrix[i] = anyFloat(array[i])
-			}
-		}
-		formState.ctm = multiplyPDFMatrix(formState.ctm, matrix)
-		group, groupErr := p.beginTransparencyGroup(stream, formResources, formState)
-		if groupErr != nil {
-			return groupErr
-		}
-		parentGroup := p.transparency
-		groupDict, _ := p.ctx.XRefTable.DereferenceDict(stream.Dict["Group"])
-		if groupDict != nil && groupDict.NameEntry("S") != nil && *groupDict.NameEntry("S") == "Transparency" {
-			if group != nil {
-				p.transparency = group
-			}
-			formState.groupAlpha, formState.fillAlpha, formState.strokeAlpha = 1, 1, 1
-			formState.groupAlphaSet = true
-			if group == nil {
-				formState.groupAlpha = p.fillOpacity()
-			}
-			formState.blendMode, formState.lumMask, formState.softMask = "Normal", nil, nil
-			formState.constantMaskBlack = false
-		}
-		// Form XObject 的 BBox 是隐式裁剪区；只应用 Matrix 而不应用 BBox 会让
-		// 表单内容溢出其声明边界（常见于图章、剪切模板与重复图块）。
-		if bbox := pdfNumberArray(p.ctx, stream.Dict["BBox"]); len(bbox) >= 4 {
-			corners := [][2]float64{{bbox[0], bbox[1]}, {bbox[2], bbox[1]}, {bbox[2], bbox[3]}, {bbox[0], bbox[3]}}
-			commands := make([]pdfPathCommand, 0, len(corners)+1)
-			for index, corner := range corners {
-				x, y := transformPDFPoint(corner[0], corner[1], formState.ctm)
-				op := "L"
-				if index == 0 {
-					op = "M"
-				}
-				commands = append(commands, pdfPathCommand{op: op, values: []float64{x, y}})
-			}
-			commands = append(commands, pdfPathCommand{op: "Z"})
-			formState.clips = append(append([]pdfClipRegion(nil), formState.clips...), pdfClipRegion{commands: commands})
-		}
-		parentState := p.state
-		parentStack := p.stack
-		parentTextClip, parentTextClipActive := p.textClip, p.textClipActive
-		parentPath, parentPendingClip := p.path, p.pendingClip
-		parentHasPendingClip, parentPendingEvenOdd := p.hasPendingClip, p.pendingClipEvenOdd
-		parentFonts, parentAliases := p.fonts, p.fontAliases
-		p.textClip, p.textClipActive = pdfClipRegion{}, false
-		p.path, p.pendingClip, p.hasPendingClip = nil, nil, false
-		p.fonts, p.fontAliases = map[string]pdfFontInfo{}, map[string]string{}
-		p.stack = nil
-		err := p.parse(stream.Content, formResources, &formState, depth+1)
-		p.state = parentState
-		p.stack = parentStack
-		p.textClip, p.textClipActive = parentTextClip, parentTextClipActive
-		p.path, p.pendingClip = parentPath, parentPendingClip
-		p.hasPendingClip, p.pendingClipEvenOdd = parentHasPendingClip, parentPendingEvenOdd
-		p.fonts, p.fontAliases = parentFonts, parentAliases
-		p.transparency = parentGroup
-		if err == nil && group != nil {
-			err = p.finishTransparencyGroup(group)
-		}
-		return err
+		return p.paintFormXObject(stream, resources, depth)
 	}
 	p.report("xobject.unsupported", "不支持的 XObject 类型 "+*subtype)
 	return nil
+}
+
+// paintFormXObject 统一处理普通 Form 和注解外观的 BBox、透明组与局部状态。
+// 调用方负责设置诊断来源；注解外观的定位矩阵由外层预先计算。
+func (p *pdfInterpreter) paintFormXObject(stream *types.StreamDict, resources types.Dict, depth int) error {
+	if err := p.decodeStream(stream, 0); err != nil {
+		p.report("form.decode", err.Error())
+		return nil
+	}
+	formState := p.state
+	formResources := resources
+	if object, found := stream.Find("Resources"); found {
+		if value, err := p.ctx.DereferenceDict(object); err == nil {
+			formResources = value
+		}
+	}
+	matrix := identityPDFMatrix()
+	if array := stream.ArrayEntry("Matrix"); len(array) == 6 {
+		for i := range matrix {
+			matrix[i] = anyFloat(array[i])
+		}
+	}
+	formState.ctm = multiplyPDFMatrix(formState.ctm, matrix)
+	group, groupErr := p.beginTransparencyGroup(stream, formResources, formState)
+	if groupErr != nil {
+		return groupErr
+	}
+	parentGroup := p.transparency
+	groupDict, _ := p.ctx.DereferenceDict(stream.Dict["Group"])
+	if groupDict != nil && groupDict.NameEntry("S") != nil && *groupDict.NameEntry("S") == "Transparency" {
+		if group != nil {
+			p.transparency = group
+		}
+		formState.groupAlpha, formState.fillAlpha, formState.strokeAlpha = 1, 1, 1
+		formState.groupAlphaSet = true
+		if group == nil {
+			formState.groupAlpha = p.fillOpacity()
+		}
+		formState.blendMode, formState.lumMask, formState.softMask = "Normal", nil, nil
+		formState.constantMaskBlack = false
+	}
+	// Form XObject 的 BBox 是隐式裁剪区；只应用 Matrix 而不应用 BBox 会让
+	// 表单内容溢出其声明边界（常见于图章、剪切模板与重复图块）。
+	if bbox := pdfNumberArray(p.ctx, stream.Dict["BBox"]); len(bbox) >= 4 {
+		corners := [][2]float64{{bbox[0], bbox[1]}, {bbox[2], bbox[1]}, {bbox[2], bbox[3]}, {bbox[0], bbox[3]}}
+		commands := make([]pdfPathCommand, 0, len(corners)+1)
+		for index, corner := range corners {
+			x, y := transformPDFPoint(corner[0], corner[1], formState.ctm)
+			op := "L"
+			if index == 0 {
+				op = "M"
+			}
+			commands = append(commands, pdfPathCommand{op: op, values: []float64{x, y}})
+		}
+		commands = append(commands, pdfPathCommand{op: "Z"})
+		formState.clips = append(append([]pdfClipRegion(nil), formState.clips...), pdfClipRegion{commands: commands})
+	}
+	parentState := p.state
+	parentStack := p.stack
+	parentTextClip, parentTextClipActive := p.textClip, p.textClipActive
+	parentPath, parentPendingClip := p.path, p.pendingClip
+	parentHasPendingClip, parentPendingEvenOdd := p.hasPendingClip, p.pendingClipEvenOdd
+	parentFonts, parentAliases := p.fonts, p.fontAliases
+	p.textClip, p.textClipActive = pdfClipRegion{}, false
+	p.path, p.pendingClip, p.hasPendingClip = nil, nil, false
+	p.fonts, p.fontAliases = map[string]pdfFontInfo{}, map[string]string{}
+	p.stack = nil
+	err := p.parse(stream.Content, formResources, &formState, depth+1)
+	p.state = parentState
+	p.stack = parentStack
+	p.textClip, p.textClipActive = parentTextClip, parentTextClipActive
+	p.path, p.pendingClip = parentPath, parentPendingClip
+	p.hasPendingClip, p.pendingClipEvenOdd = parentHasPendingClip, parentPendingEvenOdd
+	p.fonts, p.fontAliases = parentFonts, parentAliases
+	p.transparency = parentGroup
+	if err == nil && group != nil {
+		err = p.finishTransparencyGroup(group)
+	}
+	return err
 }
 
 // imageObjectCTM 从已经换算到页面毫米坐标的四角恢复完整仿射变换。
@@ -550,11 +556,24 @@ func inlineImageFilterPipeline(stream *types.StreamDict) []types.PDFFilter {
 		}
 	}
 	pipeline := make([]types.PDFFilter, 0, len(names))
-	for _, name := range names {
+	for index, name := range names {
 		if full, ok := inlineImageFilterNames[name]; ok {
 			name = full
 		}
-		pipeline = append(pipeline, types.PDFFilter{Name: name})
+		// ISO 32000-1 7.3.8.2、8.9.7：单过滤器使用字典，过滤器链按数组下标
+		// 配对参数；null 或缺省项保持 nil，不能把预测器等参数丢在流字典中。
+		var parameters types.Dict
+		switch value := stream.Dict["DecodeParms"].(type) {
+		case types.Dict:
+			if len(names) == 1 {
+				parameters = value
+			}
+		case types.Array:
+			if index < len(value) {
+				parameters, _ = value[index].(types.Dict)
+			}
+		}
+		pipeline = append(pipeline, types.PDFFilter{Name: name, DecodeParms: parameters})
 	}
 	return pipeline
 }

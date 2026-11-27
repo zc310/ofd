@@ -104,42 +104,21 @@ func (p *pdfInterpreter) renderAnnotation(annot types.Dict) {
 		miterLimit: 10,
 	}
 	saved := p.state
-	savedStack := p.stack
-	p.stack = nil
-	// 注解外观可以有自己的资源字典，并允许使用与页面同名的字体资源（如 /F1）。
-	// 字体缓存按资源名而非资源字典索引，若不复位会把页面同名资源误用为外观
-	// 字体：例如把页面 Identity-H 的正文宋体当作外观 UniGB-UCS2-H 的浅灰水印，
-	// 使水印文本按错误编码解码、字形映射到错误字形而不可见。外观自带资源时
-	// 用独立缓存解析，解析完恢复页面缓存。
-	savedFonts, savedAliases := p.fonts, p.fontAliases
-	if resources != nil {
-		p.fonts = map[string]pdfFontInfo{}
-		p.fontAliases = map[string]string{}
-	}
-	if form.Dict["Group"] != nil {
-		// 外观定位已包含原 Form Matrix；通过普通 XObject 路径处理透明组，
-		// 克隆流字典并移除 Matrix，避免再次应用同一变换。
-		appearance := *form
-		appearance.Dict = types.Dict{}
-		for key, value := range form.Dict {
-			if key != "Matrix" {
-				appearance.Dict[key] = value
-			}
+	// ISO 32000-1 12.5.5、8.10.3：所有外观流都按 Form 执行，保留 BBox
+	// 隐式裁剪与资源作用域。定位已包含 Matrix，克隆后移除以免重复应用。
+	appearanceForm := *form
+	appearanceForm.Dict = types.Dict{}
+	for key, value := range form.Dict {
+		if key != "Matrix" {
+			appearanceForm.Dict[key] = value
 		}
-		appearance.Dict["Subtype"] = types.Name("Form")
-		p.state = state
-		err = p.xobject("Appearance", types.Dict{"XObject": types.Dict{"Appearance": appearance}}, 0)
-	} else {
-		err = p.parse(form.Content, resources, &state, 0)
 	}
-	p.fonts, p.fontAliases = savedFonts, savedAliases
-	p.stack = savedStack
-	if err != nil {
-		p.state = saved
-		p.report("annotation.parse", err.Error())
-		return
-	}
+	p.state = state
+	err = p.paintFormXObject(&appearanceForm, resources, 0)
 	p.state = saved
+	if err != nil {
+		p.report("annotation.parse", err.Error())
+	}
 }
 
 // annotationAppearance 返回注解 /AP /N 的外观流对象。/N 可以是外观流，也可以是

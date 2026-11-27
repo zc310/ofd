@@ -2,6 +2,8 @@ package pdf2ofd
 
 import (
 	"bytes"
+	"compress/zlib"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"testing"
@@ -93,4 +95,51 @@ func TestInlineImageResolvesNamedColorSpaceForRawLength(t *testing.T) {
 	})
 	doc, page, _ := textFidelityConvert(t, pdf)
 	assertPDFImportMatchesSource(t, pdf, doc, page)
+}
+
+func TestInlineImagePreservesPredictorDecodeParameters(t *testing.T) {
+	// ISO 32000-1 7.4.4.2、8.9.7：每行的两个常量区域应还原为灰度 20、200，
+	// DP 字典与过滤器数组中的对应项都必须传给解码器。使用足够大的图像，
+	// 避免往返 PDF 的插值边界掩盖预测器像素值的验证。
+	row := make([]byte, 100)
+	row[0], row[50] = 20, 180
+	var compressed bytes.Buffer
+	writer := zlib.NewWriter(&compressed)
+	if _, err := writer.Write(bytes.Repeat(row, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	parameters := "<< /Predictor 2 /Colors 1 /BitsPerComponent 8 /Columns 100 >>"
+	for _, tc := range []struct {
+		name, filters, data string
+	}{
+		{"short_dictionary", "/F /Fl /DP " + parameters, compressed.String()},
+		{"full_dictionary", "/Filter /FlateDecode /DecodeParms " + parameters, compressed.String()},
+		{"filter_array", "/F [/Fl] /DP [" + parameters + "]", compressed.String()},
+		{"filter_chain", "/F [/AHx /Fl] /DP [null " + parameters + "]", hex.EncodeToString(compressed.Bytes()) + ">"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			content := "q 100 0 0 100 30 30 cm BI /W 100 /H 100 /CS /G /BPC 8 " + tc.filters + " ID " + tc.data + " EI Q"
+			pdf := embeddedTextPDF(content)
+			doc, page, _ := textFidelityConvert(t, pdf)
+			images := layerImages(page.Content().Layer[0])
+			if len(images) != 1 {
+				t.Fatalf("内联预测器图像数量 = %d，应为 1", len(images))
+			}
+			// 固定灰度断言不依赖外部阅读器；独立阅读器对照另外覆盖往返 PDF。
+			img := textFidelityRaster(t, doc, page)
+			for _, sample := range []struct {
+				x    int
+				gray uint8
+			}{{80, 20}, {220, 200}} {
+				got := img.RGBAAt(sample.x, 200)
+				if got.R != sample.gray || got.G != sample.gray || got.B != sample.gray || got.A != 255 {
+					t.Fatalf("预测器还原后的灰度 = %v，应为 %d", got, sample.gray)
+				}
+			}
+			assertPDFImportMatchesSource(t, pdf, doc, page)
+		})
+	}
 }

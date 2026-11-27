@@ -2,6 +2,7 @@ package pdf2ofd
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"testing"
 
@@ -142,6 +143,67 @@ func TestConvertOutlineNamedDestinationAndRotation(t *testing.T) {
 	}
 	if dest.Left == nil || math.Abs(*dest.Left-35.2778) > 0.01 {
 		t.Fatalf("旋转页面 FitV Left = %v, want ~35.28", dest.Left)
+	}
+}
+
+func TestOutlineAndLinkXYZPreservePartialCoordinatesOnRotatedPages(t *testing.T) {
+	// ISO 32000-1 表 151：XYZ 的 null 坐标未指定；旋转后应保留对应轴的缺省状态。
+	// GB/T 33190—2016 14.2 表 54：Left/Top 分别为目标左上角的 x/y 坐标。
+	for _, geometry := range []struct {
+		rotation int
+		x, y     float64
+	}{
+		{0, 40, 320},
+		{90, 80, 40},
+		{180, 160, 80},
+		{270, 320, 160},
+	} {
+		for _, coordinates := range []struct {
+			left, top string
+		}{{"30", "60"}, {"30", "null"}, {"null", "60"}, {"null", "null"}} {
+			t.Run(fmt.Sprintf("%d/%s/%s", geometry.rotation, coordinates.left, coordinates.top), func(t *testing.T) {
+				dest := fmt.Sprintf("[3 0 R /XYZ %s %s 1.5]", coordinates.left, coordinates.top)
+				document := convertLinkPDF(t, []string{
+					"<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>",
+					"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+					fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [10 20 110 220] /UserUnit 2 /Rotate %d /Resources << >> /Contents 4 0 R /Annots [7 0 R] >>", geometry.rotation),
+					"<< /Length 3 >>\nstream\nq Q\nendstream",
+					"<< /Type /Outlines /First 6 0 R /Last 6 0 R /Count 1 >>",
+					"<< /Title (partial) /Parent 5 0 R /Dest " + dest + " >>",
+					"<< /Type /Annot /Subtype /Link /Rect [20 30 50 50] /Dest " + dest + " >>",
+				})
+				if document.Outlines == nil || len(document.Outlines.OutlineElems) != 1 {
+					t.Fatal("缺少测试书签")
+				}
+				outlineDest := outlineGoto(t, document.Outlines.OutlineElems[0])
+				links := pageAnnotLinks(t, document, 0)
+				if len(links) != 1 {
+					t.Fatalf("链接数量 = %d，应为 1", len(links))
+				}
+				action := annotClickAction(links[0])
+				if action.Goto == nil || action.Goto.Dest == nil {
+					t.Fatal("链接缺少跳转目标")
+				}
+				wantX, wantY := coordinates.left != "null", coordinates.top != "null"
+				if geometry.rotation == 90 || geometry.rotation == 270 {
+					wantX, wantY = wantY, wantX
+				}
+				for _, got := range []*spec.Dest{outlineDest, action.Goto.Dest} {
+					if got.Type != spec.DestTypeXYZ || got.Zoom == nil || *got.Zoom != 1.5 {
+						t.Fatalf("XYZ 类型或缩放错误：%+v", got)
+					}
+					if (got.Left != nil) != wantX || (got.Top != nil) != wantY {
+						t.Fatalf("目标坐标缺省状态错误：Left=%v Top=%v，应为 present=%t/%t", got.Left, got.Top, wantX, wantY)
+					}
+					if wantX && math.Abs(*got.Left-geometry.x*pdfPointToMillimeter) > 0.001 {
+						t.Fatalf("Left=%g，应为 %g", *got.Left, geometry.x*pdfPointToMillimeter)
+					}
+					if wantY && math.Abs(*got.Top-geometry.y*pdfPointToMillimeter) > 0.001 {
+						t.Fatalf("Top=%g，应为 %g", *got.Top, geometry.y*pdfPointToMillimeter)
+					}
+				}
+			})
+		}
 	}
 }
 

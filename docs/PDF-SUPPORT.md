@@ -62,7 +62,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | 常见损坏结构 | 尝试修复 xref/free-list 异常、解析异常和损坏的 Info 日期；修复失败仍返回错误。 |
 | 元数据 | Title、Author、Subject；记录源格式和 Producer（缺失时退回 Creator），写入当前转换器版本。 |
 | 链接 | `/Subtype /Link` 以及带可转换动作的 `/Subtype /Widget`；支持 Dest、GoTo、URI，保留点击热区和页面跳转位置。单页注解最多 65,536 条，注解和链接都计入处理量预算，链接计入输出对象预算。超限时返回资源限制错误。 |
-| 大纲与书签 | Outlines 层级、展开状态、命名目标、GoTo/URI、PageMode UseOutlines，以及 XYZ/Fit/FitH/FitV/FitR 目标；FitB 系列按对应 Fit 类型近似。 |
+| 大纲与书签 | Outlines 层级、展开状态、命名目标、GoTo/URI、PageMode UseOutlines，以及 XYZ/Fit/FitH/FitV/FitR 目标；XYZ 的已指定坐标与缺省状态随页面旋转换轴，FitB 系列按对应 Fit 类型近似。 |
 
 ## 部分支持
 
@@ -82,7 +82,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | 轴向/径向着色 | ShadingType 2/3 转为 OFD 渐变。 | 函数按 32 段采样，不连续点和非线性变化可能被平滑。 |
 | 网格着色 | ShadingType 4/5/6/7 转为 OFD 矢量网格；曲面补丁按几何和颜色误差调整细分。 | 矢量控制点超限或无法还原裁剪时回退为带透明度的位图，局部使用子像素覆盖率减少细缝白点；三角形总数超出内部上限时失败，不截断后续补丁。 |
 | Pattern | PatternType 1 平铺图案、PatternType 2 着色图案；保留 Matrix、BBox 和颜色空间，BBox 作为图块裁剪区并保留填充透明度。 | 平铺图案展开为图片，图块过多时合成为密集图；不是原 PDF 图案对象的完整语义保留。 |
-| 注解外观 | `/AP /N`，包括外观状态选择、BBox/Matrix 和 Rect 映射。 | 无独立外观的注解可能跳过；表单域和弹窗只保留可见外观。缺少有效 `/AS` 时，兼容选择依次为 On、Yes、Off，其余按状态名称字节序取首项，确保重复转换显示一致。 |
+| 注解外观 | `/AP /N`，包括外观状态选择、BBox 隐式裁剪、Matrix 和 Rect 映射；普通外观与透明组均按 Form 执行。 | 无独立外观的注解可能跳过；表单域和弹窗只保留可见外观。缺少有效 `/AS` 时，兼容选择依次为 On、Yes、Off，其余按状态名称字节序取首项，确保重复转换显示一致。 |
 
 ### 颜色空间与函数
 
@@ -107,7 +107,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | JBIG2Decode | 灰度图、JBIG2Globals、Decode 反相、ImageMask、灰度软掩码；颜色键和 Matte 使用二值原采样。 | 普通图像的任意 Decode 区间未完整支持；复合过滤器有限制。 |
 | JPXDecode | JP2/裸码流；DeviceGray/RGB/CMYK、1/3/4 分量 PDF ICCBased 配置文件、同位深 1–16 位无符号样本、cdef 颜色重排和单个整体 opacity。 | 默认 Go 后端沿用原分量解码；8 位 RGB ICCBased JP2 使用完整质量解码路径。可选 OpenJPEG 后端应用 PDF Decode 数组，以兼容特定阅读器行为。高位深输出 16 位 PNG；复合过滤器、复杂通道、调色板及 JP2 码流内嵌 ICC 暂不支持。 |
 | JP2 特殊颜色 | 三分量 sYCC/eYCC、YCbCr2/3、PhotoYCC、CMY 转为 RGB。 | 暂不能与 Matte、灰度掩码或内嵌 opacity 组合；部分源阅读器的转换行为不同。 |
-| 内联图像 | `BI/ID/EI`，展开缩写键；支持当前资源中的颜色空间名称，未给 ColorSpace 时按 DeviceGray。无过滤器图像按每行补齐字节后的总长度读取，保留像素中的 ` EI ` 和末尾空白。 | 沿用普通图片的颜色空间、过滤器和预算限制；过滤器编码数据仍通过分隔符扫描 EI，存在二进制标记歧义。 |
+| 内联图像 | `BI/ID/EI`，展开缩写键；保留 `DecodeParms/DP` 字典或过滤器数组中各项的解码参数，包括预测器。支持当前资源中的颜色空间名称，未给 ColorSpace 时按 DeviceGray。无过滤器图像按每行补齐字节后的总长度读取，保留像素中的 ` EI ` 和末尾空白。 | 沿用普通图片的颜色空间、过滤器和预算限制；过滤器编码数据仍通过分隔符扫描 EI，存在二进制标记歧义。 |
 | ImageMask | 1 位模板图像，按当前填充色绘制，支持 Decode 反相。 | 多位 ImageMask 不支持。 |
 
 ### 图像遮罩与透明合成

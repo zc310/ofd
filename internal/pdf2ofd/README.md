@@ -37,7 +37,7 @@
 | 透明合成 | [transparency.go](transparency.go)、[transparency_blend.go](transparency_blend.go) | 非隔离组分别保留初始背景和组自身 alpha，结束时撤销背景贡献；挖空按形状覆盖率处理，不能把旧内容衰减两次。嵌套组复用同一像素网格。 |
 | 图形状态软掩码 | [transparency_mask.go](transparency_mask.go) | 捕获 gs 时的 CTM；G 的资源优先、缺省继承；直接执行 G，不能插入覆盖源资源的临时 XObject 名。BC 决定组边界外的初始值，TR 作用于组内；恒黑图片掩码仅在 BC 黑且 TR 恒等时走零透明度快速路径，图片自带 SMask 时不得清零。 |
 | 着色与图案 | [shading.go](shading.go)、[mesh.go](mesh.go)、[pattern.go](pattern.go)、[function_type4.go](function_type4.go) | 网格流可能存函数输入而非颜色；矢量/栅格回退、函数求值和图块展开都要遵守预算。 |
-| 注解和跳转 | [annotation.go](annotation.go)、[link.go](link.go)、[outline.go](outline.go) | 外观按 BBox/Matrix 映射至 Rect；透明外观复用 XObject 路径，避免重复应用 Matrix；目标位置使用目标页的几何；单页注解上限为 65,536，超限返回错误；注解/链接处理计入 MaxOperations，链接计入 MaxOutputObjects。 |
+| 注解和跳转 | [annotation.go](annotation.go)、[link.go](link.go)、[outline.go](outline.go) | 外观按 BBox/Matrix 映射至 Rect，统一复用 Form 执行与 BBox 裁剪，避免重复应用 Matrix；目标位置使用目标页的几何，XYZ 指定状态随坐标一起换轴；单页注解上限为 65,536，超限返回错误；注解/链接处理计入 MaxOperations，链接计入 MaxOutputObjects。 |
 
 ## 回归入口
 

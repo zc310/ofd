@@ -179,15 +179,15 @@ func pdfGotoAction(gctx context.Context, ctx *model.Context, object types.Object
 		action.Type = "XYZ"
 		left, okLeft := pdfDestNumber(ctx, array, 2)
 		top, okTop := pdfDestNumber(ctx, array, 3)
-		switch {
-		case okLeft && okTop:
-			x, y := pdfPagePoint(info, left, top)
-			action.Left, action.Top = &x, &y
-		case okLeft:
-			x, _ := pdfPagePoint(info, left, info.minY)
+		x, y := pdfPagePoint(info, left, top)
+		// 90/270 度旋转同时交换坐标值和指定状态，避免把源 null 坐标写成 0。
+		if swapped {
+			okLeft, okTop = okTop, okLeft
+		}
+		if okLeft {
 			action.Left = &x
-		case okTop:
-			_, y := pdfPagePoint(info, info.minX, top)
+		}
+		if okTop {
 			action.Top = &y
 		}
 		if zoom, ok := pdfDestNumber(ctx, array, 4); ok && zoom > 0 {

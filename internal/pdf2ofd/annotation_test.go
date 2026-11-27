@@ -2,8 +2,10 @@ package pdf2ofd
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
@@ -60,6 +62,44 @@ func TestConvertRendersAnnotationAppearance(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("annotation appearance stream was not rendered")
+	}
+}
+
+func TestAnnotationAppearanceClipsToBBoxWithMatrix(t *testing.T) {
+	// ISO 32000-1 12.5.5、8.10.3：外观是 Form，定位后仍须应用 BBox 隐式裁剪；
+	// OFD 使用 GB/T 33190—2016 8.4 的 Clips 保留该区域，Matrix 只能应用一次。
+	form := "1 0 0 rg -10 -10 60 60 re f BT /F1 8 Tf 3 Tr 5 20 Td (Stamp) Tj ET"
+	for _, matrix := range []string{"[1 0 0 1 0 0]", "[0 1 -1 0 50 10]"} {
+		t.Run(matrix, func(t *testing.T) {
+			pdf := assemblePDF([]string{
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R /Annots [5 0 R] >>",
+				"<< /Length 3 >>\nstream\nq Q\nendstream",
+				"<< /Type /Annot /Subtype /Stamp /Rect [20 20 80 80] /F 4 /AP << /N 6 0 R >> >>",
+				fmt.Sprintf("<< /Type /XObject /Subtype /Form /BBox [0 0 40 40] /Matrix %s /Resources << /Font << /F1 7 0 R >> >> /Length %d >>\nstream\n%s\nendstream", matrix, len(form), form),
+				"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+			})
+			doc, page, _ := textFidelityConvert(t, pdf)
+			paths := layerPaths(page.Content().Layer[0])
+			if len(paths) != 1 || paths[0].Clips == nil {
+				t.Fatal("注解外观未保留 BBox 裁剪")
+			}
+			texts := layerTexts(page.Content().Layer[0])
+			var text strings.Builder
+			for _, item := range texts {
+				for _, code := range item.TextCode {
+					text.WriteString(code.Value)
+				}
+			}
+			if text.String() != "Stamp" {
+				t.Fatalf("注解文字层未保留：%+v", texts)
+			}
+			assertPDFImportMatchesSource(t, pdf, doc, page)
+			if text := strings.TrimSpace(textFidelityExtractPDF(t, textFidelityPDFOutput(t, doc, page))); text != "Stamp" {
+				t.Fatalf("往返 PDF 文字 = %q，应为 Stamp", text)
+			}
+		})
 	}
 }
 
