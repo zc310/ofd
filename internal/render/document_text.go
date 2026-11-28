@@ -129,6 +129,11 @@ func (p *Document) textWithBudget(ctx DrawContext, object spec.TextObject, dp *s
 		}
 	}
 	if object.Alpha != nil {
+		// GB/T 33190—2016 表45：未指定文字填充色时默认为黑色。
+		// 须先确定默认颜色，再应用图元透明度。
+		if !textFillDisabled(object) && (fill == nil || (!fill.HasValue && fill.Gradient == nil)) {
+			fill = &CTColor{Value: geom.Black, HasValue: true}
+		}
 		if fill != nil && fill.HasValue {
 			fill = &CTColor{Value: paint.ScaleAlpha(fill.Value, graphicOpacity(object.Alpha)), HasValue: true, Gradient: fill.Gradient}
 		}
