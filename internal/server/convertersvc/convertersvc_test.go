@@ -25,15 +25,16 @@ import (
 // 解析失败这一步就断掉，根本走不到本包要测的逻辑。
 func ofdSample(t *testing.T) []byte {
 	t.Helper()
-	for _, name := range []string{"ofd-creator/kaiti-styles.ofd", "ofd-creator/drawparam.ofd", "ofd-creator/actions.ofd", "ofd-creator/link.ofd"} {
-		path := filepath.Join("..", "..", "testdata", name)
+	testdata := filepath.Join("..", "..", "..", "testdata")
+	for _, name := range []string{"ofd-creator/kaiti-styles.ofd", "ofd-creator/drawparam.ofd", "ofd-creator/actions.ofd", "ofd-creator/links.ofd"} {
+		path := filepath.Join(testdata, name)
 		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
 			return data
 		}
 	}
-	// 逐级向上找，避免依赖具体目录名。
+	// 候选样本不可用时，在 testdata 中递归找小型 OFD。
 	var found string
-	filepath.Walk(filepath.Join("..", "..", "testdata"), func(path string, info os.FileInfo, err error) error {
+	filepath.Walk(testdata, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || info.IsDir() || found != "" {
 			return nil
 		}

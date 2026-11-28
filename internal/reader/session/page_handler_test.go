@@ -193,7 +193,7 @@ func TestPageHandlerSVGContainsRenderedPageContent(t *testing.T) {
 }
 
 func TestPageHandlerSVGRealDocumentAndTextLayer(t *testing.T) {
-	path := "../../testdata/ofdrw/intro.ofd"
+	path := "../../../testdata/ofdrw/intro.ofd"
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			t.Skipf("缺少测试文档 %s", path)

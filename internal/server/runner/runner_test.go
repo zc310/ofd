@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -24,12 +25,18 @@ func quietLogger() *slog.Logger {
 
 func ofdBytes(t *testing.T) []byte {
 	t.Helper()
-	for _, name := range []string{"sample.ofd", "ofd-creator/actions.ofd", "link.ofd"} {
-		if data, err := os.ReadFile(filepath.Join("..", "..", "testdata", name)); err == nil && len(data) > 0 {
+	testdata := filepath.Join("..", "..", "..", "testdata")
+	for _, name := range []string{"ofd-creator/helloworld.ofd", "ofd-creator/actions.ofd", "ofd-creator/links.ofd"} {
+		path := filepath.Join(testdata, name)
+		data, err := os.ReadFile(path)
+		if err == nil && len(data) > 0 {
 			return data
 		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("读取测试文档 %s 失败: %v", path, err)
+		}
 	}
-	t.Skip("仓库里没有可用的 OFD 样本")
+	t.Skipf("仓库里没有可用的 OFD 样本: %s", testdata)
 	return nil
 }
 
