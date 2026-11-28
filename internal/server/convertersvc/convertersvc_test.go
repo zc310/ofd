@@ -25,7 +25,7 @@ import (
 // 解析失败这一步就断掉，根本走不到本包要测的逻辑。
 func ofdSample(t *testing.T) []byte {
 	t.Helper()
-	for _, name := range []string{"sample.ofd", "basic.ofd", "ofd-creator/actions.ofd", "link.ofd"} {
+	for _, name := range []string{"ofd-creator/kaiti-styles.ofd", "ofd-creator/drawparam.ofd", "ofd-creator/actions.ofd", "ofd-creator/link.ofd"} {
 		path := filepath.Join("..", "..", "testdata", name)
 		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
 			return data
