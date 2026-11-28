@@ -63,7 +63,7 @@ func highlightCode(ctx context.Context, lexer chroma.Lexer, text string, lineCou
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	iterator, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root"}, text)
+	iterator, err := lexer.Tokenise(text, chroma.WithState("root"))
 	if err != nil {
 		return nil, err
 	}

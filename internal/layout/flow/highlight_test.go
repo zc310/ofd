@@ -81,7 +81,7 @@ type testLexer struct {
 	tokenise func() (iter.Seq[chroma.Token], error)
 }
 
-func (l testLexer) Tokenise(*chroma.TokeniseOptions, string) (iter.Seq[chroma.Token], error) {
+func (l testLexer) Tokenise(string, ...chroma.TokeniseOption) (iter.Seq[chroma.Token], error) {
 	return l.tokenise()
 }
 
