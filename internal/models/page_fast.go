@@ -405,6 +405,8 @@ func (p *pageLexer) parseTextObject() (*spec.TextObject, error) {
 			_ = o.ID.UnmarshalXMLAttr(xml.Attr{Value: string(val)})
 		case "Font":
 			_ = o.Font.UnmarshalXMLAttr(xml.Attr{Value: string(val)})
+		case "BlendMode":
+			o.BlendMode = fastxml.Unescape(val)
 		case "Size":
 			v, err := decodeFloatAttr(string(val), "Size")
 			if err != nil {
@@ -903,6 +905,8 @@ func (p *pageLexer) parseImageObject() (*spec.ImageObject, error) {
 			_ = o.Substitution.UnmarshalXMLAttr(xml.Attr{Value: string(val)})
 		case "ImageMask":
 			_ = o.ImageMask.UnmarshalXMLAttr(xml.Attr{Value: string(val)})
+		case "BlendMode":
+			o.BlendMode = fastxml.Unescape(val)
 		}
 		return nil
 	})

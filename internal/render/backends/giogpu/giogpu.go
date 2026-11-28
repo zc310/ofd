@@ -107,6 +107,44 @@ func (b *gpuBackend) Raster() *image.RGBA {
 
 func (b *gpuBackend) RasterResolution() geom.Resolution { return b.resolution }
 
+func (b *gpuBackend) WithDarken(draw func()) {
+	if backend, ok := b.Backend.(drawing.DarkenDrawer); ok {
+		backend.WithDarken(draw)
+		return
+	}
+	draw()
+}
+
+func (b *gpuBackend) RenderImageDarken(img image.Image, matrix geom.Matrix, clip *geom.Path) {
+	if renderer, ok := b.Backend.(drawing.DarkenImageRenderer); ok {
+		renderer.RenderImageDarken(img, matrix, clip)
+		return
+	}
+	if clip != nil {
+		if clipped := b.ImageClipper(); clipped != nil {
+			clipped(img, matrix, clip)
+			return
+		}
+		img = tcanvas.ClipImage(img, clip)
+	}
+	b.RenderImage(img, matrix)
+}
+
+func (b *gpuBackend) DrawImageMultiply(img image.Image, x, y, dpmm float64) {
+	if ink, ok := b.Backend.(drawing.MultiplyImageDrawer); ok {
+		ink.DrawImageMultiply(img, x, y, dpmm)
+		return
+	}
+	b.DrawImage(img, x, y, dpmm)
+}
+
+func (b *gpuBackend) DrawSurfaceMultiply(surface drawing.VectorSurface) bool {
+	if ink, ok := b.Backend.(drawing.MultiplySurfaceDrawer); ok {
+		return ink.DrawSurfaceMultiply(surface)
+	}
+	return false
+}
+
 func (b *gpuBackend) TextPath(path *geom.Path, x, y float64) {
 	b.DrawPath(x, y, path)
 }

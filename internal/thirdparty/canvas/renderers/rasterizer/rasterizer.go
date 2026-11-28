@@ -11,6 +11,7 @@ import (
 	"golang.org/x/image/math/f64"
 
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
+	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
 // TODO: add ASM optimized version for NRGBA images, since those are much faster to write as PNG
@@ -29,6 +30,7 @@ type Rasterizer struct {
 	draw.Image
 	resolution canvas.Resolution
 	colorSpace canvas.ColorSpace
+	blendBase  draw.Image
 
 	spanner *scanx.ImgSpanner
 	scanner *scanx.Scanner
@@ -195,6 +197,14 @@ func (r *Rasterizer) RenderText(text *canvas.Text, m canvas.Matrix) {
 
 // RenderImage renders an image to the canvas using a transformation matrix.
 func (r *Rasterizer) RenderImage(img image.Image, m canvas.Matrix) {
+	target := draw.Image(r)
+	if ink, ok := img.(*cimage.MultiplyImage); ok {
+		img = ink.Image
+		target = cimage.MultiplyTarget(r.blendDestination())
+	} else if ink, ok := img.(*cimage.DarkenImage); ok {
+		img = ink.Image
+		target = cimage.DarkenTarget(r.blendDestination())
+	}
 	// add transparent margin to image for smooth borders when rotating
 	// TODO: optimize when transformation is only translation or stretch (if optimizing, dont overwrite original img when gamma correcting)
 	margin := 0
@@ -221,5 +231,5 @@ func (r *Rasterizer) RenderImage(img image.Image, m canvas.Matrix) {
 
 	h := float64(r.Bounds().Size().Y)
 	aff3 := f64.Aff3{m[0][0], -m[0][1], origin.X, -m[1][0], m[1][1], h - origin.Y}
-	draw.CatmullRom.Transform(r, aff3, img, img.Bounds(), draw.Over, nil)
+	draw.CatmullRom.Transform(target, aff3, img, img.Bounds(), draw.Over, nil)
 }

@@ -103,6 +103,27 @@ type DrawContext interface { //nolint:interfacebloat // 后端必须实现完整
 // 表示使用软件裁剪，核心据此决定是否将图元透明度与覆盖率合成到同一张图。
 type ImageClipper func(image.Image, geom.Matrix, *geom.Path)
 
+// DarkenImageRenderer 以变暗模式绘制图片；矩阵和可选裁剪沿用 RenderImage/ImageClipper。
+type DarkenImageRenderer interface {
+	RenderImageDarken(img image.Image, matrix geom.Matrix, clip *geom.Path)
+}
+
+// DarkenDrawer 在回调中以变暗模式绘制图元，回调结束后恢复普通混合。
+type DarkenDrawer interface {
+	WithDarken(draw func())
+}
+
+// MultiplyImageDrawer 以正片叠底绘制图片，位置与分辨率沿用 DrawImage。
+// 后端保留源透明度，不修改共享图片。
+type MultiplyImageDrawer interface {
+	DrawImageMultiply(img image.Image, x, y, dpmm float64)
+}
+
+// MultiplySurfaceDrawer 将矢量表面以正片叠底绘制到当前变换，保留路径及文字。
+type MultiplySurfaceDrawer interface {
+	DrawSurfaceMultiply(surface VectorSurface) bool
+}
+
 // Backend 是可切换的页面栅格化后端：以 DrawContext 接口接收 OFD 页面
 // 绘制指令，绘制结束后把结果取回为标准 RGBA 图像。
 type Backend interface {

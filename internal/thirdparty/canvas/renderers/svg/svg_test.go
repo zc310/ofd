@@ -11,6 +11,7 @@ import (
 
 	"github.com/tdewolff/test"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
+	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
 func TestSVGText(t *testing.T) {
@@ -70,6 +71,30 @@ func TestSVGClippedImageUsesClipPath(t *testing.T) {
 	}
 	if !strings.Contains(s, `<image width="20" height="10"`) {
 		t.Fatalf("clipped SVG should retain the source image: %s", s)
+	}
+}
+
+func TestSVGClippedImagePreservesBlendWithoutAffectingFollowingImage(t *testing.T) {
+	for _, mode := range []string{"multiply", "darken"} {
+		t.Run(mode, func(t *testing.T) {
+			src := image.NewNRGBA(image.Rect(0, 0, 20, 10))
+			src.SetNRGBA(2, 5, color.NRGBA{R: 220, A: 128})
+			var img image.Image = &cimage.MultiplyImage{Image: src}
+			if mode == "darken" {
+				img = &cimage.DarkenImage{Image: src}
+			}
+			output := renderSVG(func(ctx *canvas.Context) {
+				ctx.RenderClippedImage(img, canvas.Identity, canvas.Rectangle(8, 10))
+				ctx.RenderImage(src, canvas.Identity.Translate(30, 0))
+			})
+			start := `<g style="mix-blend-mode:` + mode + `">`
+			end := strings.Index(output, `"/></g></g>`)
+			ordinary := strings.LastIndex(output, `<image transform=`)
+			if strings.Count(output, start) != 1 || !strings.Contains(output, `clip-path="url(#clip0)"`) ||
+				end < 0 || ordinary <= end || strings.Count(output, "<image ") != 2 {
+				t.Fatalf("裁剪混合丢失或影响后续图片：%s", output)
+			}
+		})
 	}
 }
 

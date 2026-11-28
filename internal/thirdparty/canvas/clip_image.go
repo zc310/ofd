@@ -29,7 +29,14 @@ func (s imageCoverageSpanner) GetSpanFunc() scanx.SpanFunc {
 	}
 }
 
-func clipImage(img image.Image, clip *Path) image.Image {
+// ClipImage 将图片局部裁剪路径转换为像素透明度。
+func ClipImage(img image.Image, clip *Path) image.Image {
+	if ink, ok := img.(*canvasimage.MultiplyImage); ok {
+		return &canvasimage.MultiplyImage{Image: ClipImage(ink.Image, clip)}
+	}
+	if ink, ok := img.(*canvasimage.DarkenImage); ok {
+		return &canvasimage.DarkenImage{Image: ClipImage(ink.Image, clip)}
+	}
 	if img == nil || clip == nil || clip.Empty() {
 		return image.NewNRGBA(image.Rectangle{})
 	}

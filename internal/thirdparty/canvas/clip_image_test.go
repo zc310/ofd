@@ -38,6 +38,51 @@ func TestCanvasClippedImageFallbackAppliesCoverage(t *testing.T) {
 	}
 }
 
+func TestCanvasClippedImageFallbackPreservesBlendAndSourcePixels(t *testing.T) {
+	for _, mode := range []string{"multiply", "darken"} {
+		t.Run(mode, func(t *testing.T) {
+			src := image.NewNRGBA(image.Rect(0, 0, 10, 10))
+			for i := 0; i < len(src.Pix); i += 4 {
+				src.Pix[i], src.Pix[i+3] = 220, 128
+			}
+			before := bytes.Clone(src.Pix)
+			var img image.Image = &canvasimage.MultiplyImage{Image: src}
+			if mode == "darken" {
+				img = &canvasimage.DarkenImage{Image: src}
+			}
+			scene := New(20, 20)
+			scene.RenderClippedImage(img, Identity, Rectangle(5, 10))
+			renderer := &clippedImageCapture{}
+			scene.RenderTo(renderer)
+			switch ink := renderer.image.(type) {
+			case *canvasimage.MultiplyImage:
+				if mode != "multiply" {
+					t.Fatal("裁剪改变了变暗混合模式")
+				}
+				img = ink.Image
+			case *canvasimage.DarkenImage:
+				if mode != "darken" {
+					t.Fatal("裁剪改变了正片叠底模式")
+				}
+				img = ink.Image
+			default:
+				t.Fatal("软件裁剪丢失混合标记")
+			}
+			inside, ok := color.NRGBAModel.Convert(img.At(2, 5)).(color.NRGBA)
+			if !ok {
+				t.Fatal("裁剪后的颜色无法转换为 NRGBA")
+			}
+			_, _, _, outside := img.At(8, 5).RGBA()
+			if inside != (color.NRGBA{R: 220, A: 128}) || outside != 0 {
+				t.Fatalf("裁剪改变源色或透明度：内部=%v，外部透明度=%d", inside, outside)
+			}
+			if !bytes.Equal(src.Pix, before) {
+				t.Fatal("软件裁剪修改共享源像素")
+			}
+		})
+	}
+}
+
 // 通用接口包装保留逐像素颜色转换路径，用来对照直接读取底层像素的结果。
 type genericClippedImage struct{ image.Image }
 
@@ -58,8 +103,8 @@ func TestClipImageYCbCrPreservesColorsAndCoverage(t *testing.T) {
 			check := func(t *testing.T, src image.Image) {
 				t.Helper()
 				clip := Circle(4.3).Translate(5.1, 6.7)
-				got, gotOK := clipImage(src, clip).(*image.NRGBA)
-				want, wantOK := clipImage(genericClippedImage{src}, clip).(*image.NRGBA)
+				got, gotOK := ClipImage(src, clip).(*image.NRGBA)
+				want, wantOK := ClipImage(genericClippedImage{src}, clip).(*image.NRGBA)
 				if !gotOK || !wantOK || got.Rect != want.Rect || !bytes.Equal(got.Pix, want.Pix) {
 					t.Fatal("裁剪后的颜色或边缘覆盖率与逐像素转换不一致")
 				}
@@ -108,11 +153,11 @@ func TestClipImageNRGBAFastPathPreservesPixels(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clip := Circle(4.3).Translate(4.7, 5.1)
-			want, ok := clipImage(genericClippedImage{tc.img}, clip).(*image.NRGBA)
+			want, ok := ClipImage(genericClippedImage{tc.img}, clip).(*image.NRGBA)
 			if !ok {
 				t.Fatal("通用路径结果不是 NRGBA")
 			}
-			got, ok := clipImage(tc.img, clip).(*image.NRGBA)
+			got, ok := ClipImage(tc.img, clip).(*image.NRGBA)
 			if !ok {
 				t.Fatal("快路径结果不是 NRGBA")
 			}

@@ -6,6 +6,32 @@ import (
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 )
 
+// WithMultiply 在局部图形状态内绘制矢量印章，保留原生文字和路径。
+func (r *PDF) WithMultiply(draw func()) {
+	state := r.w.pushState()
+	defer r.w.popState(state)
+	r.w.setMultiply()
+	draw()
+}
+
+// RenderCanvasMultiply 直接重放图元，使印章与已有正文叠底。
+func (r *PDF) RenderCanvasMultiply(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithMultiply(func() { scene.RenderViewTo(r, matrix) })
+}
+
+// WithDarken 在局部图形状态内保留原生文字和路径的变暗混合。
+func (r *PDF) WithDarken(draw func()) {
+	state := r.w.pushState()
+	defer r.w.popState(state)
+	r.w.setBlendMode("Darken")
+	draw()
+}
+
+// RenderCanvasDarken 在已有底图上绘制变暗子场景。
+func (r *PDF) RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithDarken(func() { scene.RenderViewTo(r, matrix) })
+}
+
 // RenderCanvas embeds an immutable canvas as a Form XObject, reused by identity
 // within this PDF. Other PDFs get independent objects and resource references.
 func (r *PDF) RenderCanvas(scene *canvas.Canvas, m canvas.Matrix) {

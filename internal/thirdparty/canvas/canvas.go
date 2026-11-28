@@ -7,6 +7,8 @@ import (
 	"os"
 	"reflect"
 	"sort"
+
+	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
 // const mmPerPx = 25.4 / 96.0
@@ -746,7 +748,7 @@ func (c *Context) RenderClippedImage(img image.Image, m Matrix, clip *Path) {
 		renderer.RenderClippedImage(img, m, clip)
 		return
 	}
-	c.Renderer.RenderImage(clipImage(img, clip), m)
+	c.Renderer.RenderImage(ClipImage(img, clip), m)
 }
 
 ////////////////////////////////////////////////////////////////
@@ -759,6 +761,8 @@ type layer struct {
 	text      *Text
 	img       image.Image
 	scene     *Canvas
+	multiply  bool       // scene 的图元以正片叠底合成
+	darken    bool       // scene 的图元以变暗模式合成
 	clip      *Path      // local clip for path, img or text; nil for ordinary layers
 	textPaint *textPaint // optional independent paint coordinates for text
 
@@ -858,6 +862,28 @@ func (c *Canvas) RenderCanvas(scene *Canvas, m Matrix) {
 		c.layers = map[int][]layer{}
 	}
 	c.layers[c.zindex] = append(c.layers[c.zindex], layer{scene: scene, m: m})
+}
+
+// RenderCanvasMultiply 记录以正片叠底绘制的矢量场景，不复制或修改其绘制资源。
+func (c *Canvas) RenderCanvasMultiply(scene *Canvas, m Matrix) {
+	if scene == nil || scene.Empty() {
+		return
+	}
+	if c.layers == nil {
+		c.layers = map[int][]layer{}
+	}
+	c.layers[c.zindex] = append(c.layers[c.zindex], layer{scene: scene, m: m, multiply: true})
+}
+
+// RenderCanvasDarken 记录以变暗模式绘制的共享子场景。
+func (c *Canvas) RenderCanvasDarken(scene *Canvas, m Matrix) {
+	if scene == nil || scene.Empty() {
+		return
+	}
+	if c.layers == nil {
+		c.layers = map[int][]layer{}
+	}
+	c.layers[c.zindex] = append(c.layers[c.zindex], layer{scene: scene, m: m, darken: true})
 }
 
 // MemorySize 估算绘制记录保留的内存，不含共享字体程序。
@@ -1013,6 +1039,12 @@ func (c *Canvas) RenderTo(r Renderer) {
 
 // RenderViewTo transforms and renders the accumulated canvas drawing operations to another renderer.
 func (c *Canvas) RenderViewTo(r Renderer, view Matrix) {
+	if fallback, ok := r.(interface {
+		RenderCanvasWithBlend(scene *Canvas, view Matrix) bool
+	}); ok &&
+		fallback.RenderCanvasWithBlend(c, view) {
+		return
+	}
 	zindices := make([]int, 0, len(c.layers))
 	for zindex := range c.layers {
 		zindices = append(zindices, zindex)
@@ -1050,9 +1082,25 @@ func (c *Canvas) RenderViewTo(r Renderer, view Matrix) {
 				} else if clipped, ok := r.(ClippedImageRenderer); ok {
 					clipped.RenderClippedImage(l.img, m, l.clip)
 				} else {
-					r.RenderImage(clipImage(l.img, l.clip), m)
+					r.RenderImage(ClipImage(l.img, l.clip), m)
 				}
 			} else if l.scene != nil {
+				if l.darken {
+					if ink, ok := r.(interface {
+						RenderCanvasDarken(scene *Canvas, matrix Matrix)
+					}); ok {
+						ink.RenderCanvasDarken(l.scene, m)
+						continue
+					}
+				}
+				if l.multiply {
+					if ink, ok := r.(interface {
+						RenderCanvasMultiply(scene *Canvas, matrix Matrix)
+					}); ok {
+						ink.RenderCanvasMultiply(l.scene, m)
+						continue
+					}
+				}
 				if reusable, ok := r.(interface{ RenderCanvas(*Canvas, Matrix) }); ok {
 					reusable.RenderCanvas(l.scene, m)
 				} else {
@@ -1061,6 +1109,35 @@ func (c *Canvas) RenderViewTo(r Renderer, view Matrix) {
 			}
 		}
 	}
+}
+
+// HasMultiplyImages 判断场景及共享子场景是否需要正片叠底或变暗混合。
+func (c *Canvas) HasMultiplyImages() bool {
+	return c.hasMultiplyImages(make(map[*Canvas]bool))
+}
+
+func (c *Canvas) hasMultiplyImages(visited map[*Canvas]bool) bool {
+	if visited[c] {
+		return false
+	}
+	visited[c] = true
+	for _, layers := range c.layers {
+		for _, l := range layers {
+			if l.multiply || l.darken {
+				return true
+			}
+			if _, ok := l.img.(*cimage.MultiplyImage); ok {
+				return true
+			}
+			if _, ok := l.img.(*cimage.DarkenImage); ok {
+				return true
+			}
+			if l.scene != nil && l.scene.hasMultiplyImages(visited) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Writer can write a canvas to a writer.

@@ -5,6 +5,7 @@ import (
 	"image/color"
 
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
+	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 	"github.com/zc310/ofd/internal/thirdparty/canvas/renderers/rasterizer"
 
 	"github.com/zc310/ofd/internal/render/backends/canvasconv"
@@ -89,6 +90,9 @@ func (b *testCanvasBackend) TextPath(p *geom.Path, x, y float64) {
 }
 func (b *testCanvasBackend) DrawImage(img image.Image, x, y float64, dpmm float64) {
 	b.ctx.DrawImage(x, y, img, canvas.DPMM(dpmm))
+}
+func (b *testCanvasBackend) DrawImageMultiply(img image.Image, x, y float64, dpmm float64) {
+	b.ctx.DrawImage(x, y, &cimage.MultiplyImage{Image: img}, canvas.DPMM(dpmm))
 }
 func (b *testCanvasBackend) RenderImage(img image.Image, m geom.Matrix) {
 	b.ctx.RenderImage(img, canvas.Matrix(m))

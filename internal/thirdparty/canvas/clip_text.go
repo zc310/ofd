@@ -88,6 +88,6 @@ func (r clippedTextPaths) RenderImage(img image.Image, matrix Matrix) {
 	if renderer, ok := r.Renderer.(ClippedImageRenderer); ok {
 		renderer.RenderClippedImage(img, matrix, clip)
 	} else {
-		r.Renderer.RenderImage(clipImage(img, clip), matrix)
+		r.Renderer.RenderImage(ClipImage(img, clip), matrix)
 	}
 }

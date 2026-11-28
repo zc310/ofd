@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 
 	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/internal/render/geom"
@@ -67,6 +68,7 @@ func (p *Document) imageWithBudget(ctx DrawContext, object spec.ImageObject, _ *
 	}
 	borderClip := p.buildImageClip(object.Clips, object.Boundary.X, object.Boundary.Y, clipCTM)
 	borderClip = intersectClips(borderClip, parentClip)
+	darkenMode := strings.EqualFold(strings.TrimSpace(object.BlendMode), "Darken")
 
 	// SVG 向量嵌入：无裁剪时直接将 SVG 画布以矢量方式嵌入页面画布，
 	// 使 PDF 输出保持矢量（边框、文字等清晰），而非 96dpi 位图。
@@ -82,7 +84,18 @@ func (p *Document) imageWithBudget(ctx DrawContext, object spec.ImageObject, _ *
 			if finiteMatrix(m) && clipContainsRect(graphicBoundaryClip(object.Boundary, parentCTM), bounds) {
 				m = ctx.CurrentMatrix().Mul(m)
 				if finiteMatrix(m) {
-					rendered := svg.RenderVector(ctx, m)
+					rendered := false
+					draw := func() { rendered = svg.RenderVector(ctx, m) }
+					if darkenMode {
+						if backend, ok := ctx.(drawing.DarkenDrawer); ok {
+							backend.WithDarken(draw)
+						} else if _, imageBlend := ctx.(drawing.DarkenImageRenderer); !imageBlend {
+							draw()
+						}
+						// 仅支持图片变暗的后端走位图路径，避免矢量嵌入丢失模式。
+					} else {
+						draw()
+					}
 					if rendered {
 						p.drawImageBorder(ctx, object, parentCTM, borderClip)
 						return
@@ -159,7 +172,15 @@ func (p *Document) imageWithBudget(ctx DrawContext, object spec.ImageObject, _ *
 		}
 		img = applyImageAlpha(img, opacity)
 	}
-	if native != nil {
+	// 表43未定义 BlendMode；显式 Darken 是厂商文档的显示兼容扩展。
+	// 不按注解类型或图片颜色推测印章，保留普通图像原有合成方式。
+	if darken, ok := ctx.(drawing.DarkenImageRenderer); ok && darkenMode {
+		var clip *geom.Path
+		if native != nil {
+			clip = localClip
+		}
+		darken.RenderImageDarken(img, m, clip)
+	} else if native != nil {
 		native(img, m, localClip)
 	} else {
 		ctx.RenderImage(img, m)

@@ -475,6 +475,15 @@ func (r *SVG) RenderText(text *canvas.Text, m canvas.Matrix) {
 
 // RenderImage renders an image to the canvas using a transformation matrix.
 func (r *SVG) RenderImage(img image.Image, m canvas.Matrix) {
+	if ink, ok := img.(*cimage.MultiplyImage); ok {
+		fmt.Fprint(r.w, `<g style="mix-blend-mode:multiply">`)
+		defer fmt.Fprint(r.w, `</g>`)
+		img = ink.Image
+	} else if ink, ok := img.(*cimage.DarkenImage); ok {
+		fmt.Fprint(r.w, `<g style="mix-blend-mode:darken">`)
+		defer fmt.Fprint(r.w, `</g>`)
+		img = ink.Image
+	}
 	size := img.Bounds().Size()
 	writeTo, refMask, mimetype := r.encodableImage(img)
 
@@ -496,6 +505,30 @@ func (r *SVG) RenderImage(img image.Image, m canvas.Matrix) {
 	}
 	r.writeClasses(r.w)
 	fmt.Fprintf(r.w, `"/>`)
+}
+
+// WithMultiply 为图元建立局部正片叠底范围，不改变后续普通图元。
+func (r *SVG) WithMultiply(draw func()) {
+	fmt.Fprint(r.w, `<g style="mix-blend-mode:multiply">`)
+	defer fmt.Fprint(r.w, `</g>`)
+	draw()
+}
+
+// RenderCanvasMultiply 以正片叠底绘制场景，保留原生路径和文字。
+func (r *SVG) RenderCanvasMultiply(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithMultiply(func() { scene.RenderViewTo(r, matrix) })
+}
+
+// WithDarken 为图元建立局部变暗混合范围。
+func (r *SVG) WithDarken(draw func()) {
+	fmt.Fprint(r.w, `<g style="mix-blend-mode:darken">`)
+	defer fmt.Fprint(r.w, `</g>`)
+	draw()
+}
+
+// RenderCanvasDarken 保留文字和路径的变暗混合。
+func (r *SVG) RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithDarken(func() { scene.RenderViewTo(r, matrix) })
 }
 
 // RenderClippedText draws native text under a clipPath in SVG page coordinates.
@@ -529,6 +562,15 @@ func (r *SVG) RenderClippedTextWith(text *canvas.Text, matrix canvas.Matrix, cli
 func (r *SVG) RenderClippedImage(img image.Image, m canvas.Matrix, clip *canvas.Path) {
 	if img == nil || clip == nil || clip.Empty() {
 		return
+	}
+	if ink, ok := img.(*cimage.MultiplyImage); ok {
+		fmt.Fprint(r.w, `<g style="mix-blend-mode:multiply">`)
+		defer fmt.Fprint(r.w, `</g>`)
+		img = ink.Image
+	} else if ink, ok := img.(*cimage.DarkenImage); ok {
+		fmt.Fprint(r.w, `<g style="mix-blend-mode:darken">`)
+		defer fmt.Fprint(r.w, `</g>`)
+		img = ink.Image
 	}
 	size := img.Bounds().Size()
 	writeTo, refMask, mimetype := r.encodableImage(img)

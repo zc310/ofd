@@ -20,7 +20,8 @@ import (
 // 它是核心包内唯一做矢量序列化的文件：替换矢量引擎时删除本文件并注册自定义
 // 工厂即可。
 type canvasVectorSurface struct {
-	c *canvas.Canvas
+	c       *canvas.Canvas
+	display *canvas.VectorDisplay
 }
 
 var (
@@ -31,12 +32,30 @@ var (
 func (s canvasVectorSurface) Width() float64  { return s.c.W }
 func (s canvasVectorSurface) Height() float64 { return s.c.H }
 
-func (s canvasVectorSurface) Weight() int64 { return s.c.MemorySize() }
+func (s canvasVectorSurface) Weight() int64 {
+	if s.display != nil {
+		return s.display.MemorySize()
+	}
+	return s.c.MemorySize()
+}
 
 // RenderTo 将页面记录重放到 canvas 渲染器；调用期间须保持所属文档存活。
 // 屏幕渲染器可据此直接消费矢量记录，无需先序列化为 SVG。
 func (s canvasVectorSurface) RenderTo(renderer canvas.Renderer) {
+	if s.display != nil {
+		s.display.RenderViewTo(renderer, canvas.Identity)
+		return
+	}
 	s.c.RenderTo(renderer)
+}
+
+// PrepareDisplay 在后台准备印章叠底的矢量裁剪，缩放时复用，不生成页面位图。
+func (s canvasVectorSurface) PrepareDisplay() drawing.VectorSurface {
+	if s.display != nil || !s.c.HasMultiplyImages() {
+		return s
+	}
+	s.display = s.c.PrepareVectorDisplay()
+	return s
 }
 
 func (s canvasVectorSurface) Write(w io.Writer, format string) error {
@@ -58,6 +77,14 @@ func (s canvasVectorSurface) Write(w io.Writer, format string) error {
 
 type svgTextRenderer struct {
 	*svg.SVG
+}
+
+func (r svgTextRenderer) RenderCanvasMultiply(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithMultiply(func() { scene.RenderViewTo(r, matrix) })
+}
+
+func (r svgTextRenderer) RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithDarken(func() { scene.RenderViewTo(r, matrix) })
 }
 
 func (r svgTextRenderer) RenderClippedText(text *canvas.Text, matrix canvas.Matrix, clip *canvas.Path) {

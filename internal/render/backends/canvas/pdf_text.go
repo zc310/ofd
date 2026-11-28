@@ -27,6 +27,14 @@ func (r pdfTextRenderer) RenderCanvas(scene *canvas.Canvas, matrix canvas.Matrix
 	})
 }
 
+func (r pdfTextRenderer) RenderCanvasMultiply(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithMultiply(func() { scene.RenderViewTo(r, matrix) })
+}
+
+func (r pdfTextRenderer) RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithDarken(func() { scene.RenderViewTo(r, matrix) })
+}
+
 func (r pdfTextRenderer) RenderText(text *canvas.Text, matrix canvas.Matrix) {
 	translucent, outlineBold := false, false
 	text.WalkSpans(func(_, _ float64, span canvas.TextSpan) {

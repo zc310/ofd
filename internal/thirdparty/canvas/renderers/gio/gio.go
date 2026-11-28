@@ -27,6 +27,12 @@ type Gio struct {
 	gradientScale  float32
 	nativeLinear   bool
 	rasterDensity  float64
+	pathClips      map[pathClipKey]clip.Op
+}
+
+type pathClipKey struct {
+	path   *canvas.Path
+	matrix canvas.Matrix
 }
 
 // SetGradientScale 告知渲染器调用方在外层施加的等比缩放。Gio 当前 GPU
@@ -36,6 +42,65 @@ func (r *Gio) SetGradientScale(scale float32) { r.gradientScale = scale }
 
 // HasNativeGradients 用于判断外层缩放变化时是否需要重建操作记录。
 func (r *Gio) HasNativeGradients() bool { return r.nativeLinear }
+
+// RenderCanvasWithBlend 为直接消费场景的调用方准备矢量叠底记录。
+// 每次调用都重新准备，不缓存可变场景或源图片；重复显示应保存
+// scene.PrepareVectorDisplay() 并重放返回值。阅读器通过后台 PrepareDisplay 复用。
+func (r *Gio) RenderCanvasWithBlend(scene *canvas.Canvas, view canvas.Matrix) bool {
+	if !scene.HasMultiplyImages() || scene.W <= 0 || scene.H <= 0 {
+		return false
+	}
+	scene.PrepareVectorDisplay().RenderViewTo(r, view)
+	return true
+}
+
+// RenderVectorDisplay 处理高颜色数 Darken 图片的有界回退。路径显示记录仍
+// 只保留一条图片记录；Gio 无法直接表达 Darken 的逐通道 min，因此在固定
+// 分辨率下栅格化源场景，再作为一张普通图片上传。
+func (r *Gio) RenderVectorDisplay(display *canvas.VectorDisplay, view canvas.Matrix) bool {
+	if !display.HasRasterFallback() {
+		return false
+	}
+	scene := display.SourceCanvas()
+	if scene == nil || scene.W <= 0 || scene.H <= 0 {
+		return false
+	}
+	resolution := r.rasterDensity
+	if resolution == 0 {
+		resolution = 150.0 / 25.4
+	}
+	resolution = min(resolution, 2048/scene.W, 2048/scene.H)
+	img := rasterizer.Draw(scene, canvas.Resolution(resolution), canvas.DefaultColorSpace)
+	r.RenderImage(img, view.Mul(canvas.Identity.Scale(1/resolution, 1/resolution)))
+	return true
+}
+
+// PushPathClip 保持路径裁剪为 GPU 矢量操作，不生成掩模位图。
+func (r *Gio) PushPathClip(path *canvas.Path, matrix canvas.Matrix) func() {
+	key := pathClipKey{path: path, matrix: matrix}
+	cached, ok := r.pathClips[key]
+	if !ok {
+		cached = r.pathClip(path, matrix)
+		if r.pathClips != nil {
+			r.pathClips[key] = cached
+		}
+	}
+	stack := cached.Push(r.ops)
+	return stack.Pop
+}
+
+// CachePathClips 仅在一次重放内复用掩模路径，避免跨 Ops.Reset 持有失效的宏。
+func (r *Gio) CachePathClips() func() {
+	previous := r.pathClips
+	r.pathClips = make(map[pathClipKey]clip.Op)
+	return func() { r.pathClips = previous }
+}
+
+func (r *Gio) RenderClippedPath(path *canvas.Path, style canvas.Style, matrix canvas.Matrix, clip *canvas.Path) {
+	pop := r.PushPathClip(clip, matrix)
+	r.RenderPath(path, style, matrix)
+	pop()
+}
 
 // SetRasterResolution 设置非原生画笔回退的页面像素密度（像素/毫米），须包含
 // 内外层缩放。未设置或值无效时保留 150 DPI；单张回退图仍最多 2048×2048。

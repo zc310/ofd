@@ -14,11 +14,24 @@ import (
 
 // DrawImage embeds and draws an image.
 func (w *pdfPageWriter) DrawImage(img image.Image, enc cimage.ImageEncoding, m canvas.Matrix) {
+	ink, multiply := img.(*cimage.MultiplyImage)
+	if multiply {
+		img = ink.Image
+	}
+	darkenInk, darken := img.(*cimage.DarkenImage)
+	if darken {
+		img = darkenInk.Image
+	}
 	bounds := pdfImageTrimRect(img)
 	original := img.Bounds()
 	size := original.Size()
 	state := w.pushState()
 	defer w.popState(state)
+	if multiply {
+		w.setMultiply()
+	} else if darken {
+		w.setBlendMode("Darken")
+	}
 
 	// add clipping path around image for smooth edges when rotating
 	outerRect := canvas.Rect{0.0, 0.0, float64(size.X), float64(size.Y)}.Transform(m)
@@ -45,6 +58,20 @@ func (w *pdfPageWriter) DrawImage(img image.Image, enc cimage.ImageEncoding, m c
 	m = m.Scale(float64(size.X), float64(size.Y))
 	w.SetAlpha(1.0)
 	_, _ = fmt.Fprintf(w, " %v %v %v %v %v %v cm /%v Do", dec(m[0][0]), dec(m[1][0]), dec(m[0][1]), dec(m[1][1]), dec(m[0][2]), dec(m[1][2]), name)
+}
+
+func (w *pdfPageWriter) setMultiply() {
+	w.setBlendMode("Multiply")
+}
+
+func (w *pdfPageWriter) setBlendMode(mode pdfName) {
+	states, ok := w.resources["ExtGState"].(pdfDict)
+	if !ok {
+		states = pdfDict{}
+		w.resources["ExtGState"] = states
+	}
+	states[mode] = pdfDict{"BM": mode}
+	_, _ = fmt.Fprintf(w, " /%s gs", mode)
 }
 
 func (w *pdfPageWriter) embedImage(img image.Image, enc cimage.ImageEncoding) pdfRef {

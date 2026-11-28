@@ -5,6 +5,7 @@ import (
 
 	"github.com/zc310/ofd/internal/fontrepair"
 	"github.com/zc310/ofd/internal/models"
+	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/internal/render/geom"
 	textlayout "github.com/zc310/ofd/internal/render/layout/text"
 	"github.com/zc310/ofd/internal/render/paint"
@@ -23,6 +24,15 @@ func (p *Document) Text(ctx DrawContext, object spec.TextObject, dp *spec.DrawPa
 
 //nolint:maintidx // 文字绘制需保持填充、描边、裁剪和语义层的统一顺序。
 func (p *Document) textWithBudget(ctx DrawContext, object spec.TextObject, dp *spec.DrawParam, pb spec.StBox, parentCTM *spec.CTM, parentClip *geom.Path, budget *renderBudget) {
+	if strings.EqualFold(strings.TrimSpace(object.BlendMode), "Darken") {
+		if backend, ok := ctx.(drawing.DarkenDrawer); ok {
+			object.BlendMode = ""
+			backend.WithDarken(func() {
+				p.textWithBudget(ctx, object, dp, pb, parentCTM, parentClip, budget)
+			})
+			return
+		}
+	}
 	if !drawableGraphicUnit(object.VisibleValue(), object.CTM, parentCTM, object.Boundary, pb) ||
 		!finiteFloat(object.Size) {
 		return

@@ -7,6 +7,7 @@ import (
 	"github.com/zc310/ofd/internal/render/backends/canvasconv"
 	"github.com/zc310/ofd/internal/render/geom"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
+	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 	"github.com/zc310/ofd/internal/thirdparty/canvas/renderers/rasterizer"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/math/f64"
@@ -86,7 +87,23 @@ func (r *adaptiveRasterizer) RenderText(text *canvas.Text, matrix canvas.Matrix)
 	r.Rasterizer.RenderText(text, matrix)
 }
 
+func (r *adaptiveRasterizer) RenderCanvasMultiply(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithMultiply(func() { scene.RenderViewTo(r, matrix) })
+}
+
+func (r *adaptiveRasterizer) RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.WithDarken(func() { scene.RenderViewTo(r, matrix) })
+}
+
 func (r *adaptiveRasterizer) RenderImage(img image.Image, m canvas.Matrix) {
+	if _, ok := img.(*cimage.DarkenImage); ok && !r.fastImages {
+		r.Rasterizer.RenderImage(img, m)
+		return
+	}
+	if _, ok := img.(*cimage.MultiplyImage); ok && !r.fastImages {
+		r.Rasterizer.RenderImage(img, m)
+		return
+	}
 	if r.fastImages {
 		if decoded, err := decodedImageOf(img); err == nil {
 			img = decoded
@@ -118,6 +135,14 @@ func (r *adaptiveRasterizer) fastTarget() (*image.RGBA, bool) {
 // 但直接以底层 *image.RGBA 为绘制目标，使 x/image/draw 命中具体类型快路径。
 // 插值算法选择与原 adaptiveRasterizer 保持一致（大幅缩小时用 ApproxBiLinear）。
 func (r *adaptiveRasterizer) renderImageFast(dst *image.RGBA, img image.Image, m canvas.Matrix) {
+	ink, multiply := img.(*cimage.MultiplyImage)
+	if multiply {
+		img = ink.Image
+	}
+	darkenInk, darken := img.(*cimage.DarkenImage)
+	if darken {
+		img = darkenInk.Image
+	}
 	margin := 0
 	if (m[0][1] != 0.0 || m[1][0] != 0.0) && (m[0][0] != 0.0 || m[1][1] == 0.0) {
 		margin = 4
@@ -151,7 +176,13 @@ func (r *adaptiveRasterizer) renderImageFast(dst *image.RGBA, img image.Image, m
 	if dst.Bounds().Empty() {
 		return
 	}
-	interp.Transform(dst, aff3, img, img.Bounds(), draw.Over, nil)
+	target := draw.Image(dst)
+	if multiply {
+		target = cimage.MultiplyTarget(dst)
+	} else if darken {
+		target = cimage.DarkenTarget(dst)
+	}
+	interp.Transform(target, aff3, img, img.Bounds(), draw.Over, nil)
 }
 
 // decodedImageWrapper 是延迟解码图片包装器（如 canvas/image.Image）暴露

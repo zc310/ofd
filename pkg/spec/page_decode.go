@@ -165,6 +165,8 @@ func (o *TextObject) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error 
 			_ = o.ID.UnmarshalText([]byte(attr.Value))
 		case "Font":
 			_ = o.Font.UnmarshalXMLAttr(attr)
+		case "BlendMode":
+			o.BlendMode = attr.Value
 		case "Size":
 			v, err := decodeFloatAttr(attr.Value, "Size")
 			if err != nil {
@@ -368,6 +370,8 @@ func (o *ImageObject) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error
 			_ = o.Substitution.UnmarshalXMLAttr(attr)
 		case "ImageMask":
 			_ = o.ImageMask.UnmarshalXMLAttr(attr)
+		case "BlendMode":
+			o.BlendMode = attr.Value
 		}
 	}
 

@@ -315,6 +315,15 @@ r, err := reader.Open(input, reader.OpenOptions{
 [模型示例](../pkg/spec/examples_test.go)。
 解码成功不代表严格符合标准或通过安全验证。
 
+`spec.CtImage.BlendMode` 保留厂商图像混合扩展，当前仅用于直接读取 OFD 时的渲染兼容：
+显式 `Darken`（忽略首尾空白和大小写）会影响绘制，未指定时仍为普通覆盖。
+GB/T 33190—2016 第10章表43未定义此属性；参见
+[`ExampleImageObject_blendMode`](../pkg/spec/examples_test.go)。
+`spec.CtText.BlendMode` 同样保留文字的厂商混合声明，表45未定义此属性；
+当前兼容 `Darken`，Gio 的渐变或图案文字混合尚未支持。
+两者均不参与 `creator` JSON/YAML 清单往返：导出清单不写出该字段，从清单重建
+OFD 时也不会恢复；需要保留混合外观时应保留原 OFD。
+
 ## 字体与显示
 
 渲染优先使用修复后的内嵌字体，再尝试原始字体和外部回退；逻辑字体或缺字可能需要

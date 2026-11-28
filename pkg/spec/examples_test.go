@@ -37,6 +37,28 @@ func ExampleBool() {
 	// false false
 }
 
+// 厂商图像混合声明只保留原值，是否支持由渲染器解释。
+func ExampleImageObject_blendMode() {
+	var object spec.ImageObject
+	data := `<ImageObject ID="1" Boundary="90 8 30 20" ResourceID="2" BlendMode="Darken"/>`
+	if err := xml.Unmarshal([]byte(data), &object); err != nil {
+		panic(err)
+	}
+	fmt.Println(object.BlendMode)
+	// Output: Darken
+}
+
+// 文字混合模式与其他厂商扩展一样保留原始声明。
+func ExampleTextObject_blendMode() {
+	var object spec.TextObject
+	data := `<TextObject ID="1" Boundary="0 0 30 10" Font="2" Size="4" BlendMode="Darken"><TextCode>watermark</TextCode></TextObject>`
+	if err := xml.Unmarshal([]byte(data), &object); err != nil {
+		panic(err)
+	}
+	fmt.Println(object.BlendMode)
+	// Output: Darken
+}
+
 func ExampleAttachment() {
 	var attachment spec.Attachment
 	data := `<Attachment ID="attachment_1" Name="说明.txt" Visible="false"><FileLoc>Files/readme.txt</FileLoc></Attachment>`

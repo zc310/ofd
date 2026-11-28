@@ -10,6 +10,7 @@ import (
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
 	_ "github.com/zc310/ofd/internal/render/backends/canvas"
+	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/internal/render/geom"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	"github.com/zc310/ofd/pkg/crypt"
@@ -122,7 +123,7 @@ func (m *documentModel) close() {
 	}
 }
 
-// selectPage 按需记录页面，有限缓存只持有估算重量在预算内的矢量记录。
+// selectPage 按需准备页面，有限缓存只持有估算重量在预算内的显示记录。
 // 记录仅在所属文档存活期间使用；切页失败时保留上一页。
 func (m *documentModel) selectPage(index int) error {
 	scene, err := m.sceneAt(index)
@@ -151,12 +152,19 @@ func (m *documentModel) sceneAt(index int) (pageScene, error) { //nolint:ireturn
 	if err != nil {
 		return nil, err
 	}
+	if _, ok := fitPage(image.Pt(100, 100), surface.Width(), surface.Height()); !ok {
+		return nil, errInvalidPageSize
+	}
+	if preparer, ok := surface.(interface {
+		PrepareDisplay() drawing.VectorSurface
+	}); ok {
+		// sceneAt 由后台 worker 调用；矢量裁剪在发布页面前准备，
+		// 与页面记录共用有界缓存，不在 Gio 缩放或重绘期间访问文档。
+		surface = preparer.PrepareDisplay()
+	}
 	scene, ok := surface.(pageScene)
 	if !ok {
 		return nil, errUnsupportedScene
-	}
-	if _, ok := fitPage(image.Pt(100, 100), scene.Width(), scene.Height()); !ok {
-		return nil, errInvalidPageSize
 	}
 	resolve := m.pageResolver(p.document)
 	links, err := p.document.PageLinksWithVisibilityE(p.page, resolve, render.PageVisibility{})

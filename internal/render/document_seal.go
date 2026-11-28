@@ -14,6 +14,7 @@ import (
 	"github.com/h2non/filetype"
 	"github.com/zc310/ofd/internal/cache"
 	"github.com/zc310/ofd/internal/parser"
+	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/internal/render/geom"
 	"github.com/zc310/ofd/internal/render/imageasset"
 	"github.com/zc310/ofd/internal/render/imageops"
@@ -125,6 +126,12 @@ func (p *Document) drawPreparedRasterSeal(ctx DrawContext, info *parser.SealInfo
 	defer ctx.Pop()
 	ctx.Translate(box.X, box.Y)
 	ctx.Scale(box.Width/float64(imgBounds.Dx()), box.Height/float64(imgBounds.Dy()))
+	// GB/T 33190—2016 §18.2.3 规定签章外观的位置与裁剪，未规定混合模式。
+	// 使用通用正片叠底能力保留底字颜色和源透明度。
+	if ink, ok := ctx.(drawing.MultiplyImageDrawer); ok {
+		ink.DrawImageMultiply(img, 0, 0, 1)
+		return nil
+	}
 	ctx.DrawImage(img, 0, 0, 1)
 	return nil
 }
@@ -316,6 +323,18 @@ func (p *Document) drawOFDSealBudget(ctx DrawContext, info *parser.SealInfo, pb 
 	defer ctx.Pop()
 	ctx.Translate(box.X, box.Y)
 	ctx.Scale(box.Width/sealBox.Width, box.Height/sealBox.Height)
+	if ink, ok := ctx.(drawing.MultiplySurfaceDrawer); ok {
+		// 与图片印章共用混合策略；OFD 印章继续保留矢量路径和可提取文字。
+		surface, err := NewVectorSurface(sealBox.Width, sealBox.Height, func(child DrawContext) {
+			entry.doc.sealPageContent(child, page, parent)
+		})
+		if err != nil {
+			return err
+		}
+		if ink.DrawSurfaceMultiply(surface) {
+			return nil
+		}
+	}
 	entry.doc.sealPageContent(ctx, page, parent)
 	return nil
 }

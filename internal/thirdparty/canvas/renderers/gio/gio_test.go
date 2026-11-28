@@ -12,6 +12,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
+	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 	"github.com/zc310/ofd/internal/thirdparty/canvas/renderers/rasterizer"
 	"golang.org/x/image/font/gofont/goregular"
 )
@@ -24,6 +25,313 @@ func TestContainAndStretchUseMaximumConstraints(t *testing.T) {
 	}
 	if got := NewStretch(gtx, 200, 100).Dimensions().Size; got != image.Pt(800, 600) {
 		t.Fatalf("固定约束下 stretch = %v", got)
+	}
+}
+
+func TestDarkenTextMatchesBackdropOnGPU(t *testing.T) {
+	window, err := headless.NewWindow(200, 100)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境：%v", err)
+	}
+	defer window.Release()
+	family := canvas.NewFontFamily("Darken")
+	if err := family.LoadFont(goregular.TTF, 0, canvas.FontRegular); err != nil {
+		t.Fatal(err)
+	}
+	page := canvas.New(40, 20)
+	style := canvas.DefaultStyle
+	style.Fill.Color = color.RGBA{B: 200, A: 255}
+	page.RenderPath(canvas.Rectangle(40, 20), style, canvas.Identity)
+	text := canvas.New(40, 20)
+	text.RenderText(canvas.NewTextLine(family.Face(24, color.NRGBA{R: 255, A: 128}), "Darken", canvas.Left), canvas.Identity.Translate(3, 7))
+	page.RenderCanvasDarken(text, canvas.Identity)
+	var ops op.Ops
+	transform := op.Affine(f32.NewAffine2D(5, 0, 0, 0, 5, 0)).Push(&ops)
+	page.PrepareVectorDisplay().RenderViewTo(New(layout.Context{Ops: &ops}, 40, 20), canvas.Identity)
+	transform.Pop()
+	if err := window.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	if err := window.Screenshot(img); err != nil {
+		t.Fatal(err)
+	}
+	for y := range 100 {
+		for x := range 150 {
+			pixel := img.RGBAAt(x, y)
+			if pixel.B > 70 && pixel.B < 140 && pixel.R < 5 && pixel.G < 5 {
+				return
+			}
+		}
+	}
+	t.Fatal("GPU 未将半透明文字与蓝色底图变暗混合")
+}
+
+func TestDarkenCompositesTranslucentBackdropBeforeComparingOnGPU(t *testing.T) {
+	window, err := headless.NewWindow(80, 80)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境：%v", err)
+	}
+	defer window.Release()
+	for _, bitmap := range []bool{false, true} {
+		for _, alpha := range []uint8{128, 255} {
+			page := canvas.New(20, 20)
+			style := canvas.DefaultStyle
+			style.Fill.Color = color.RGBA{R: 200, G: 200, B: 200, A: 255}
+			page.RenderPath(canvas.Rectangle(20, 20), style, canvas.Identity)
+			style.Fill.Color = color.RGBA{A: 128}
+			page.RenderPath(canvas.Rectangle(20, 20), style, canvas.Identity)
+			if bitmap {
+				img := image.NewNRGBA(image.Rect(0, 0, 20, 20))
+				for y := range 20 {
+					for x := range 20 {
+						img.SetNRGBA(x, y, color.NRGBA{R: 150, G: 150, B: 150, A: alpha})
+					}
+				}
+				page.RenderImage(&cimage.DarkenImage{Image: img}, canvas.Identity)
+			} else {
+				ink := canvas.New(20, 20)
+				style.Fill.Color = canvas.ToOpacity(color.NRGBA{R: 150, G: 150, B: 150, A: alpha}, 1)
+				ink.RenderPath(canvas.Rectangle(20, 20), style, canvas.Identity)
+				page.RenderCanvasDarken(ink, canvas.Identity)
+			}
+			var ops op.Ops
+			transform := op.Affine(f32.NewAffine2D(4, 0, 0, 0, 4, 0)).Push(&ops)
+			page.PrepareVectorDisplay().RenderViewTo(New(layout.Context{Ops: &ops}, 20, 20), canvas.Identity)
+			transform.Pop()
+			if err := window.Frame(&ops); err != nil {
+				t.Fatal(err)
+			}
+			got := image.NewRGBA(image.Rect(0, 0, 80, 80))
+			if err := window.Screenshot(got); err != nil {
+				t.Fatal(err)
+			}
+			if actual := got.RGBAAt(40, 40); actual != (color.RGBA{R: 99, G: 99, B: 99, A: 255}) {
+				t.Fatalf("变暗前未正确合成底色：图片=%v，透明度=%d，得到=%v", bitmap, alpha, actual)
+			}
+		}
+	}
+}
+
+func TestDarkenHighColorImageUsesBoundedRasterFallbackOnGPU(t *testing.T) {
+	window, err := headless.NewWindow(80, 80)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境：%v", err)
+	}
+	defer window.Release()
+
+	page := canvas.New(80, 80)
+	style := canvas.DefaultStyle
+	style.Fill.Color = canvas.White
+	page.RenderPath(canvas.Rectangle(80, 80), style, canvas.Identity)
+	ink := image.NewNRGBA(image.Rect(0, 0, 80, 80))
+	for y := range 80 {
+		for x := range 80 {
+			ink.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), A: 255})
+		}
+	}
+	page.RenderImage(&cimage.DarkenImage{Image: ink}, canvas.Identity)
+	display := page.PrepareVectorDisplay()
+	if !display.HasRasterFallback() {
+		t.Fatal("高颜色数 Darken 图片没有启用栅格回退")
+	}
+
+	var ops op.Ops
+	renderer := New(layout.Context{Ops: &ops}, 80, 80)
+	renderer.SetRasterResolution(canvas.DPMM(1))
+	display.RenderViewTo(renderer, canvas.Identity)
+	if err := window.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	got := image.NewRGBA(image.Rect(0, 0, 80, 80))
+	if err := window.Screenshot(got); err != nil {
+		t.Fatal(err)
+	}
+	if pixel := got.RGBAAt(40, 40); pixel.R < 35 || pixel.R > 45 || pixel.G < 35 || pixel.G > 45 || pixel.B > 5 {
+		t.Fatalf("高颜色数 Darken 图片回退后的颜色错误：%v", pixel)
+	}
+}
+
+// 图片和矢量表面的通用叠底应保留底色及透明度，并与 CPU 输出一致。
+func TestMultiplyMatchesCPUColorsOnBlackWhiteAndTransparentPaper(t *testing.T) {
+	window, err := headless.NewWindow(160, 80)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境：%v", err)
+	}
+	defer window.Release()
+	for _, bitmap := range []bool{false, true} {
+		for _, alpha := range []uint8{128, 255} {
+			page := canvas.New(40, 20)
+			style := canvas.DefaultStyle
+			page.RenderPath(canvas.Rectangle(10, 20), style, canvas.Identity)
+			style.Fill.Color = canvas.White
+			page.RenderPath(canvas.Rectangle(10, 20), style, canvas.Identity.Translate(10, 0))
+			ink := color.NRGBA{R: 220, G: 20, B: 20, A: alpha}
+			if bitmap {
+				img := image.NewNRGBA(image.Rect(0, 0, 40, 10))
+				for y := range 10 {
+					for x := range 40 {
+						img.SetNRGBA(x, y, ink)
+					}
+				}
+				m := canvas.Identity.Translate(0, 5)
+				page.RenderImage(&cimage.MultiplyImage{Image: img}, m)
+			} else {
+				seal := canvas.New(40, 10)
+				style.Fill.Color = canvas.ToOpacity(ink, 1)
+				seal.RenderPath(canvas.Rectangle(40, 10), style, canvas.Identity)
+				page.RenderCanvasMultiply(seal, canvas.Identity.Translate(0, 5))
+			}
+			expected := rasterizer.Draw(page, canvas.DPMM(4), canvas.DefaultColorSpace)
+			var ops op.Ops
+			transform := op.Affine(f32.NewAffine2D(4, 0, 0, 0, 4, 0)).Push(&ops)
+			page.PrepareVectorDisplay().RenderViewTo(New(layout.Context{Ops: &ops}, 40, 20), canvas.Identity)
+			transform.Pop()
+			if err := window.Frame(&ops); err != nil {
+				t.Fatal(err)
+			}
+			got := image.NewRGBA(image.Rect(0, 0, 160, 80))
+			if err := window.Screenshot(got); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []image.Point{{20, 40}, {60, 40}, {100, 40}, {100, 10}} {
+				actual, want := got.RGBAAt(p.X, p.Y), expected.RGBAAt(p.X, p.Y)
+				// 无头截图对透明像素返回线性预乘后的编码值，CPU 为标准
+				// sRGB 预乘；透明区域检查覆盖率，纸上颜色逐通道对照。
+				if want.A < 255 {
+					actual.R, actual.G, actual.B = want.R, want.G, want.B
+				}
+				for _, pair := range [][2]uint8{{actual.R, want.R}, {actual.G, want.G}, {actual.B, want.B}, {actual.A, want.A}} {
+					if d := int(pair[0]) - int(pair[1]); d < -2 || d > 2 {
+						t.Fatalf("图片=%v，透明度=%d，位置=%v：GPU=%v，CPU=%v", bitmap, alpha, p, actual, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestVectorMultiplyKeepsFractionalPageEdgesOpaque(t *testing.T) {
+	window, err := headless.NewWindow(161, 121)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境: %v", err)
+	}
+	defer window.Release()
+	scene := canvas.New(40.1, 30.15)
+	ctx := canvas.NewContext(scene)
+	ctx.SetFillColor(canvas.White)
+	ctx.DrawPath(-0.25, -0.25, canvas.Rectangle(40.6, 30.65))
+	seal := canvas.New(10, 10)
+	sealCtx := canvas.NewContext(seal)
+	sealCtx.SetFillColor(canvas.Red)
+	sealCtx.DrawPath(0, 0, canvas.Rectangle(10, 10))
+	scene.RenderCanvasMultiply(seal, canvas.Identity.Translate(10, 10))
+	var ops op.Ops
+	transform := op.Affine(f32.NewAffine2D(4, 0, 0, 0, 4, 0)).Push(&ops)
+	renderer := New(layout.Context{Ops: &ops}, scene.W, scene.H)
+	renderer.SetRasterResolution(canvas.DPMM(4))
+	scene.RenderTo(renderer)
+	transform.Pop()
+	if err := window.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	got := image.NewRGBA(image.Rect(0, 0, 161, 121))
+	if err := window.Screenshot(got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Opaque() {
+		t.Fatal("矢量印章裁剪丢失了小数像素页面的边缘，白底变为半透明")
+	}
+}
+
+// 高倍率下仍直接绘制 0.02 mm 细线；整页 2048 像素回退无法保留此细节。
+func TestVectorMultiplyPreservesFinePathsAtHighZoom(t *testing.T) {
+	window, err := headless.NewWindow(200, 200)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境：%v", err)
+	}
+	defer window.Release()
+	page := canvas.New(400, 300)
+	page.RenderPath(canvas.Rectangle(0.02, 1), canvas.DefaultStyle, canvas.Identity.Translate(100, 100))
+	seal := canvas.New(10, 10)
+	style := canvas.DefaultStyle
+	style.Fill = canvas.Paint{Color: canvas.Red}
+	seal.RenderPath(canvas.Circle(2), style, canvas.Identity.Translate(5, 5))
+	page.RenderCanvasMultiply(seal, canvas.Identity.Translate(95.5, 95.5))
+	display := page.PrepareVectorDisplay()
+	var ops op.Ops
+	transform := op.Affine(f32.NewAffine2D(100, 0, -9960, 0, 100, -19860)).Push(&ops)
+	renderer := New(layout.Context{Ops: &ops}, page.W, page.H)
+	display.RenderViewTo(renderer, canvas.Identity)
+	transform.Pop()
+	if renderer.HasNativeGradients() {
+		t.Fatal("矢量印章意外依赖缩放采样密度")
+	}
+	if err := window.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	got := image.NewRGBA(image.Rect(0, 0, 200, 200))
+	if err := window.Screenshot(got); err != nil {
+		t.Fatal(err)
+	}
+	pixel := got.RGBAAt(40, 90)
+	if pixel.R > 5 || pixel.G > 5 || pixel.B > 5 || pixel.A != 255 {
+		t.Fatalf("高倍率细线未按矢量绘制：%v", pixel)
+	}
+	if pixel := got.RGBAAt(45, 90); pixel.R < 250 || pixel.G > 5 || pixel.B > 5 {
+		t.Fatalf("细线附近印章颜色异常：%v", pixel)
+	}
+}
+
+func TestVectorMultiplyPreservesTransparentPaperAndInkAlpha(t *testing.T) {
+	window, err := headless.NewWindow(160, 160)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境：%v", err)
+	}
+	defer window.Release()
+	page := canvas.New(40, 40)
+	style := canvas.DefaultStyle
+	style.Fill = canvas.Paint{Color: color.RGBA{A: 128}}
+	page.RenderPath(canvas.Rectangle(10, 10), style, canvas.Identity.Translate(10, 10))
+	seal := canvas.New(10, 10)
+	style.Fill = canvas.Paint{Color: color.RGBA{R: 128, A: 128}}
+	seal.RenderPath(canvas.Rectangle(10, 10), style, canvas.Identity)
+	page.RenderCanvasMultiply(seal, canvas.Identity.Translate(5, 5).Scale(2, 2))
+	display := page.PrepareVectorDisplay()
+	for _, paper := range []bool{false, true} {
+		var ops op.Ops
+		if paper {
+			paint.Fill(&ops, color.NRGBA{R: 180, G: 180, B: 180, A: 255})
+		}
+		transform := op.Affine(f32.NewAffine2D(4, 0, 0, 0, 4, 0)).Push(&ops)
+		display.RenderViewTo(New(layout.Context{Ops: &ops}, 40, 40), canvas.Identity)
+		transform.Pop()
+		if err := window.Frame(&ops); err != nil {
+			t.Fatal(err)
+		}
+		got := image.NewRGBA(image.Rect(0, 0, 160, 160))
+		if err := window.Screenshot(got); err != nil {
+			t.Fatal(err)
+		}
+		if paper {
+			if blank := got.RGBAAt(10, 10); blank != (color.RGBA{R: 180, G: 180, B: 180, A: 255}) {
+				t.Fatalf("印章改变了纸张底色：%v", blank)
+			}
+			continue
+		}
+		for _, sample := range []struct {
+			point image.Point
+			alpha int
+		}{
+			{image.Pt(10, 10), 0},
+			{image.Pt(30, 130), 128},
+			{image.Pt(60, 100), 192},
+		} {
+			alpha := int(got.RGBAAt(sample.point.X, sample.point.Y).A)
+			if delta := alpha - sample.alpha; delta < -1 || delta > 1 {
+				t.Fatalf("叠底透明度错误：位置=%v，得到=%d，预期=%d", sample.point, alpha, sample.alpha)
+			}
+		}
 	}
 }
 
@@ -97,6 +405,40 @@ func TestGioMatchesCPUForFillsGradientsAndClippedImages(t *testing.T) {
 			line := canvas.NewTextLine(family.Face(12, canvas.Black), "Hello", canvas.Left)
 			c.RenderClippedText(line, canvas.Identity.Translate(5, 15), canvas.Rectangle(8, 20))
 		}, []image.Point{image.Pt(100, 80), image.Pt(100, 100), image.Pt(20, 20)}},
+		{"红色印章不遮住黑色底字", func(c *canvas.Canvas) {
+			c.RenderPath(canvas.Rectangle(10, 10), canvas.DefaultStyle, canvas.Identity.Translate(10, 10))
+			ink := image.NewNRGBA(image.Rect(0, 0, 10, 10))
+			for y := range 10 {
+				for x := range 10 {
+					ink.SetNRGBA(x, y, color.NRGBA{R: 255, A: 255})
+				}
+			}
+			c.RenderImage(&cimage.MultiplyImage{Image: ink}, canvas.Identity.Translate(5, 5).Scale(2, 2))
+		}, []image.Point{image.Pt(60, 100), image.Pt(30, 130), image.Pt(130, 30)}},
+		{"矢量印章不遮住黑色底字", func(c *canvas.Canvas) {
+			c.RenderPath(canvas.Rectangle(10, 10), canvas.DefaultStyle, canvas.Identity.Translate(10, 10))
+			seal := canvas.New(10, 10)
+			style := canvas.DefaultStyle
+			style.Fill = canvas.Paint{Color: canvas.Red}
+			seal.RenderPath(canvas.Rectangle(10, 10), style, canvas.Identity)
+			c.RenderCanvasMultiply(seal, canvas.Identity.Translate(5, 5).Scale(2, 2))
+		}, []image.Point{image.Pt(60, 100), image.Pt(30, 130), image.Pt(130, 30)}},
+		{"矢量印章保留内部裁剪", func(c *canvas.Canvas) {
+			seal := canvas.New(10, 10)
+			style := canvas.DefaultStyle
+			style.Fill = canvas.Paint{Color: canvas.Red}
+			seal.RenderClippedPath(canvas.Rectangle(10, 10), style, canvas.Identity, canvas.Rectangle(5, 10))
+			c.RenderCanvasMultiply(seal, canvas.Identity.Translate(5, 5).Scale(2, 2))
+		}, []image.Point{image.Pt(30, 130), image.Pt(90, 130)}},
+		{"图片印章保留镜像变换", func(c *canvas.Canvas) {
+			img := image.NewNRGBA(image.Rect(0, 0, 10, 10))
+			for y := range 10 {
+				for x := range 10 {
+					img.SetNRGBA(x, y, color.NRGBA{R: 255, A: 255})
+				}
+			}
+			c.RenderImage(&cimage.MultiplyImage{Image: img}, canvas.Identity.Translate(25, 5).Scale(-2, 2))
+		}, []image.Point{image.Pt(30, 130), image.Pt(90, 130), image.Pt(130, 30)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := canvas.New(40, 40)

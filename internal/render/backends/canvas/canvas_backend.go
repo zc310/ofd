@@ -42,6 +42,26 @@ func newCanvasBackend(ctx *canvas.Context) drawing.DrawContext {
 // Linear/RadialGradient 作为文字着色图案序列化。
 func (b *canvasBackend) ShadingText() bool { return b.vector }
 
+// WithDarken 将文字绘制记录到子场景，由各输出后端在原底图上混合。
+func (b *canvasBackend) WithDarken(draw func()) {
+	target := b.ctx.Renderer
+	recorder, ok := target.(interface {
+		RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix)
+	})
+	if !ok {
+		draw()
+		return
+	}
+	w, h := target.Size()
+	scene := canvas.New(w, h)
+	func() {
+		b.ctx.Renderer = scene
+		defer func() { b.ctx.Renderer = target }()
+		draw()
+	}()
+	recorder.RenderCanvasDarken(scene, canvas.Identity)
+}
+
 func (b *canvasBackend) TemplateSurfaces() bool { return b.vector }
 
 func (b *canvasBackend) DrawTemplateSurface(surface drawing.VectorSurface) bool {
@@ -57,6 +77,22 @@ func (b *canvasBackend) DrawTemplateSurface(surface drawing.VectorSurface) bool 
 	} else {
 		scene.c.RenderViewTo(b.ctx.Renderer, b.CurrentMatrix().Translate(0, scene.c.H).Scale(1, -1))
 	}
+	return true
+}
+
+// DrawSurfaceMultiply 以正片叠底记录矢量表面；其坐标轴与普通模板表面相同。
+func (b *canvasBackend) DrawSurfaceMultiply(surface drawing.VectorSurface) bool {
+	scene, ok := surface.(canvasVectorSurface)
+	if !ok {
+		return false
+	}
+	recorder, ok := b.ctx.Renderer.(interface {
+		RenderCanvasMultiply(scene *canvas.Canvas, matrix canvas.Matrix)
+	})
+	if !ok {
+		return false
+	}
+	recorder.RenderCanvasMultiply(scene.c, b.CurrentMatrix().Translate(0, scene.c.H).Scale(1, -1))
 	return true
 }
 
@@ -170,8 +206,24 @@ func (b *canvasBackend) TextPath(p *geom.Path, x, y float64) {
 func (b *canvasBackend) DrawImage(img image.Image, x, y float64, dpmm float64) {
 	b.ctx.DrawImage(x, y, canvasImage(img), canvas.DPMM(dpmm))
 }
+
+// DrawImageMultiply 记录图片的正片叠底语义，由光栅、PDF 和 SVG 回放时合成。
+func (b *canvasBackend) DrawImageMultiply(img image.Image, x, y float64, dpmm float64) {
+	b.ctx.DrawImage(x, y, &cimage.MultiplyImage{Image: canvasImage(img)}, canvas.DPMM(dpmm))
+}
+
 func (b *canvasBackend) RenderImage(img image.Image, m geom.Matrix) {
 	b.ctx.RenderImage(canvasImage(img), canvas.Matrix(m))
+}
+
+// RenderImageDarken 在原生裁剪或软件掩码之后保留变暗混合标记。
+func (b *canvasBackend) RenderImageDarken(img image.Image, m geom.Matrix, clip *geom.Path) {
+	img = &cimage.DarkenImage{Image: canvasImage(img)}
+	if clip != nil {
+		b.ctx.RenderClippedImage(img, m, clip)
+	} else {
+		b.ctx.RenderImage(img, m)
+	}
 }
 
 // ImageClipper 仅在矢量表面记录图片与局部裁剪路径。

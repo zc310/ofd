@@ -357,6 +357,9 @@ type CtText struct {
 	// CTGraphicUnit 文字图元的通用属性。
 	CTGraphicUnit
 
+	// BlendMode 保留厂商文字混合扩展；GB/T 33190—2016 第11章表45未定义此属性。
+	BlendMode string `xml:"BlendMode,attr,omitempty"`
+
 	// FillColor 文字填充颜色。
 	FillColor *CTColor `xml:"FillColor"`
 	// StrokeColor 文字描边颜色。
@@ -426,6 +429,9 @@ type CtImage struct {
 	Substitution StRefID `xml:"Substitution,attr,omitempty"`
 	// ImageMask 图像蒙版资源标识。
 	ImageMask StRefID `xml:"ImageMask,attr,omitempty"`
+	// BlendMode 保留厂商图像混合扩展；GB/T 33190—2016 第10章表43未定义此属性。
+	// 渲染当前仅兼容显式 Darken，空值保持普通覆盖。
+	BlendMode string `xml:"BlendMode,attr,omitempty"`
 }
 
 // Border 图像边框定义。
