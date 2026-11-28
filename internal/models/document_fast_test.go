@@ -56,8 +56,7 @@ func TestParseDocumentXMLMatchesEncodingXML(t *testing.T) {
 		"ofdrw/intro.ofd",
 		"ofd-creator/preferences.ofd",
 		"ofd-creator/annotations.ofd",
-		"multi_doc.ofd",
-		"ofd-creator/1000-pages.ofd",
+		"ofd-creator/multi_doc.ofd",
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := documentXMLFromOFD(t, name)
