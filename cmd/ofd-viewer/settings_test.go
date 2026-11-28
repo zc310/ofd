@@ -16,12 +16,14 @@ func TestSettingsRoundTripAndMissingFile(t *testing.T) {
 		t.Fatalf("缺省偏好错误: %v %v", initial, err)
 	}
 	want := viewerSettings{Fit: "page", Recent: []string{filepath.Join(t.TempDir(), "文档.ofd")}, Thumbnails: true, Continuous: true, DoublePage: true, HidePageControls: true,
-		Navigation: true, NavigationTab: "bookmarks", Background: "custom", BackgroundCustom: "#12345680"}
+		Navigation: true, NavigationTab: "bookmarks", Background: "custom", BackgroundCustom: "#12345680",
+		WindowWidth: 1000, WindowHeight: 700, WindowMaximized: true}
 	if err := saveSettings(path, want); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadSettings(path)
 	if err != nil || got.Fit != want.Fit || got.Thumbnails != want.Thumbnails || got.Continuous != want.Continuous || got.DoublePage != want.DoublePage || got.HidePageControls != want.HidePageControls ||
+		got.WindowWidth != want.WindowWidth || got.WindowHeight != want.WindowHeight || got.WindowMaximized != want.WindowMaximized ||
 		got.Navigation != want.Navigation || got.NavigationTab != want.NavigationTab || got.Background != want.Background || got.BackgroundCustom != want.BackgroundCustom || !slices.Equal(got.Recent, want.Recent) {
 		t.Fatalf("偏好往返错误: got=%v err=%v", got, err)
 	}
@@ -37,6 +39,24 @@ func TestSettingsRoundTripAndMissingFile(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("最近文件路径应仅用户可读: %v", info.Mode())
+	}
+}
+
+func TestSettingsDiscardInvalidWindowDimensions(t *testing.T) {
+	for _, data := range []string{
+		`{}`,
+		`{"window_width":900}`,
+		`{"window_width":-1,"window_height":700}`,
+		`{"window_width":1e9,"window_height":700}`,
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settings, err := loadSettings(path)
+		if err != nil || settings.WindowWidth != 0 || settings.WindowHeight != 0 {
+			t.Fatalf("无效窗口尺寸未清理：%+v / %v", settings, err)
+		}
 	}
 }
 

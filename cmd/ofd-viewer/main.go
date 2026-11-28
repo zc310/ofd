@@ -71,8 +71,6 @@ func main() {
 			if err := configureViewerFont(th); err != nil {
 				slog.Error("加载默认字体失败", "error", err)
 			}
-			width, height := defaultWindowSize(th)
-			window.Option(app.Title(initialWindowTitle), app.Size(width, height))
 			return run(window, filename, th)
 		}); err != nil {
 			slog.Error("Gio 阅读器退出", "error", err)
@@ -151,6 +149,9 @@ type viewer struct {
 }
 
 func run(window *app.Window, filename string, th *material.Theme) error { //nolint:maintidx // Gio 主事件循环集中协调各后台会话。
+	settings, settingsPath := loadViewerSettings()
+	startup := windowStartup{maximize: rememberWindowGeometry() && settings.WindowMaximized}
+	window.Option(initialWindowOptions(th, settings)...)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fontResults, fontReady := startViewerFont(ctx, window.Invalidate)
@@ -198,7 +199,6 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 	v.openURL = func(uri string) { launchWebURL(ctx, uri, linkResults, window.Invalidate) }
 	v.titlebar.title = initialWindowTitle
 	defer func() { v.sceneLease.release() }()
-	settings, settingsPath := loadViewerSettings()
 	v.applySettings(settings)
 	persist := func() {
 		if settingsPath == "" {
@@ -210,6 +210,13 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 			v.status = "保存阅读偏好失败：" + err.Error()
 		}
 	}
+	var windowMode app.WindowMode
+	var geometryChanged bool
+	defer func() {
+		if geometryChanged {
+			persist()
+		}
+	}()
 	submit := func(req request) {
 		if v.busy {
 			return
@@ -264,8 +271,13 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 				window.Option(app.Decorated(false))
 			}
 		case app.ConfigEvent:
+			windowMode = e.Config.Mode
 			v.titlebar.configure(e.Config)
 		case app.FrameEvent:
+			// 启动时短暂的普通窗口帧不能覆盖待恢复的最大化偏好。
+			if !startup.maximize && recordWindowGeometry(&settings, windowMode, e.Size, e.Metric) {
+				geometryChanged = true
+			}
 			gtx := app.NewContext(&ops, e)
 			select {
 			case result := <-defaultReaderResults:
@@ -466,6 +478,7 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 			}
 			v.updateScrollTitle(previousPage, setTitle)
 			e.Frame(gtx.Ops)
+			startup.afterFrame(e.Size, window.Option)
 			v.scheduleContinuous(submit)
 			if req, ok := v.nextThumbnailRequest(); ok {
 				thumbnailRequests <- req

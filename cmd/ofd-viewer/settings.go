@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"gioui.org/unit"
 )
 
 const (
@@ -28,6 +30,9 @@ type viewerSettings struct {
 	HidePageControls bool     `json:"hide_page_controls"`
 	Background       string   `json:"background"`
 	BackgroundCustom string   `json:"background_custom"`
+	WindowWidth      unit.Dp  `json:"window_width,omitempty"`
+	WindowHeight     unit.Dp  `json:"window_height,omitempty"`
+	WindowMaximized  bool     `json:"window_maximized,omitempty"`
 }
 
 func defaultViewerSettings() viewerSettings {
@@ -81,6 +86,9 @@ func loadSettings(path string) (viewerSettings, error) {
 	}
 	if settings.NavigationTab != "bookmarks" {
 		settings.NavigationTab = "outlines"
+	}
+	if !validWindowSize(settings.WindowWidth, settings.WindowHeight) {
+		settings.WindowWidth, settings.WindowHeight = 0, 0
 	}
 	var recent []string
 	for _, name := range settings.Recent {
