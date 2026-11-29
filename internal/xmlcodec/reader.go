@@ -20,12 +20,17 @@ import (
 // 树不依赖输入切片的生命周期。跨文档移动子树须由调用方补齐命名空间声明。
 func Parse(data []byte) (*etree.Document, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
-	if !utf8.Valid(data) || containsNonXMLRune(string(data)) {
+	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("解析 XML 失败: 输入不是合法的 UTF-8 XML 字符")
 	}
-	for _, c := range data {
+	// XML 1.0 §2.2：在同一次字节扫描中检查控制字符和 U+FFFE/U+FFFF，
+	// 避免将完整输入转换为 string 后再次扫描。
+	for index, c := range data {
 		if c < 0x20 && !xmlSpace(c) {
 			return nil, fmt.Errorf("解析 XML 失败: 非法控制字符 0x%02x", c)
+		}
+		if c == 0xEF && index+2 < len(data) && data[index+1] == 0xBF && (data[index+2] == 0xBE || data[index+2] == 0xBF) {
+			return nil, fmt.Errorf("解析 XML 失败: %w（字节 %d）", errXMLCharacter, index)
 		}
 	}
 	// lexer 会改写属性空白，并在尾部放置哨兵。只复制一次，属性值仍从

@@ -39,7 +39,7 @@ type elementName struct {
 }
 
 // New 从复用池获取 OFD XML 写入器。用完后应调用 Put 归还缓冲区；
-// 若需要长期持有输出，使用 Done。
+// 若需要长期持有输出，使用 Done；Done 已归还写入器，不得再调用 Put。
 func New() *Writer {
 	w := writerPool.Get().(*Writer)
 	w.Reset()
@@ -114,10 +114,11 @@ func (w *Writer) ResetTo(dst io.Writer) {
 	w.dst = dst
 }
 
-// Err 返回分块输出遇到的第一个错误。错误后不再调用底层写入器。
+// Err 返回第一个错误，包括非法 XML 字符和底层写入错误。
+// 错误后不再调用底层写入器。
 func (w *Writer) Err() error { return w.err }
 
-// Finish 关闭剩余元素并写出最后一块，返回第一次写入错误或 io.ErrShortWrite。
+// Finish 关闭剩余元素并写出最后一块，返回 Err；用完后仍需调用 Put 归还写入器。
 func (w *Writer) Finish() error {
 	w.closeElements()
 	if w.dst != nil {
@@ -164,7 +165,7 @@ func (w *Writer) StartElement(name string) {
 
 // StartQualified 开始一个使用指定 XML 名称的扩展元素，不自动添加前缀。
 // name 必须是合法的 XML 名称，例如 ext:Value 或 Value；调用方负责用 Attr
-// 声明所需的命名空间。嵌套的 OFD 元素仍可通过 Start 写入。
+// 声明所需的命名空间。在 OFD 根节点内，嵌套的 OFD 元素仍可通过 Start 写入。
 func (w *Writer) StartQualified(name string) {
 	w.startElement(name, false)
 }

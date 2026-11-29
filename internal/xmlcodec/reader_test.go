@@ -124,6 +124,8 @@ func TestParseReportsMalformedDocuments(t *testing.T) {
 		`<Root>&#x110000;</Root>`, `<Root>&#xD800;</Root>`, `<Root>&#X41;</Root>`,
 		`<Root>]]></Root>`, `<Root><!--bad--comment--></Root>`,
 		`<Root><![CDATA[unterminated</Root>`, "<Root>\x00</Root>", "<Root>\xff</Root>",
+		"<Root>\ufffe</Root>", "<Root>\uffff</Root>", "<Root A=\"\ufffe\"/>",
+		"<!--\uffff--><Root/>", "<?vendor \ufffe?><Root/>",
 		"<1Root/>", "<\u0301Root/>", "<\u037eRoot/>", "<a::Root/>", "<Root:/>",
 		`<?xml?><Root/>`, `<?xml version="1.0"version="1.0"?><Root/>`,
 		`<?xml encoding="UTF-8" version="1.0"?><Root/>`,

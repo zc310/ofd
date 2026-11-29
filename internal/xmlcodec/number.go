@@ -8,7 +8,8 @@ import (
 // numberPrecision 对应 0.0001mm，远低于常见渲染分辨率。
 const numberPrecision = 4
 
-// AppendFloat 追加不使用科学计数法的 OFD 数值，四舍五入到四位小数，
+// AppendFloat 追加不使用科学计数法的 OFD 数值，按最接近值舍入到四位小数，
+// 精确中点取末位为偶数的结果。
 // 去除末尾多余的零并归一化负零。非有限值按 creator 的既有约定写为零。
 func AppendFloat(dst []byte, value float64) []byte {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
