@@ -7,6 +7,10 @@
 
 ## 未发布
 
+## 已发布
+
+### v0.2.3
+
 - **移除 OpenJPEG JPX 解码后端**：移除 `converter.PDFJPXBackend`、
   `PDFJPXBackendGo`、`PDFJPXBackendOpenJPEG` 和 `PDFImportOptions.JPXBackend`；
   Go 调用方请删除该字段，CLI 请移除 `--pdf-jpx-backend`，构建时移除 `-tags openjpeg`。
@@ -20,8 +24,6 @@
 
 - **移除实验性 pdfcpu PDF 写入后端**：从源码构建时请移除 `-tags pdfcpu`；
   PDF 导出统一使用默认 canvas 写入器。PDF 导入及其 pdfcpu 依赖不受影响。
-
-## 已发布
 
 ### v0.2.2
 
