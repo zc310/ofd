@@ -55,7 +55,7 @@ func (w *cancelOutput) Close() error {
 
 func TestConversionsReportCancellationDuringFinalOutput(t *testing.T) {
 	input := conversionOutputFixture(t, 1)
-	for _, format := range []string{"pdf", "png", "jpeg", "svg", "tiff", "text", "markdown", "docx", "html"} {
+	for _, format := range []string{"pdf", "png", "jpeg", "webp", "svg", "tiff", "text", "markdown", "docx", "html"} {
 		for _, parallel := range []bool{false, true} {
 			if parallel && format != "pdf" {
 				continue
@@ -86,7 +86,7 @@ func TestConversionsReportCancellationDuringFinalOutput(t *testing.T) {
 
 func TestImageOutputCallbacksHonorCancellationAndAlwaysClose(t *testing.T) {
 	input := conversionOutputFixture(t, 1)
-	for _, format := range []string{"png", "jpeg", "svg", "tiff"} {
+	for _, format := range []string{"png", "jpeg", "webp", "svg", "tiff"} {
 		for _, onClose := range []bool{false, true} {
 			ctx, cancel := context.WithCancel(t.Context())
 			output := &cancelOutput{cancel: cancel, onClose: onClose}

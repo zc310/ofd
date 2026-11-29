@@ -11,6 +11,7 @@ import (
 func init() {
 	Register(&pngEncoder{})
 	Register(&jpegEncoder{})
+	Register(&webpEncoder{})
 	Register(&svgEncoder{})
 }
 
@@ -38,6 +39,17 @@ func (e *jpegEncoder) Extensions() []string { return []string{".jpg", ".jpeg"} }
 func (e *jpegEncoder) MIME() string         { return "image/jpeg" }
 func (e *jpegEncoder) Encode(input any, output io.Writer, conv *Converter) error {
 	conv.format = "jpeg"
+	return encodeOFD(input, output, conv, encodeDocuments)
+}
+
+type webpEncoder struct{}
+
+func (e *webpEncoder) Name() string         { return "webp" }
+func (e *webpEncoder) Kind() Kind           { return KindImage }
+func (e *webpEncoder) Extensions() []string { return []string{".webp"} }
+func (e *webpEncoder) MIME() string         { return "image/webp" }
+func (e *webpEncoder) Encode(input any, output io.Writer, conv *Converter) error {
+	conv.format = "webp"
 	return encodeOFD(input, output, conv, encodeDocuments)
 }
 
@@ -70,7 +82,7 @@ type nopWriteCloser struct {
 
 func (nopWriteCloser) Close() error { return nil }
 
-// Image 渲染 OFD 文档。输出格式由 PNG、JPG、TIFF、SVG 或 WithFormat 选项决定，
+// Image 渲染 OFD 文档。输出格式由 PNG、JPG、WEBP、TIFF、SVG 或 WithFormat 选项决定，
 // 默认 PNG；输出目标由 Writer 或 ImageWriter 选项提供。
 func Image(ctx context.Context, input interface{}, opts ...Option) error {
 	conv := newConverter(ctx, opts...)

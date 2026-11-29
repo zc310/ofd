@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"github.com/zc310/ofd/internal/testutil"
 	"github.com/zc310/ofd/internal/version"
 	"github.com/zc310/ofd/pkg/converter"
+	"github.com/zc310/ofd/pkg/creator"
+	"golang.org/x/image/webp"
 )
 
 func TestPDFImportFlagsAndFailurePolicies(t *testing.T) {
@@ -431,7 +434,7 @@ func TestRunRejectsInvalidHTMLFormat(t *testing.T) {
 	if err := os.WriteFile(input, []byte("input"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	err := run(&options{input: input, output: filepath.Join(dir, "output.html"), format: "html", htmlFormat: "webp"})
+	err := run(&options{input: input, output: filepath.Join(dir, "output.html"), format: "html", htmlFormat: "invalid"})
 	if err == nil {
 		t.Fatal("run returned nil error for invalid html-format")
 	}
@@ -444,6 +447,92 @@ func TestParseArgsSupportsHTMLFormat(t *testing.T) {
 	}
 	if opts.format != "html" || opts.htmlFormat != "svg" {
 		t.Fatalf("format = %q, htmlFormat = %q, want html/svg", opts.format, opts.htmlFormat)
+	}
+}
+
+func TestWebPFileAndHTMLPageOutput(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.ofd")
+	document, err := creator.Marshal(creator.Document{
+		ID: "webp-single", PageSize: creator.PageSize{Width: 20, Height: 20},
+		Pages: []creator.Page{{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, document, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	imagePath := filepath.Join(dir, "page.webp")
+	for _, args := range [][]string{
+		{"--page", "1", "--dpi", "48", input, imagePath},
+		{"--html-format", "webp", "--dpi", "48", input, filepath.Join(dir, "page.html")},
+	} {
+		opts, err := parseArgs(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run(opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(imagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := webp.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("WebP 无法解码: %v", err)
+	}
+	html, err := os.ReadFile(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(html, []byte("data:image/webp;base64,")) {
+		t.Fatal("HTML 未内嵌 WebP")
+	}
+}
+
+func TestWebPZIPContainsOneImagePerPage(t *testing.T) {
+	dir := t.TempDir()
+	input, err := creator.Marshal(creator.Document{
+		ID: "webp-zip", PageSize: creator.PageSize{Width: 20, Height: 20},
+		Pages: []creator.Page{{}, {}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, target := filepath.Join(dir, "input.ofd"), filepath.Join(dir, "pages.zip")
+	if err := os.WriteFile(source, input, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := parseArgs([]string{"--format", "webp", "--dpi", "48", source, target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(opts); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.OpenReader(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	if len(archive.File) != 2 {
+		t.Fatalf("ZIP 包含 %d 页", len(archive.File))
+	}
+	for i, entry := range archive.File {
+		reader, err := entry.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, decodeErr := webp.Decode(reader)
+		closeErr := reader.Close()
+		if decodeErr != nil || closeErr != nil {
+			t.Fatalf("第 %d 页解码失败: %v, %v", i+1, decodeErr, closeErr)
+		}
+		if !strings.HasSuffix(entry.Name, ".webp") {
+			t.Fatalf("ZIP 条目名 = %q", entry.Name)
+		}
 	}
 }
 
@@ -570,7 +659,7 @@ func TestUsageErrorsAreMarkedAsExitCodeTwo(t *testing.T) {
 		{name: "不支持的输出格式", opts: options{input: input, output: filepath.Join(dir, "o.pdf"), format: "bogus", dpi: 150}},
 		{name: "dpi 越界", opts: options{input: input, output: filepath.Join(dir, "o.pdf"), format: "pdf", dpi: 0}},
 		{name: "page 为负", opts: options{input: input, output: filepath.Join(dir, "o.pdf"), format: "pdf", dpi: 150, page: -1}},
-		{name: "html-format 非法", opts: options{input: input, output: filepath.Join(dir, "o.html"), format: "html", dpi: 150, htmlFormat: "webp"}},
+		{name: "html-format 非法", opts: options{input: input, output: filepath.Join(dir, "o.html"), format: "html", dpi: 150, htmlFormat: "invalid"}},
 		{name: "输入输出同路径", opts: options{input: input, output: input, format: "pdf", dpi: 150}},
 		{name: "批量未指定格式", opts: options{inputDir: dir, outputDir: outputDir, workers: 1}},
 		{name: "批量格式非法", opts: options{inputDir: dir, outputDir: outputDir, format: "bogus", workers: 1}},

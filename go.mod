@@ -7,6 +7,7 @@ require (
 	gioui.org/x v0.10.4-0.20261102211548-77d3e1d5b4e2
 	git.wow.st/gmp/jni v0.0.0-20260821030830-2b2c1e0034f1
 	github.com/ByteArena/poly2tri-go v0.0.0-20170716161910-d102ad91854f
+	github.com/SeriousBug/webp-go-pure v1.2.0
 	github.com/alecthomas/chroma/v3 v3.0.0
 	github.com/andybalholm/brotli v1.3.0
 	github.com/beevik/etree v1.8.1

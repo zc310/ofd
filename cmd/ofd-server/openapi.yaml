@@ -41,7 +41,7 @@ paths:
         query 的 to 仅在 octet-stream 或没有 request 的 multipart 中必填，JSON 请求无需提供。
         OpenAPI 无法表达 query 与媒体类型之间的条件必填关系，客户端需要按提交方式处理。
         query 还接受以下别名（按列出顺序取第一个非空值）：
-        to/output.format/format、kind/output.kind、file_name/output.file_name、dir/output.dir、
+        to/output.format/format、kind/output.kind、html_format/output.html_format、file_name/output.file_name、dir/output.dir、
         input_format/input.format、input_file_name/input.file_name、remote_target/output.remote.target、
         remote_path/output.remote.path、notify_target/notify.target。推荐使用下面列出的短参数。
       parameters:
@@ -67,6 +67,10 @@ paths:
           description: 裸上传的输出种类，省略时同步返回文件；异步请显式指定 dir 或远端种类
           schema:
             $ref: '#/components/schemas/OutputKind'
+        - name: html_format
+          in: query
+          description: HTML 页面的内嵌图片格式；只适用于 HTML 输出
+          schema: {type: string, enum: [png, jpg, webp, svg]}
         - name: file_name
           in: query
           description: 产物基名，不含扩展名
@@ -771,6 +775,10 @@ components:
           minLength: 1
           description: 输出格式名称，从 /v1/formats 获取；stream 不支持逐页图像格式
           example: pdf
+        html_format:
+          type: string
+          enum: [png, jpg, webp, svg]
+          description: HTML 页面的内嵌图片格式，省略时为 png；只适用于 HTML 输出
         file_name:
           type: string
           description: 产物基名，不含扩展名，不能包含路径分隔符；省略时单文件用 output，逐页用 page

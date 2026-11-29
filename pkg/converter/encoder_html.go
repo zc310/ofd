@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/zc310/ofd/internal/media"
+	webpcodec "github.com/zc310/ofd/internal/media/webp"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
 	"github.com/zc310/ofd/internal/render/geom"
@@ -42,7 +43,7 @@ func (e *htmlEncoder) htmlFromDocuments(documents []*render.Document, output io.
 }
 
 // HTML 将 input 中的 OFD 文档转换为单个 HTML 文件。
-// 默认每页使用内嵌 PNG 图片，也可以通过 HTMLJPG 或 HTMLSVG 选择 JPG 或 SVG。
+// 默认每页使用内嵌 PNG 图片，也可以通过 HTMLJPG、HTMLWEBP 或 HTMLSVG 选择格式。
 func HTML(ctx context.Context, input any, output io.Writer, opts ...Option) error {
 	return Encode(ctx, "html", input, output, opts...)
 }
@@ -55,7 +56,7 @@ func htmlDocuments(documents []*render.Document, title string, output io.Writer,
 	if len(pages) == 0 {
 		return errors.New("文档没有页面")
 	}
-	if conv.htmlImageFormat != "png" && conv.htmlImageFormat != "jpg" && conv.htmlImageFormat != "svg" {
+	if conv.htmlImageFormat != "png" && conv.htmlImageFormat != "jpg" && conv.htmlImageFormat != "webp" && conv.htmlImageFormat != "svg" {
 		return fmt.Errorf("不支持的 HTML 页面格式: %s", conv.htmlImageFormat)
 	}
 	start, end, err := pageRange(len(pages), conv.page)
@@ -87,6 +88,20 @@ func htmlDocuments(documents []*render.Document, title string, output io.Writer,
 		} else if conv.htmlImageFormat == "jpg" {
 			if err := encodeHTMLJPG(&data, page, geom.Resolution(conv.dpi)); err != nil {
 				return fmt.Errorf("编码第%d页 JPG 失败: %w", pageInfo.pageNumber, err)
+			}
+		} else if conv.htmlImageFormat == "webp" {
+			if err := validateWebPPageSize(page.Width(), page.Height(), conv.dpi); err != nil {
+				return fmt.Errorf("第%d页: %w", pageInfo.pageNumber, err)
+			}
+			img := page.Rasterize(geom.Resolution(conv.dpi), nil)
+			if err := conv.checkCancelled(); err != nil {
+				return err
+			}
+			if err := webpcodec.Encode(&data, img); err != nil {
+				return fmt.Errorf("编码第%d页 WebP 失败: %w", pageInfo.pageNumber, err)
+			}
+			if err := conv.checkCancelled(); err != nil {
+				return err
 			}
 		} else {
 			if err := encodeHTMLPNG(&data, page, geom.Resolution(conv.dpi)); err != nil {
@@ -145,6 +160,8 @@ func writeHTMLPage(output io.Writer, number int, width, height float64, data []b
 	mimeType := "image/png"
 	if format == "jpg" {
 		mimeType = "image/jpeg"
+	} else if format == "webp" {
+		mimeType = "image/webp"
 	}
 	alt := ""
 	if textLayer == "" {

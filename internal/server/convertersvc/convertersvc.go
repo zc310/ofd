@@ -95,6 +95,8 @@ type Output struct {
 	Kind string `json:"kind"`
 	// Format 输出格式，如 "pdf"、"markdown"、"png"。
 	Format string `json:"format"`
+	// HTMLFormat 选择 HTML 页面图片格式；空值使用转换器默认值。
+	HTMLFormat string `json:"html_format,omitempty"`
 	// FileName 是产物文件名的基名，不含扩展名——扩展名由 Format 决定。
 	//
 	// 为什么给基名而不是完整文件名：扩展名本来就是格式决定的，让调用方也能
@@ -223,6 +225,9 @@ func (s *Service) Run(ctx context.Context, spec Spec) (result Result, runErr err
 	outFormat, ok := serviceOutputFormat(spec.Output.Format)
 	if !ok {
 		return Result{}, fmt.Errorf("%w: 未知输出格式 %s", ErrUnsupported, spec.Output.Format)
+	}
+	if err := ValidateHTMLFormat(spec.Output); err != nil {
+		return Result{}, err
 	}
 	outputKind, err := NormalizeOutputKind(spec.Output.Kind)
 	if err != nil {
@@ -367,6 +372,24 @@ func serviceOutputFormat(name string) (*converter.Format, bool) {
 	return converter.FormatByName(name)
 }
 
+// ValidateHTMLFormat 校验 HTML 内嵌页面格式及其适用范围。
+func ValidateHTMLFormat(output Output) error {
+	format := strings.ToLower(strings.TrimSpace(output.HTMLFormat))
+	if format == "" {
+		return nil
+	}
+	target, ok := serviceOutputFormat(output.Format)
+	if !ok || target.Name != "html" {
+		return fmt.Errorf("%w: html_format 仅适用于 HTML 输出", ErrBadRequest)
+	}
+	switch format {
+	case "png", "jpg", "webp", "svg":
+		return nil
+	default:
+		return fmt.Errorf("%w: html_format 必须是 png、jpg、webp 或 svg", ErrBadRequest)
+	}
+}
+
 func (s *Service) runConvert(ctx context.Context, from, to, input string, output io.Writer,
 	pageWriter func(int) (io.WriteCloser, error), opts ...converter.Option) error {
 	if s.convertOutput != nil {
@@ -468,6 +491,16 @@ func (s *Service) options(spec Spec) []converter.Option {
 	opts := make([]converter.Option, 0, len(s.DefaultOptions)+len(spec.Options)+1)
 	opts = append(opts, s.DefaultOptions...)
 	opts = append(opts, spec.Options...)
+	switch strings.ToLower(strings.TrimSpace(spec.Output.HTMLFormat)) {
+	case "png":
+		opts = append(opts, converter.HTMLPNG())
+	case "jpg":
+		opts = append(opts, converter.HTMLJPG())
+	case "webp":
+		opts = append(opts, converter.HTMLWEBP())
+	case "svg":
+		opts = append(opts, converter.HTMLSVG())
+	}
 	if s.TempDir != "" {
 		opts = append(opts, converter.WithTempDir(s.TempDir))
 	}

@@ -1,6 +1,7 @@
 package convertersvc
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"github.com/zc310/ofd/internal/server/allowlist"
 	"github.com/zc310/ofd/internal/server/transfer"
 	"github.com/zc310/ofd/pkg/converter"
+	"github.com/zc310/ofd/pkg/creator"
+	"golang.org/x/image/webp"
 )
 
 // ofdSample 取一个真实的小型 OFD 作为转换输入。
@@ -247,6 +250,40 @@ func TestRunOFDToPNGDir(t *testing.T) {
 		}
 		if file.Size == 0 {
 			t.Errorf("%s 是空文件", file.Name)
+		}
+	}
+}
+
+func TestRunOFDToWebPDir(t *testing.T) {
+	input, err := creator.Marshal(creator.Document{
+		ID: "server-webp", PageSize: creator.PageSize{Width: 20, Height: 20},
+		Pages: []creator.Page{{}, {}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "pages")
+	result, err := newService(t).Run(t.Context(), Spec{
+		Input:   Input{Kind: InputUpload, FileName: "a.ofd", Bytes: input},
+		Output:  Output{Kind: OutputDir, Format: "webp", Dir: dir},
+		Options: []converter.Option{converter.DPI(48)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MIME != "image/webp" || len(result.Files) != 2 {
+		t.Fatalf("WebP 输出 = %+v", result)
+	}
+	for _, file := range result.Files {
+		data, err := os.ReadFile(filepath.Join(dir, file.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(file.Name, ".webp") {
+			t.Fatalf("WebP 文件名 = %q", file.Name)
+		}
+		if _, err := webp.Decode(bytes.NewReader(data)); err != nil {
+			t.Fatalf("WebP 解码失败: %v", err)
 		}
 	}
 }

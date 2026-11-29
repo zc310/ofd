@@ -354,6 +354,9 @@ func (s *Server) buildJob(request *submitRequest) (*jobstore.Job, error) {
 	if request.Output.Format == "" {
 		return nil, &requestError{kind: "invalid_request", status: http.StatusBadRequest, msg: "output.format 不能为空"}
 	}
+	if err := convertersvc.ValidateHTMLFormat(request.Output); err != nil {
+		return nil, &requestError{kind: "invalid_request", status: http.StatusBadRequest, msg: err.Error()}
+	}
 	// 文件名在这里就拒掉，而不是等转换跑完才失败：非法文件名是请求本身的问题，
 	// 让它占一个队列位置再报 failed 是白排队。完整规则见 convertersvc。
 	if err := convertersvc.ValidateOutputFileName(request.Output.FileName); err != nil {

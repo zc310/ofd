@@ -170,10 +170,11 @@ func requestFromQuery(r *http.Request, data []byte, fallbackFileName string) (*s
 			Bytes:    data,
 		},
 		Output: convertersvc.Output{
-			Kind:     firstQuery(q.Get("kind"), q.Get("output.kind")),
-			Format:   outputFormat,
-			FileName: firstQuery(q.Get("file_name"), q.Get("output.file_name")),
-			Dir:      firstQuery(q.Get("dir"), q.Get("output.dir")),
+			Kind:       firstQuery(q.Get("kind"), q.Get("output.kind")),
+			Format:     outputFormat,
+			HTMLFormat: firstQuery(q.Get("html_format"), q.Get("output.html_format")),
+			FileName:   firstQuery(q.Get("file_name"), q.Get("output.file_name")),
+			Dir:        firstQuery(q.Get("dir"), q.Get("output.dir")),
 			Remote: convertersvc.RemoteOutput{
 				Target: firstQuery(q.Get("remote_target"), q.Get("output.remote.target")),
 				Path:   firstQuery(q.Get("remote_path"), q.Get("output.remote.path")),

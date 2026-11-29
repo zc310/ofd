@@ -94,7 +94,7 @@ func TestPageRasterizedOnceForFileAndImageWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, format := range []string{"png", "jpeg"} {
+	for _, format := range []string{"png", "jpeg", "webp"} {
 		for _, thumbnail := range []int{0, 8} {
 			page := &countedRasterSurface{VectorSurface: surface}
 			conv := newConverter(t.Context(), WithFormat(format), DPI(25.4), Thumbnail(thumbnail),

@@ -62,6 +62,9 @@ func PNGCompressionLevel(level int) Option {
 // JPG 设置为JPEG格式
 func JPG() Option { return WithFormat("jpeg") }
 
+// WEBP 设置为 WebP 格式；使用质量 90 的有损编码并保留透明通道。
+func WEBP() Option { return WithFormat("webp") }
+
 // ImageOCR 设置图片导入时是否启用 OCR。默认关闭。
 func ImageOCR(enabled bool) Option {
 	return func(c *Converter) { c.imageOCREnabled = enabled }
@@ -91,6 +94,13 @@ func HTMLPNG() Option {
 func HTMLJPG() Option {
 	return func(c *Converter) {
 		c.htmlImageFormat = "jpg"
+	}
+}
+
+// HTMLWEBP 设置 HTML 页面使用内嵌 WebP 图片，质量为 90，保留透明通道。
+func HTMLWEBP() Option {
+	return func(c *Converter) {
+		c.htmlImageFormat = "webp"
 	}
 }
 
@@ -291,8 +301,8 @@ func WithPassword(password string) Option {
 	}
 }
 
-// RasterBackend 指定 PNG/JPG 输出使用的栅格后端名（如 "canvas"）。
-// 仅对 PNG/JPEG 生效；空字符串表示使用 canvas 矢量
+// RasterBackend 指定 PNG/JPG/WebP 输出使用的栅格后端名（如 "canvas"）。
+// 仅对 PNG/JPEG/WebP 生效；空字符串表示使用 canvas 矢量
 // 表面光栅化（默认）。使用其他后端需要先注册相应工厂。
 func RasterBackend(name string) Option {
 	return func(c *Converter) { c.rasterBackend = name }

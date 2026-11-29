@@ -52,6 +52,7 @@ func TestFormatRegistryCoversAllEncoders(t *testing.T) {
 		"markdown": KindDocument,
 		"png":      KindImage,
 		"jpeg":     KindImage,
+		"webp":     KindImage,
 		"tiff":     KindImage,
 		"svg":      KindImage,
 	}
@@ -113,6 +114,7 @@ func TestFormatRegistryResolvesAliasesAndExtensions(t *testing.T) {
 		"PNG":       "png",
 		".jpg":      "jpeg",
 		".jpeg":     "jpeg",
+		".webp":     "webp",
 		".tif":      "tiff",
 		".tiff":     "tiff",
 		".md":       "markdown",
@@ -126,7 +128,7 @@ func TestFormatRegistryResolvesAliasesAndExtensions(t *testing.T) {
 			t.Fatalf("FormatByExtension(%q) = %v, %v; want %s", ext, format, ok, want)
 		}
 	}
-	if !IsImageFormat("png") || !IsImageFormat("jpg") || IsImageFormat("pdf") {
+	if !IsImageFormat("png") || !IsImageFormat("jpg") || !IsImageFormat("webp") || IsImageFormat("pdf") {
 		t.Fatal("IsImageFormat 未按 Kind 区分图像与文档格式")
 	}
 }
@@ -139,6 +141,7 @@ func TestEncodeDispatchesByFormatName(t *testing.T) {
 		{"png", []byte{0x89, 'P', 'N', 'G'}},
 		{"jpg", []byte{0xFF, 0xD8}},
 		{"jpeg", []byte{0xFF, 0xD8}},
+		{"webp", []byte("RIFF")},
 		{"tiff", []byte{'I', 'I', 42, 0}},
 	}
 	for _, tc := range cases {
@@ -199,8 +202,8 @@ func TestEncodeTIFFWritesMultipageDocument(t *testing.T) {
 
 func TestEncodeRejectsUnknownFormatAndMissingImageOutput(t *testing.T) {
 	fixture := filepath.Clean(formatFixture)
-	if err := Encode(ctxTODO, "webp", fixture, &bytes.Buffer{}); err == nil {
-		t.Fatal("Encode(ctxTODO, webp) 期望返回错误")
+	if err := Encode(ctxTODO, "unknown", fixture, &bytes.Buffer{}); err == nil {
+		t.Fatal("Encode(ctxTODO, unknown) 期望返回错误")
 	}
 	if err := Encode(ctxTODO, "png", fixture, nil); err == nil {
 		t.Fatal("Encode(ctxTODO, png, nil) 期望返回未设置图像输出参数错误")

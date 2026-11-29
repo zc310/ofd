@@ -18,7 +18,7 @@ type Converter struct {
 	permissionPolicy permission.Policy
 	permissionScopes []permissionScope
 	dpi              geom.Resolution
-	format           string // png, jpeg, svg, eps, tex
+	format           string // png, jpeg, webp, svg, tiff
 	imageOCREnabled  bool
 	imageOCRLanguage string
 	imageOCREngine   ocr.Engine
@@ -26,9 +26,9 @@ type Converter struct {
 	inputPassword       string
 	pdfImportOptions    PDFImportOptions
 	csvImportOptions    CSVImportOptions
-	rasterBackend       string // 非空时 PNG/JPG 走指定栅格后端
+	rasterBackend       string // 非空时 PNG/JPG/WebP 走指定栅格后端
 	pngCompressionLevel int
-	htmlImageFormat     string // png, svg
+	htmlImageFormat     string // png, jpg, webp, svg
 	bgColor             color.Color
 	page                int
 	thumbnail           int

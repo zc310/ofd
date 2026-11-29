@@ -316,7 +316,8 @@ scrape_configs:
   },
   "output": {
     "kind": "stream",         // "stream" | "dir"
-    "format": "pdf",          // 也支持 ofd、text、markdown、docx、html、图片等
+    "format": "html",         // 也支持 ofd、pdf、text、markdown、docx、图片等
+    "html_format": "webp",    // 仅 HTML 输出可选；省略时为 png
     "dir": "out/sub",        // 可选，配置的 output_dir 之下的相对子路径
     "file_name": "INV-2026-0815",  // 可选，产物文件名的基名，不含扩展名
     "remote": {"target": "minio", "path": "incoming/2026/08"}  // 仅远端 kind
@@ -359,6 +360,10 @@ URL 输入仅接受白名单允许的 HTTP/HTTPS 主机，配置方式见[URL �
 `stream` 仅适用于可以生成单个文件的输出格式，逐页图像格式应使用 `dir` 或远程输出。
 详细规则见下文 [`stream` 是同步的，`dir` 才是异步的](#stream-是同步的dir-才是异步的)。
 
+OFD 转 HTML 时，`output.html_format` 可选择 `png`、`jpg`、`webp` 或 `svg`，
+默认 `png`。WebP 使用固定质量 90 的有损编码并保留透明通道；HTML 文字层仍可搜索。
+独立 WebP 输出使用 `output.format: "webp"`，按页输出到目录或远端目标。
+
 #### 提交方式
 
 除 JSON 外，`POST /v1/convert` 还接受两种更适合大文件的请求体：
@@ -387,7 +392,7 @@ curl -sS -H "$AUTH" -H 'Content-Type: application/octet-stream' \
      'http://127.0.0.1:9705/v1/convert?to=pdf&kind=dir&file_name=result'
 ```
 
-支持的 query 参数：`to`（必填，输出格式）、`kind`、`file_name`、`dir`、
+支持的 query 参数：`to`（必填，输出格式）、`kind`、`html_format`、`file_name`、`dir`、
 `input_format`、`input_file_name`、`remote_target`、`remote_path`、
 `notify_target`、`notify_events`（逗号分隔）、`high_priority`。复杂通知、
 远端目标或显式指定输入格式时，建议改用 JSON 或 multipart 的 `request` 字段。
@@ -660,6 +665,8 @@ Go 调用方需空白导入 `pkg/converter/import/zip`，然后使用
 
 `Dockerfile` 默认使用 `ubuntu:latest` 运行镜像，LibreOffice 版本随其软件源更新，已装 LibreOffice（Office 文档）、
 Chrome（HTML）和 `xpstopdf`（XPS），heavy 通道开箱可用。
+镜像中的 WebP 编码使用系统 `libwebp`；常规 Go 构建使用纯 Go 编码器。
+两种编码器的压缩结果和体积可能不同，均使用有损质量 90。
 
 ```bash
 docker build -f cmd/ofd-server/Dockerfile -t ofd-server:0.1.2 .

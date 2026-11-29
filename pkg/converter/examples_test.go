@@ -154,6 +154,18 @@ func ExampleJPG() {
 	// Output: true
 }
 
+func ExampleWEBP() {
+	var output bytes.Buffer
+	err := converter.Image(context.Background(), "../../testdata/ofd-creator/helloworld.ofd",
+		converter.WEBP(), converter.Page(1), converter.DPI(48),
+		converter.Writer(func(int) (io.WriteCloser, error) {
+			return exampleBufferWriteCloser{Buffer: &output}, nil
+		}))
+	fmt.Println(err == nil && bytes.HasPrefix(output.Bytes(), []byte("RIFF")) &&
+		bytes.Contains(output.Bytes()[:min(output.Len(), 16)], []byte("WEBP")))
+	// Output: true
+}
+
 func ExampleSVG() {
 	// 转换入口的第一个参数是取消信号；命令行工具通常用 context.Background()，
 	// 长任务应传入带超时的 context。
@@ -236,6 +248,14 @@ func ExampleHTMLJPG() {
 	var output bytes.Buffer
 	err := converter.HTML(ctx, "../../testdata/ofd-creator/helloworld.ofd", &output, converter.HTMLJPG(), converter.Page(1))
 	fmt.Println(err == nil && bytes.Contains(output.Bytes(), []byte("data:image/jpeg;base64,")))
+	// Output: true
+}
+
+func ExampleHTMLWEBP() {
+	var output bytes.Buffer
+	err := converter.HTML(context.Background(), "../../testdata/ofd-creator/helloworld.ofd",
+		&output, converter.HTMLWEBP(), converter.Page(1), converter.DPI(48))
+	fmt.Println(err == nil && bytes.Contains(output.Bytes(), []byte("data:image/webp;base64,")))
 	// Output: true
 }
 

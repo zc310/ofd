@@ -11,6 +11,7 @@ import (
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
 	"github.com/zc310/ofd/pkg/spec"
+	"golang.org/x/image/webp"
 )
 
 func TestHTMLDocumentsEmbedsPNGPage(t *testing.T) {
@@ -63,6 +64,31 @@ func TestHTMLDocumentsEmbedsJPGPage(t *testing.T) {
 	}
 	if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
 		t.Fatalf("embedded JPG cannot be decoded: %v", err)
+	}
+}
+
+func TestHTMLWebPEmbedsDecodablePageAndKeepsTextLayer(t *testing.T) {
+	var output bytes.Buffer
+	if err := HTML(t.Context(), conversionOutputFixture(t, 1), &output, HTMLWEBP(), Page(1), DPI(48)); err != nil {
+		t.Fatal(err)
+	}
+	content := output.String()
+	marker := "data:image/webp;base64,"
+	start := strings.Index(content, marker)
+	if start < 0 {
+		t.Fatal("HTML 未内嵌 WebP")
+	}
+	encoded := content[start+len(marker):]
+	encoded = encoded[:strings.IndexByte(encoded, '"')]
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := webp.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("内嵌 WebP 无法解码: %v", err)
+	}
+	if !strings.Contains(content, `<div class="text-layer">`) || !strings.Contains(content, "Cancel test") {
+		t.Fatal("WebP 页面应保留可搜索的文字层")
 	}
 }
 

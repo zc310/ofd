@@ -39,7 +39,7 @@
 | 输出 | Go 入口 | 输出特点 |
 |---|---|---|
 | PDF | `converter.PDF` | 按支持范围保留页面尺寸、文字和矢量内容。 |
-| PNG/JPG/TIFF/SVG | `converter.Image` | 配合格式选项及 `Writer` 或 `ImageWriter` 输出；TIFF 写成单个多页文件。 |
+| PNG/JPG/WebP/TIFF/SVG | `converter.Image` | 配合格式选项及 `Writer` 或 `ImageWriter` 输出；TIFF 写成单个多页文件。 |
 | 纯文本 | `converter.Text` | 按页面位置聚行，用空格近似对齐列，页间使用分页符 `\f`。 |
 | Markdown | `converter.Markdown` | 识别段落与标题，转义特殊字符，有文字的页面间使用 `---`；可选表格识别。 |
 | DOCX | `converter.DOCX` | 输出可编辑段落、表格和图片，版面由 Word 重新排版。 |
@@ -56,6 +56,7 @@ err := converter.PDF(ctx, input, output, converter.Page(1))
 | `Page(n)` | 从 **1** 开始，按多文档体合并后的全局页码选页。 |
 | `DPI(dpi)` | 控制栅格输出分辨率。库默认 96 DPI、透明背景；CLI 默认 150 DPI、白色背景。 |
 | `PNGCompressionLevel(level)` | PNG 无损压缩级别：1 优先速度，9 优先压缩率，默认 0 使用编码器的默认级别。 |
+| `WEBP()` / `HTMLWEBP()` | 导出 WebP 页面或将其内嵌到 HTML；使用固定质量 90 的有损编码并保留透明通道。 |
 | `PDFLossyImages(true)` | 允许 OFD 转 PDF 时将图片颜色数据编码为 JPEG；默认关闭。 |
 | `Writer` / `ImageWriter` | `Image` 必须配置的输出回调，分别提供编码流或解码后的图像。 |
 

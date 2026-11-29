@@ -48,6 +48,8 @@ func TestImageDocumentsPropagateWriterErrors(t *testing.T) {
 	}{
 		{name: "canvas_png", format: PNG()},
 		{name: "canvas_jpg", format: JPG()},
+		{name: "canvas_webp", format: WEBP()},
+		{name: "raster_webp", format: WEBP(), backend: "canvas"},
 		{name: "canvas_svg", format: SVG()},
 	} {
 		t.Run(output.name, func(t *testing.T) {

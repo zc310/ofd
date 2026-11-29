@@ -43,7 +43,7 @@ import (
 	// 注册 XPS→PDF/OFD 导入器（依赖外部 xpstopdf）。
 	_ "github.com/zc310/ofd/pkg/converter/import/xps"
 
-	// 注册可选栅格后端，供 --raster-backend 选择（PNG/JPG）。
+	// 注册可选栅格后端，供 --raster-backend 选择（PNG/JPG/WebP）。
 	_ "github.com/zc310/ofd/internal/render/backends/canvas"
 )
 
@@ -58,6 +58,7 @@ var (
 	ErrInvalidFormat   = errors.New("不支持的输出格式")
 	ErrNoInput         = errors.New("未指定输入文件")
 	ErrInputOutputSame = errors.New("输入文件和输出路径不能相同")
+	errHTMLFormat      = errors.New("html-format 必须是 png、jpg、webp 或 svg")
 	// ErrUsage 标记参数与配置错误，用来和转换执行失败区分：前者是命令没写对，
 	// 退出码 2；后者是文档没转出来，退出码 1。批量模式里逐个文件的转换失败
 	// 仍按 1 处理，不受这个哨兵影响。
@@ -235,14 +236,14 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVarP(&output, "output", "o", "", "输出文件路径或目录，多页 PNG/JPEG 等图像可为 .zip 文件或目录，TIFF 始终为单个文件")
 	flags.StringVar(&opts.inputDir, "input-dir", "", "批量转换的输入目录")
 	flags.StringVar(&opts.outputDir, "output-dir", "", "批量转换的输出目录")
-	flags.StringVar(&format, "format", "", "输出格式: ofd, pdf, docx, txt, md, markdown, html, png, jpg, tiff, svg")
+	flags.StringVar(&format, "format", "", "输出格式: ofd, pdf, docx, txt, md, markdown, html, png, jpg, webp, tiff, svg")
 	flags.StringVar(&opts.from, "from", "", "输入格式（可选）: eml, svg, csv, tsv, pdf, xps, md, docx, doc, odt, rtf, wps, pptx, xlsx, mhtml, html 等；缺省按输入文件扩展名推断")
-	flags.StringVar(&opts.htmlFormat, "html-format", opts.htmlFormat, "HTML 页面格式: png, jpg, svg")
+	flags.StringVar(&opts.htmlFormat, "html-format", opts.htmlFormat, "HTML 页面格式: png, jpg, webp, svg")
 	flags.BoolVar(&opts.noHTMLTextLayer, "no-html-text-layer", false, "OFD 转 HTML 时不输出透明文字层（默认输出，文字因此可选中、可查找、可朗读）")
 	flags.IntVar(&opts.dpi, "dpi", opts.dpi, "输出分辨率 (1-1200)")
 	flags.IntVar(&opts.pngCompressionLevel, "png-compression-level", 0, "PNG 无损压缩级别 (1-9；1 优先速度，9 优先压缩率；0 使用编码器默认级别)")
 	flags.BoolVar(&opts.pdfLossyImages, "pdf-lossy-images", false, "OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 75），透明蒙版仍无损保存；默认关闭")
-	flags.StringVar(&opts.rasterBackend, "raster-backend", "", "PNG/JPG 栅格后端: canvas；缺省 canvas(矢量表面光栅化)")
+	flags.StringVar(&opts.rasterBackend, "raster-backend", "", "PNG/JPG/WebP 栅格后端: canvas；缺省 canvas(矢量表面光栅化)")
 	flags.IntVar(&opts.page, "page", opts.page, "指定全局页码 (从 1 开始)，0 表示全部文档体页面")
 	flags.StringVar(&opts.bg, "bg", opts.bg, "背景颜色: transparent, white, black")
 	flags.BoolVar(&opts.dir, "dir", opts.dir, "不压缩，将多页图片直接保存到输出目录下的多个文件")
@@ -443,8 +444,8 @@ func runSingle(opts *options) error {
 	}
 	if format == "html" {
 		htmlFormat := strings.ToLower(strings.TrimSpace(opts.htmlFormat))
-		if htmlFormat != "png" && htmlFormat != "jpg" && htmlFormat != "svg" {
-			return usageError(errors.New("html-format 必须是 png、jpg 或 svg"))
+		if htmlFormat != "png" && htmlFormat != "jpg" && htmlFormat != "webp" && htmlFormat != "svg" {
+			return usageError(errHTMLFormat)
 		}
 		opts.htmlFormat = htmlFormat
 	}
@@ -506,8 +507,8 @@ func runBatch(opts *options) error {
 	}
 	if format == "html" {
 		htmlFormat := strings.ToLower(strings.TrimSpace(opts.htmlFormat))
-		if htmlFormat != "png" && htmlFormat != "jpg" && htmlFormat != "svg" {
-			return usageError(errors.New("html-format 必须是 png、jpg 或 svg"))
+		if htmlFormat != "png" && htmlFormat != "jpg" && htmlFormat != "webp" && htmlFormat != "svg" {
+			return usageError(errHTMLFormat)
 		}
 	}
 	// 批量模式的目录级校验同样是命令写错了，退出码 2；单个文件转换失败仍然
@@ -974,6 +975,8 @@ func convertToHTML(opts *options) error {
 		option = append(option, converter.HTMLSVG())
 	} else if opts.htmlFormat == "jpg" {
 		option = append(option, converter.HTMLJPG())
+	} else if opts.htmlFormat == "webp" {
+		option = append(option, converter.HTMLWEBP())
 	} else {
 		option = append(option, converter.HTMLPNG())
 	}

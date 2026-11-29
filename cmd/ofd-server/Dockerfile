@@ -21,8 +21,7 @@
 #   docker run --platform linux/arm64 ...
 
 # ---------------------------------------------------------------- 构建阶段
-# CGO_ENABLED=0：cmd/ofd-server 不需要 cgo 依赖（已验证），静态二进制可以
-# 直接放进 Ubuntu 运行阶段，不必带 Go 工具链或 glibc 兼容问题。
+# Docker 版启用 libwebp 编码加速；其他构建继续使用纯 Go 编码器。
 FROM golang:latest AS builder
 
 ENV CGO_ENABLED=0 \
@@ -30,6 +29,9 @@ ENV CGO_ENABLED=0 \
     GOFLAGS=-trimpath
 
 WORKDIR /src
+
+RUN apt-get update && apt-get install -y --no-install-recommends libwebp-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 # 先只拷贝依赖清单，依赖层可跨源码改动复用缓存。
 COPY go.mod go.sum ./
@@ -46,7 +48,7 @@ COPY . .
 # 加 -X main.applicationVersion。
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -ldflags "-s -w" -o /out/ofd-server ./cmd/ofd-server
+    CGO_ENABLED=1 go build -tags ofd_libwebp -trimpath -ldflags "-s -w" -o /out/ofd-server ./cmd/ofd-server
 
 # ---------------------------------------------------------------- 运行阶段
 # 跟随 Ubuntu latest 标签，使用对应软件源中的 LibreOffice 版本。
@@ -83,6 +85,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libreoffice-core \
         libreoffice-impress \
         libreoffice-writer \
+        libwebp7 \
         tzdata \
         unzip \
         tesseract-ocr tesseract-ocr-chi-sim  tesseract-ocr-chi-sim-vert tesseract-ocr-chi-tra tesseract-ocr-chi-tra-vert \

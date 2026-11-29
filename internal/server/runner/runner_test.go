@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,6 +67,36 @@ func requestFor(t *testing.T, to string, body []byte) []byte {
 		t.Fatal(err)
 	}
 	return request
+}
+
+func TestSpecFromJobRestoresHTMLPageFormat(t *testing.T) {
+	dir := t.TempDir()
+	raw, err := json.Marshal(map[string]any{
+		"input":  map[string]any{"kind": "upload", "file_name": "a.ofd", "bytes": ofdBytes(t)},
+		"output": map[string]any{"kind": "dir", "format": "html", "html_format": "webp", "dir": dir},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := &jobstore.Job{Request: raw}
+	spec, err := specFromJob(job)
+	if err != nil || spec.Output.HTMLFormat != "webp" {
+		t.Fatalf("恢复 HTML 格式 = %q, %v", spec.Output.HTMLFormat, err)
+	}
+	result, err := convertersvc.New(t.TempDir(), nil).Run(t.Context(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 {
+		t.Fatalf("HTML 输出文件数 = %d", len(result.Files))
+	}
+	output, err := os.ReadFile(filepath.Join(dir, result.Files[0].Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(output), "data:image/webp;base64,") {
+		t.Fatal("恢复后的异步任务未生成 WebP HTML")
+	}
 }
 
 func enqueueOfd(t *testing.T, store *jobstore.Store, id, to, notifyTarget string) {

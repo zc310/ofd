@@ -10,18 +10,32 @@ import (
 	"github.com/kovidgoyal/imaging"
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/internal/media"
+	webpcodec "github.com/zc310/ofd/internal/media/webp"
 	"github.com/zc310/ofd/internal/render"
+	"github.com/zc310/ofd/internal/render/geom"
 )
 
+var errWebPMissingPageArea = errors.New("页面缺少物理区域")
+
+func validateWebPPageSize(width, height float64, dpi geom.Resolution) error {
+	for _, length := range []float64{width, height} {
+		pixels := length * dpi.DPMM()
+		if !(pixels > 0) || pixels > webpcodec.MaxDimension {
+			return webpcodec.ErrDimensions
+		}
+	}
+	return nil
+}
+
 // useRasterBackend 判断当前配置是否应把位图输出交给可替换的栅格后端：
-// 仅当显式设置了 RasterBackend 且输出为 PNG/JPEG/TIFF 时启用；矢量格式
+// 仅当显式设置了 RasterBackend 且输出为 PNG/JPEG/WebP/TIFF 时启用；矢量格式
 // （SVG）仍走 VectorSurface。
 func (c *Converter) useRasterBackend() bool {
 	if c.rasterBackend == "" {
 		return false
 	}
 	switch c.format {
-	case "png", "jpeg", "jpg", "tiff":
+	case "png", "jpeg", "jpg", "webp", "tiff":
 		return true
 	default:
 		return false
@@ -39,6 +53,11 @@ func (c *Converter) renderPage(pageNumber int, page render.VectorSurface, reusab
 	}
 	if err := c.checkCancelled(); err != nil {
 		return err
+	}
+	if c.format == "webp" && c.fileWriter != nil {
+		if err := validateWebPPageSize(page.Width(), page.Height(), c.dpi); err != nil {
+			return fmt.Errorf("第%d页: %w", pageNumber, err)
+		}
 	}
 	if c.fileWriter != nil {
 		w, createErr := c.fileWriter(pageNumber)
@@ -70,6 +89,14 @@ func (c *Converter) renderPage(pageNumber int, page render.VectorSurface, reusab
 				return err
 			}
 			if err := jpeg.Encode(output, img, &jpeg.Options{Quality: 90}); err != nil {
+				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
+			}
+		case "webp":
+			img := rasterize()
+			if err := c.checkCancelled(); err != nil {
+				return err
+			}
+			if err := webpcodec.Encode(output, img); err != nil {
 				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
 			}
 		default:
@@ -121,6 +148,10 @@ func (c *Converter) renderRasterPage(pageNumber int, img image.Image) (err error
 		switch c.format {
 		case "png":
 			if err := media.EncodePNGLevel(output, img, c.pngCompressionLevel); err != nil {
+				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
+			}
+		case "webp":
+			if err := webpcodec.Encode(output, img); err != nil {
 				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
 			}
 		default: // jpeg / jpg
@@ -195,9 +226,26 @@ func (c *Converter) renderDocuments(documents []*render.Document) error {
 		if err := c.checkCancelled(); err != nil {
 			return err
 		}
-		// PNG/JPEG 指定了栅格后端时直接经 RasterizePage 取图，跳过 canvas
+		// PNG/JPEG/WebP 指定了栅格后端时直接经 RasterizePage 取图，跳过 canvas
 		// 矢量表面的创建与光栅化。
 		if c.useRasterBackend() {
+			if c.format == "webp" && c.fileWriter != nil {
+				lease, err := page.page.AcquireLease()
+				if err != nil {
+					return fmt.Errorf("读取第%d页失败: %w", page.pageNumber, err)
+				}
+				content := lease.Content()
+				if content == nil || content.Area == nil {
+					lease.Release()
+					return fmt.Errorf("第%d页: %w", page.pageNumber, errWebPMissingPageArea)
+				}
+				box := content.Area.PhysicalBox
+				err = validateWebPPageSize(box.Width, box.Height, c.dpi)
+				lease.Release()
+				if err != nil {
+					return fmt.Errorf("第%d页: %w", page.pageNumber, err)
+				}
+			}
 			img, err := page.document.RasterizePage(page.document.Pages[page.pageIndex], c.rasterBackend, c.dpi, reusable)
 			if err != nil {
 				return fmt.Errorf("处理第%d页失败: %w", page.pageNumber, err)

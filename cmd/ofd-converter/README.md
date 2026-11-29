@@ -42,13 +42,13 @@ ofd-converter --help
 | `-o`, `-output`        | 输出文件路径或目录，多页图片时可为 `.zip` 文件或目录                                                                                                  |
 | `-input-dir`           | 批量转换的输入目录；需要同时指定 `-output-dir`                                                                                                        |
 | `-output-dir`          | 批量转换的输出目录；保留输入目录的相对路径结构                                                                                                        |
-| `-format`              | 输出格式: `ofd`, `pdf`, `docx`, `txt`, `md`, `markdown`, `html`, `png`, `jpg`, `tiff`, `svg`                                            |
+| `-format`              | 输出格式: `ofd`, `pdf`, `docx`, `txt`, `md`, `markdown`, `html`, `png`, `jpg`, `webp`, `tiff`, `svg` |
 | `--pdf-lossy-images`   | OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 `75`），透明蒙版仍无损保存；默认关闭，不改变文字和矢量图形 |
 | `-from`                | 输入格式（可选）: `eml`, `svg`, `csv`, `tsv`, `png`, `jpg`, `tiff`, `pdf`, `xps`, `md`, `docx`, `doc`, `odt`, `rtf`, `wps`, `pptx`, `xlsx`, `mhtml`, `html` 等；缺省按输入文件扩展名推断 |
-| `-html-format`         | HTML 页面格式: `png`, `jpg` 或 `svg`，默认 `png`                                                                                                      |
+| `-html-format`         | HTML 页面格式: `png`, `jpg`, `webp` 或 `svg`，默认 `png` |
 | `-dpi`                 | 输出分辨率 (1-1200)，默认 150                                                                                                                         |
 | `-png-compression-level` | PNG 无损压缩级别 `1-9`；`1` 优先速度，`9` 优先压缩率，默认 `0` 使用编码器的默认级别 |
-| `-raster-backend`      | PNG/JPG 栅格后端：`canvas`（默认） |
+| `-raster-backend`      | PNG/JPG/WebP 栅格后端：`canvas`（默认） |
 | `-page`                | 指定全局页码 (从 1 开始)，0 表示全部文档体的页面；仅对 OFD 输入的 PDF/文本/Markdown/图片输出生效                                                      |
 | `-bg`                  | 背景颜色: `transparent`, `white`, `black`，默认 `white`                                                                                               |
 | `-ocr`                 | 图片转 OFD 时启用 OCR 并生成不可见文字层；默认关闭，需要安装 Tesseract                                                                                |
@@ -130,11 +130,11 @@ ofd-converter --pdf-lossy-images input.ofd output.pdf
 | `-no-docx-images`                                                        | OFD → DOCX                        | 关闭图片内嵌                                         |
 | `-docx-annotations`                                                      | OFD → DOCX                        | 保留批注层文字（默认剔除）                           |
 | `-dpi`、`-bg`                                                            | OFD → 图片、OFD → HTML            | 渲染分辨率和背景色；PDF 为矢量输出，不受 `-dpi` 影响 |
-| `-raster-backend`                                                        | OFD → PNG/JPG                     | 选择页面栅格化后端                                  |
+| `-raster-backend`                                                        | OFD → PNG/JPG/WebP                | 选择页面栅格化后端                                  |
 | `-png-compression-level`                                                 | OFD → PNG                         | 调整 PNG 编码速度与体积，像素保持无损；单页、目录、ZIP 和批量输出均生效 |
 | `-ocr`、`-ocr-language`                                                  | 图片 → OFD                        | 启用 OCR 文字层并选择 Tesseract 语言                 |
 | `-pdf-strict`、`-pdf-save-repaired-fonts`、`-pdf-image-*`、`-pdf-max-*` | PDF 导入，以及 Office/HTML/EML/SVG/XPS → OFD 的 PDF 阶段 | 每次转换独立计数；这些格式直接输出 PDF 时不生效 |
-| `-html-format`                                                           | OFD → HTML                        | 选择内嵌 `png`/`jpg`/`svg`                           |
+| `-html-format`                                                           | OFD → HTML                        | 选择内嵌 `png`/`jpg`/`webp`/`svg`                    |
 
 需要注意：
 
@@ -411,15 +411,19 @@ ofd-converter -format markdown -md-tables input.ofd output.md
 ```bash
 ofd-converter -format png input.ofd output.png
 ofd-converter -format jpg -bg white input.ofd output.jpg
+ofd-converter -format webp -page 1 input.ofd output.webp
 ofd-converter -format tiff -dpi 300 input.ofd output.tiff
 ofd-converter -format svg input.ofd output.svg
 ```
 
 SVG 默认按页将字体子集化后 base64 内嵌，仅保留该页文字使用的字形及其依赖，避免嵌入完整字体；字体无法子集化时保留原字体以避免缺字。
 
+WebP 使用固定质量 90 的有损编码并保留透明通道，宽高单边最多 16383 像素。
+体积和清晰度取决于页面内容；要求无损时可选择 PNG。
+
 ### OFD 转单文件 HTML
 
-HTML 默认将每页渲染为内嵌 PNG；使用 `-html-format jpg` 或 `-html-format svg` 时则分别使用内嵌 JPG 或 SVG 写入 HTML。三种模式都不依赖外部资源，并保留页面尺寸和浏览器打印分页。HTML 的 `<title>` 优先使用 OFD 第一个文档体的非空 `DocInfo.Title`，没有标题时使用 `OFD 文档`。
+HTML 默认将每页渲染为内嵌 PNG；使用 `-html-format jpg`、`-html-format webp` 或 `-html-format svg` 可选择其他页面格式。各种格式都不依赖外部资源，并保留页面尺寸和浏览器打印分页。WebP 使用固定质量 90 的有损编码，可能减小 HTML 体积，实际效果取决于页面内容。HTML 的 `<title>` 优先使用 OFD 第一个文档体的非空 `DocInfo.Title`，没有标题时使用 `OFD 文档`。
 
 页面上叠有一层**透明文字层**：视觉由页面图像承担，文字层让页面里的文字可选中、可被浏览器内查找（Ctrl+F）、可被屏幕阅读器朗读。它不内嵌字体，字号用容器查询单位随页面缩放，对产物体积影响可忽略（两页文档约 210 字节、0.2%）。代价是文字度量由浏览器用系统字体完成，与 OFD 版面可能有细微偏差，用 `-no-html-text-layer` 可关掉。
 
@@ -428,6 +432,7 @@ HTML 默认将每页渲染为内嵌 PNG；使用 `-html-format jpg` 或 `-html-f
 ```bash
 ofd-converter -format html input.ofd output.html
 ofd-converter -format html -html-format jpg input.ofd output.html
+ofd-converter -format html -html-format webp input.ofd output.html
 ofd-converter -format html -html-format svg input.ofd output.html
 ofd-converter -format html --no-html-text-layer input.ofd output.html
 ```
@@ -450,7 +455,7 @@ TIFF 输出为单个 TIFF 文件；多页 OFD 会写成多页 TIFF，支持 `.ti
 
 ### 批量转换
 
-批量模式递归查找输入目录下扩展名为 `.ofd` 的普通文件，以及所有已注册导入器的输入文件（PDF、Markdown、Office 文档等），扩展名大小写不敏感。文本、Markdown、HTML、PDF、OFD 和 TIFF 每个输入生成一个文件，并保留输入目录的相对路径；PNG/JPEG/SVG 等逐页图像格式每个输入使用独立目录保存页面图像：
+批量模式递归查找输入目录下扩展名为 `.ofd` 的普通文件，以及所有已注册导入器的输入文件（PDF、Markdown、Office 文档等），扩展名大小写不敏感。文本、Markdown、HTML、PDF、OFD 和 TIFF 每个输入生成一个文件，并保留输入目录的相对路径；PNG/JPEG/WebP/SVG 等逐页图像格式每个输入使用独立目录保存页面图像：
 
 ```bash
 # 默认使用 4 个并发任务，递归转换为 PDF
