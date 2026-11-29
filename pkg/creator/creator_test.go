@@ -6,7 +6,6 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/xml"
-	"errors"
 	"io"
 	"math"
 	"os"
@@ -1139,13 +1138,8 @@ func TestCreateEmbeddedFontWritesFontResource(t *testing.T) {
 }
 
 func TestCreateEmbeddedTTCFontResource(t *testing.T) {
-	fontData, err := os.ReadFile("../../cmd/ofd-creator/examples/NotoSansCJK-Regular.ttc")
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("NotoSansCJK-Regular.ttc is not available")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	fontData := creatorReadTestFont(t, creatorSystemFontPaths(t,
+		[]string{"../../cmd/ofd-creator/examples/NotoSansCJK-Regular.ttc"}, "NotoSansCJK-Regular.ttc"))
 	if !isFontCollection(fontData) {
 		t.Fatal("NotoSansCJK-Regular.ttc is not a TrueType collection")
 	}
@@ -1183,14 +1177,14 @@ func TestCreateEmbeddedTTCFontResource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse extracted OTF: %v", err)
 	}
-	if parsed.GlyphIndex('中') == 0 {
+	if parsed.GlyphIndex('你') == 0 {
 		t.Fatal("extracted OTF does not provide a usable CJK glyph")
 	}
 	extractedFamily := canvas.NewFontFamily("Noto Sans CJK SC")
 	if err := extractedFamily.LoadFont(got, 0, canvas.FontRegular); err != nil {
 		t.Fatalf("load extracted OTF: %v", err)
 	}
-	if face := extractedFamily.Face(10, canvas.Black); face == nil || face.Font == nil || face.Font.GlyphIndex('中') == 0 {
+	if face := extractedFamily.Face(10, canvas.Black); face == nil || face.Font == nil || face.Font.GlyphIndex('你') == 0 {
 		t.Fatal("extracted OTF cannot be used by Canvas")
 	}
 	ofd := newTestOFD(t, data)
@@ -1543,13 +1537,7 @@ func TestCreateTextCGTransforms(t *testing.T) {
 }
 
 func TestCreateSubsetsEmbeddedFontAndRemapsCGTransforms(t *testing.T) {
-	fontData, err := os.ReadFile("../../testdata/simkai.ttf")
-	if os.IsNotExist(err) {
-		t.Skip("simkai.ttf  is unavailable")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	fontData := creatorReadTestFont(t, creatorSystemFontPaths(t, []string{"../../testdata/simkai.ttf"}, "simkai.ttf"))
 	original, err := font.ParseSFNT(fontData, 0)
 	if err != nil {
 		t.Fatal(err)

@@ -55,6 +55,7 @@ func TestExternalMultiFDCFFSubsetPreservesGlyphOutlinesAndMetrics(t *testing.T) 
 			"/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf",
 		}
 	}
+	paths = creatorSystemFontPaths(t, paths, "NotoSansCJK-Regular.ttc", "NotoSansCJKjp-Regular.otf", "NotoSansJP-Regular.otf", "SourceHanSansSC-Regular.otf")
 	data := creatorExternalMultiFDCFF(t, paths)
 	input := bytes.Clone(data)
 	original, err := sfnt.Parse(data)

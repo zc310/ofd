@@ -19,7 +19,7 @@ import (
 )
 
 func build(document Document) (*packageState, error) {
-	state, err := prepare(document, slicePages{pages: document.Pages}, CreateOptions{})
+	state, err := prepare(document, nil, CreateOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -539,20 +539,20 @@ func versionXML(resource versionResource, w *xmlcodec.Writer) ([]byte, error) {
 }
 
 func prepare(document Document, pages PageProvider, options CreateOptions) (*buildState, error) {
-	if pages == nil {
-		pages = slicePages{pages: document.Pages}
-	}
 	docType, err := normalizeDocType(options.DocType)
 	if err != nil {
 		return nil, err
 	}
 	options.DocType = docType
-	pageCount := pages.PageCount()
 	if !options.PreserveEmbeddedFonts {
 		if err := subsetEmbeddedFonts(&document); err != nil {
 			return nil, err
 		}
 	}
+	if _, ok := pages.(slicePages); ok || pages == nil {
+		pages = slicePages{pages: document.Pages}
+	}
+	pageCount := pages.PageCount()
 	if strings.TrimSpace(document.ID) == "" {
 		return nil, errors.New("文档 ID 不能为空")
 	}
