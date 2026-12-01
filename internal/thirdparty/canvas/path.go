@@ -2210,14 +2210,14 @@ func (p *Path) ToSVG() string {
 
 	var last byte
 	sb := strings.Builder{}
-	appendField := func(f string, a ...any) {
-		s := fmt.Sprintf(f, a...)
+	appendField := func(s string) {
 		if last != 0 && '0' <= last && last <= '9' && '0' <= s[0] && s[0] <= '9' {
 			sb.WriteByte(' ')
 		}
 		sb.WriteString(s)
 		last = s[len(s)-1]
 	}
+	appendNum := func(f float64) { appendField(num(f).String()) }
 
 	var x, y float64
 	for i := 0; i < len(p.d); {
@@ -2225,35 +2225,41 @@ func (p *Path) ToSVG() string {
 		switch cmd {
 		case MoveToCmd:
 			x, y = p.d[i+1], p.d[i+2]
-			appendField("M%v", num(x))
-			appendField("%v", num(y))
+			appendField("M")
+			appendNum(x)
+			appendNum(y)
 		case LineToCmd:
 			xStart, yStart := x, y
 			x, y = p.d[i+1], p.d[i+2]
 			if Equal(x, xStart) && Equal(y, yStart) {
 				// nothing
 			} else if Equal(x, xStart) {
-				appendField("V%v", num(y))
+				appendField("V")
+				appendNum(y)
 			} else if Equal(y, yStart) {
-				appendField("H%v", num(x))
+				appendField("H")
+				appendNum(x)
 			} else {
-				appendField("L%v", num(x))
-				appendField("%v", num(y))
+				appendField("L")
+				appendNum(x)
+				appendNum(y)
 			}
 		case QuadToCmd:
 			x, y = p.d[i+3], p.d[i+4]
-			appendField("Q%v", num(p.d[i+1]))
-			appendField("%v", num(p.d[i+2]))
-			appendField("%v", num(x))
-			appendField("%v", num(y))
+			appendField("Q")
+			appendNum(p.d[i+1])
+			appendNum(p.d[i+2])
+			appendNum(x)
+			appendNum(y)
 		case CubeToCmd:
 			x, y = p.d[i+5], p.d[i+6]
-			appendField("C%v", num(p.d[i+1]))
-			appendField("%v", num(p.d[i+2]))
-			appendField("%v", num(p.d[i+3]))
-			appendField("%v", num(p.d[i+4]))
-			appendField("%v", num(x))
-			appendField("%v", num(y))
+			appendField("C")
+			appendNum(p.d[i+1])
+			appendNum(p.d[i+2])
+			appendNum(p.d[i+3])
+			appendNum(p.d[i+4])
+			appendNum(x)
+			appendNum(y)
 		case ArcToCmd:
 			rx, ry := p.d[i+1], p.d[i+2]
 			rot := p.d[i+3] * 180.0 / math.Pi
@@ -2271,11 +2277,16 @@ func (p *Path) ToSVG() string {
 				rx, ry = ry, rx
 				rot -= 90.0
 			}
-			appendField("A%v", num(rx))
-			appendField("%v", num(ry))
-			appendField("%v", num(rot))
-			appendField(" %s%s%v", sLarge, sSweep, num(p.d[i+5]))
-			appendField("%v", num(p.d[i+6]))
+			appendField("A")
+			appendNum(rx)
+			appendNum(ry)
+			appendNum(rot)
+			appendField(" ")
+			appendField(sLarge + sSweep)
+			// 圆弧标志之间和终点坐标之前允许直接相连。
+			last = 0
+			appendNum(p.d[i+5])
+			appendNum(p.d[i+6])
 		case CloseCmd:
 			x, y = p.d[i+1], p.d[i+2]
 			appendField("z")

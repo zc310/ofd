@@ -1083,6 +1083,41 @@ func (t *Text) Fonts() []*Font {
 
 // MostCommonFontFace returns the most common FontFace of the text.
 func (t *Text) MostCommonFontFace() *FontFace {
+	// 文字通常在所有 span 上使用同一字体样式，此常见情况无需构建五个计数表。
+	var first *FontFace
+	uniform := true
+	for _, line := range t.lines {
+		for _, span := range line.spans {
+			face := span.Face
+			if first == nil {
+				first = face
+				continue
+			}
+			if uniform {
+				colorA, colorB := first.Fill, face.Fill
+				if face.Font != first.Font || face.Size != first.Size ||
+					face.Style != first.Style || face.Variant != first.Variant ||
+					colorA.IsColor() != colorB.IsColor() ||
+					colorA.IsColor() && colorA.Color != colorB.Color {
+					uniform = false
+				}
+			}
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	if uniform {
+		col := Black
+		if first.Fill.IsColor() {
+			col = first.Fill.Color
+		}
+		face := first.Font.Face(first.Size*ptPerMm, col)
+		face.Style = first.Style
+		face.Variant = first.Variant
+		return face
+	}
+
 	fonts := map[*Font]int{}
 	sizes := map[float64]int{}
 	styles := map[FontStyle]int{}
@@ -1192,6 +1227,10 @@ func (t *Text) renderLineTo(r Renderer, m Matrix, resolution Resolution, index i
 		for _, span := range line.spans {
 			mutable = mutable || len(span.Face.Deco) != 0
 		}
+	}
+	// 原生文字输出只需装饰线；没有装饰时无需加载轮廓或分配逐 span 的坐标。
+	if !renderText && !mutable {
+		return
 	}
 	ps := make([]*Path, len(line.spans))
 	xs := make([]float64, len(line.spans))

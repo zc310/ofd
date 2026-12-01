@@ -1,7 +1,6 @@
 package svg
 
 import (
-	"bytes"
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/xml"
@@ -12,6 +11,8 @@ import (
 	"image/jpeg"
 	"io"
 	"math"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zc310/ofd/internal/media"
@@ -48,6 +49,11 @@ type SVG struct {
 	classes       []string
 	customStyle   string
 	opts          *Options
+	scratch       []byte
+	clipScratch   canvas.Path
+	// 相邻的裁剪文字常复用同一裁剪区，缓存上次序列化结果避免重复格式化路径。
+	clipCachePath []float64
+	clipCacheSVG  string
 }
 
 // New returns a scalable vector graphics (SVG) renderer.
@@ -126,7 +132,8 @@ func (r *SVG) Close() error {
 
 func (r *SVG) writeClasses(w io.Writer) {
 	if len(r.classes) != 0 {
-		fmt.Fprintf(w, `" class="%s`, strings.Join(r.classes, " "))
+		_, _ = io.WriteString(w, `" class="`)
+		_, _ = io.WriteString(w, strings.Join(r.classes, " "))
 	}
 }
 
@@ -180,7 +187,8 @@ func (r *SVG) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix)
 
 	stroke := path
 	path = path.Copy().Transform(canvas.Identity.ReflectYAbout(r.height / 2.0).Mul(m))
-	fmt.Fprintf(r.w, `<path d="%s`, path.ToSVG())
+	_, _ = io.WriteString(r.w, `<path d="`)
+	_, _ = io.WriteString(r.w, path.ToSVG())
 
 	strokeUnsupported := false
 	if arcs, ok := style.StrokeJoiner.(canvas.ArcsJoiner); ok && math.IsNaN(arcs.Limit) {
@@ -205,81 +213,100 @@ func (r *SVG) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix)
 	if !style.HasStroke() {
 		if style.HasFill() {
 			if !style.Fill.IsColor() || style.Fill.Color != canvas.Black {
-				fmt.Fprintf(r.w, `" fill="%v`, fillPaint)
+				_, _ = io.WriteString(r.w, `" fill="`)
+				_, _ = io.WriteString(r.w, fillPaint)
 				if fillOpacity != 1.0 {
-					fmt.Fprintf(r.w, `" fill-opacity="%v`, dec(fillOpacity))
+					_, _ = io.WriteString(r.w, `" fill-opacity="`)
+					r.writeDec(fillOpacity)
 				}
 			}
 			if style.FillRule == canvas.EvenOdd {
-				fmt.Fprintf(r.w, `" fill-rule="evenodd`)
+				_, _ = io.WriteString(r.w, `" fill-rule="evenodd`)
 			}
 		} else {
-			fmt.Fprintf(r.w, `" fill="none`)
+			_, _ = io.WriteString(r.w, `" fill="none`)
 		}
 	} else {
 		b := &strings.Builder{}
 		if style.HasFill() {
 			if !style.Fill.IsColor() || style.Fill.Color != canvas.Black {
-				fmt.Fprintf(b, ";fill:%v", fillPaint)
+				b.WriteString(";fill:")
+				b.WriteString(fillPaint)
 				if fillOpacity != 1.0 {
-					fmt.Fprintf(b, ";fill-opacity:%v", dec(fillOpacity))
+					b.WriteString(";fill-opacity:")
+					var buf [32]byte
+					b.Write(appendDec(buf[:0], fillOpacity))
 				}
 			}
 			if style.FillRule == canvas.EvenOdd {
-				fmt.Fprintf(b, ";fill-rule:evenodd")
+				b.WriteString(";fill-rule:evenodd")
 			}
 		} else {
-			fmt.Fprintf(b, ";fill:none")
+			b.WriteString(";fill:none")
 		}
 		if style.HasStroke() && !strokeUnsupported {
-			fmt.Fprintf(b, `;stroke:%v`, strokePaint)
+			b.WriteString(";stroke:")
+			b.WriteString(strokePaint)
 			if strokeOpacity != 1.0 {
-				fmt.Fprintf(b, ";stroke-opacity:%v", dec(strokeOpacity))
+				b.WriteString(";stroke-opacity:")
+				var buf [32]byte
+				b.Write(appendDec(buf[:0], strokeOpacity))
 			}
 			if style.StrokeWidth != 1.0 {
-				fmt.Fprintf(b, ";stroke-width:%v", dec(style.StrokeWidth))
+				b.WriteString(";stroke-width:")
+				var buf [32]byte
+				b.Write(appendDec(buf[:0], style.StrokeWidth))
 			}
 			if _, ok := style.StrokeCapper.(canvas.RoundCapper); ok {
-				fmt.Fprintf(b, ";stroke-linecap:round")
+				b.WriteString(";stroke-linecap:round")
 			} else if _, ok := style.StrokeCapper.(canvas.SquareCapper); ok {
-				fmt.Fprintf(b, ";stroke-linecap:square")
+				b.WriteString(";stroke-linecap:square")
 			} else if _, ok := style.StrokeCapper.(canvas.ButtCapper); !ok {
 				panic("SVG: line cap not support")
 			}
 			if _, ok := style.StrokeJoiner.(canvas.BevelJoiner); ok {
-				fmt.Fprintf(b, ";stroke-linejoin:bevel")
+				b.WriteString(";stroke-linejoin:bevel")
 			} else if _, ok := style.StrokeJoiner.(canvas.RoundJoiner); ok {
-				fmt.Fprintf(b, ";stroke-linejoin:round")
+				b.WriteString(";stroke-linejoin:round")
 			} else if arcs, ok := style.StrokeJoiner.(canvas.ArcsJoiner); ok && !math.IsNaN(arcs.Limit) {
-				fmt.Fprintf(b, ";stroke-linejoin:arcs")
+				b.WriteString(";stroke-linejoin:arcs")
 				if !canvas.Equal(arcs.Limit, 4.0) {
-					fmt.Fprintf(b, ";stroke-miterlimit:%v", dec(arcs.Limit))
+					b.WriteString(";stroke-miterlimit:")
+					var buf [32]byte
+					b.Write(appendDec(buf[:0], arcs.Limit))
 				}
 			} else if miter, ok := style.StrokeJoiner.(canvas.MiterJoiner); ok && !math.IsNaN(miter.Limit) {
 				// a miter line join is the default
 				if !canvas.Equal(miter.Limit, 4.0) {
-					fmt.Fprintf(b, ";stroke-miterlimit:%v", dec(miter.Limit))
+					b.WriteString(";stroke-miterlimit:")
+					var buf [32]byte
+					b.Write(appendDec(buf[:0], miter.Limit))
 				}
 			} else {
 				panic("SVG: line join not support")
 			}
 
 			if style.IsDashed() {
-				fmt.Fprintf(b, ";stroke-dasharray:%v", dec(style.Dashes[0]))
+				b.WriteString(";stroke-dasharray:")
+				var buf [32]byte
+				b.Write(appendDec(buf[:0], style.Dashes[0]))
 				for _, dash := range style.Dashes[1:] {
-					fmt.Fprintf(b, " %v", dec(dash))
+					b.WriteString(" ")
+					b.Write(appendDec(buf[:0], dash))
 				}
 				if style.DashOffset != 0.0 {
-					fmt.Fprintf(b, ";stroke-dashoffset:%v", dec(style.DashOffset))
+					b.WriteString(";stroke-dashoffset:")
+					b.Write(appendDec(buf[:0], style.DashOffset))
 				}
 			}
 		}
 		if 0 < b.Len() {
-			fmt.Fprintf(r.w, `" style="%s`, b.String()[1:])
+			_, _ = io.WriteString(r.w, `" style="`)
+			_, _ = io.WriteString(r.w, b.String()[1:])
 		}
 	}
 	r.writeClasses(r.w)
-	fmt.Fprintf(r.w, `"/>`)
+	_, _ = io.WriteString(r.w, `"/>`)
 
 	if style.HasStroke() && strokeUnsupported {
 		// stroke settings unsupported by SVG, draw stroke explicitly
@@ -288,18 +315,21 @@ func (r *SVG) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix)
 		}
 		stroke = stroke.Stroke(style.StrokeWidth, style.StrokeCapper, style.StrokeJoiner, canvas.Tolerance)
 		stroke = stroke.Transform(canvas.Identity.ReflectYAbout(r.height / 2.0).Mul(m))
-		fmt.Fprintf(r.w, `<path d="%s`, stroke.ToSVG())
+		_, _ = io.WriteString(r.w, `<path d="`)
+		_, _ = io.WriteString(r.w, stroke.ToSVG())
 		if !style.Stroke.IsColor() || style.Stroke.Color != canvas.Black {
-			fmt.Fprintf(r.w, `" fill="%v`, strokePaint)
+			_, _ = io.WriteString(r.w, `" fill="`)
+			_, _ = io.WriteString(r.w, strokePaint)
 			if strokeOpacity != 1.0 {
-				fmt.Fprintf(r.w, `" fill-opacity="%v`, dec(strokeOpacity))
+				_, _ = io.WriteString(r.w, `" fill-opacity="`)
+				r.writeDec(strokeOpacity)
 			}
 		}
 		if style.FillRule == canvas.EvenOdd {
-			fmt.Fprintf(r.w, `" fill-rule="evenodd`)
+			_, _ = io.WriteString(r.w, `" fill-rule="evenodd`)
 		}
 		r.writeClasses(r.w)
-		fmt.Fprintf(r.w, `"/>`)
+		_, _ = io.WriteString(r.w, `"/>`)
 	}
 }
 
@@ -322,66 +352,79 @@ func (r *SVG) writeFontStyle(face, faceMain *canvas.FontFace, rtl bool, fill str
 		differences++
 	}
 	if face.Name() != faceMain.Name() || face.Size != faceMain.Size || differences == 3 {
-		fmt.Fprintf(r.w, `" style="font:`)
+		_, _ = io.WriteString(r.w, `" style="font:`)
 
-		buf := &bytes.Buffer{}
+		// 首字节是分隔用的空格，写出时去掉。
+		buf := r.scratch[:0]
 		if face.Style&canvas.FontItalic != faceMain.Style&canvas.FontItalic {
-			fmt.Fprintf(buf, ` italic`)
+			buf = append(buf, ` italic`...)
 		}
 
 		if boldness != faceMain.Style.CSS() {
-			fmt.Fprintf(buf, ` %d`, boldness)
+			buf = append(buf, ' ')
+			buf = strconv.AppendInt(buf, int64(boldness), 10)
 		}
 
 		if face.Variant == canvas.FontSmallcaps && faceMain.Variant != canvas.FontSmallcaps {
-			fmt.Fprintf(buf, ` small-caps`)
+			buf = append(buf, ` small-caps`...)
 		} else if face.Variant != canvas.FontSmallcaps && faceMain.Variant == canvas.FontSmallcaps {
-			fmt.Fprintf(buf, ` normal`)
+			buf = append(buf, ` normal`...)
 		}
 
-		fmt.Fprintf(buf, ` %vpx %s`, num(face.Size), face.Name())
-		buf.ReadByte()
-		buf.WriteTo(r.w)
+		buf = append(buf, ' ')
+		buf = appendNum(buf, face.Size)
+		buf = append(buf, "px "...)
+		buf = append(buf, face.Name()...)
+		_, _ = r.w.Write(buf[1:])
+		r.scratch = buf
 
 		if !face.Fill.Equal(faceMain.Fill) {
-			fmt.Fprintf(r.w, `;fill:%v`, fill)
+			_, _ = io.WriteString(r.w, ";fill:")
+			_, _ = io.WriteString(r.w, fill)
 			if fillOpacity != 1.0 {
-				fmt.Fprintf(r.w, `;fill-opacity:%v`, dec(fillOpacity))
+				_, _ = io.WriteString(r.w, ";fill-opacity:")
+				r.writeDec(fillOpacity)
 			}
 		}
 		if rtl {
-			fmt.Fprintf(r.w, `;direction:rtl`)
+			_, _ = io.WriteString(r.w, `;direction:rtl`)
 		}
 	} else if differences == 1 && !face.Fill.Equal(faceMain.Fill) {
-		fmt.Fprintf(r.w, `" fill="%v`, fill)
+		_, _ = io.WriteString(r.w, `" fill="`)
+		_, _ = io.WriteString(r.w, fill)
 		if fillOpacity != 1.0 {
-			fmt.Fprintf(r.w, `" fill-opacity="%v`, dec(fillOpacity))
+			_, _ = io.WriteString(r.w, `" fill-opacity="`)
+			r.writeDec(fillOpacity)
 		}
 	} else if 0 < differences {
-		fmt.Fprintf(r.w, `" style="`)
-		buf := &bytes.Buffer{}
+		_, _ = io.WriteString(r.w, `" style="`)
+		// 首字节是分隔用的分号，写出时去掉。
+		buf := r.scratch[:0]
 		if face.Style&canvas.FontItalic != faceMain.Style&canvas.FontItalic {
-			fmt.Fprintf(buf, `;font-style:italic`)
+			buf = append(buf, ";font-style:italic"...)
 		}
 		if boldness != faceMain.Style.CSS() {
-			fmt.Fprintf(buf, `;font-weight:%d`, boldness)
+			buf = append(buf, ";font-weight:"...)
+			buf = strconv.AppendInt(buf, int64(boldness), 10)
 		}
 		if face.Variant == canvas.FontSmallcaps && faceMain.Variant != canvas.FontSmallcaps {
-			fmt.Fprintf(buf, `;font-variant:small-caps`)
+			buf = append(buf, ";font-variant:small-caps"...)
 		} else if face.Variant != canvas.FontSmallcaps && faceMain.Variant == canvas.FontSmallcaps {
-			fmt.Fprintf(buf, `;font-variant:normal`)
+			buf = append(buf, ";font-variant:normal"...)
 		}
 		if !face.Fill.Equal(faceMain.Fill) {
-			fmt.Fprintf(buf, `;fill:%v`, fill)
+			buf = append(buf, ";fill:"...)
+			buf = append(buf, fill...)
 			if fillOpacity != 1.0 {
-				fmt.Fprintf(buf, `;fill-opacity:%v`, dec(fillOpacity))
+				buf = append(buf, ";fill-opacity:"...)
+				buf = appendDec(buf, fillOpacity)
 			}
 		}
 		if rtl {
-			fmt.Fprintf(r.w, `;direction:rtl`)
+			_, _ = io.WriteString(r.w, `;direction:rtl`)
 		}
-		buf.ReadByte()
-		buf.WriteTo(r.w)
+		_, _ = r.w.Write(buf[1:])
+		r.scratch = buf
 	}
 }
 
@@ -406,42 +449,52 @@ func (r *SVG) RenderText(text *canvas.Text, m canvas.Matrix) {
 	if m.IsTranslation() {
 		x0, y0 = m.Pos()
 		y0 = r.height - y0
-		fmt.Fprintf(r.w, `<text x="%v" y="%v`, num(x0), num(y0))
+		_, _ = io.WriteString(r.w, `<text x="`)
+		r.writeNum(x0)
+		_, _ = io.WriteString(r.w, `" y="`)
+		r.writeNum(y0)
 	} else {
-		fmt.Fprintf(r.w, `<text transform="%s`, m.ToSVG(r.height))
+		_, _ = io.WriteString(r.w, `<text transform="`)
+		_, _ = io.WriteString(r.w, m.ToSVG(r.height))
 	}
-	fmt.Fprintf(r.w, `" style="font:`)
+	_, _ = io.WriteString(r.w, `" style="font:`)
 	if faceMain.Style&canvas.FontItalic != 0 {
-		fmt.Fprintf(r.w, ` italic`)
+		_, _ = io.WriteString(r.w, ` italic`)
 	}
 	if boldness := faceMain.Style.CSS(); boldness != 400 {
-		fmt.Fprintf(r.w, ` %d`, boldness)
+		_, _ = io.WriteString(r.w, " ")
+		_, _ = io.WriteString(r.w, strconv.Itoa(boldness))
 	}
 	if faceMain.Variant == canvas.FontSmallcaps {
-		fmt.Fprintf(r.w, ` small-caps`)
+		_, _ = io.WriteString(r.w, ` small-caps`)
 	}
-	fmt.Fprintf(r.w, ` %vpx %s`, num(faceMain.Size), faceMain.Name())
+	_, _ = io.WriteString(r.w, " ")
+	r.writeNum(faceMain.Size)
+	_, _ = io.WriteString(r.w, "px ")
+	_, _ = io.WriteString(r.w, faceMain.Name())
 	if !faceMain.Fill.IsColor() || faceMain.Fill.Color != canvas.Black {
 		fill, fillOpacity := r.writePaint(faceMain.Fill, m)
-		fmt.Fprintf(r.w, `;fill:%v`, fill)
+		_, _ = io.WriteString(r.w, ";fill:")
+		_, _ = io.WriteString(r.w, fill)
 		if fillOpacity != 1.0 {
-			fmt.Fprintf(r.w, `;fill-opacity:%v`, dec(fillOpacity))
+			_, _ = io.WriteString(r.w, ";fill-opacity:")
+			r.writeDec(fillOpacity)
 		}
 	}
 	if text.WritingMode != canvas.HorizontalTB {
 		if text.WritingMode == canvas.VerticalLR {
-			fmt.Fprintf(r.w, `;writing-mode:vertical-lr`)
+			_, _ = io.WriteString(r.w, `;writing-mode:vertical-lr`)
 		} else if text.WritingMode == canvas.VerticalRL {
-			fmt.Fprintf(r.w, `;writing-mode:vertical-rl`)
+			_, _ = io.WriteString(r.w, `;writing-mode:vertical-rl`)
 		}
 		if text.TextOrientation == canvas.Upright {
-			fmt.Fprintf(r.w, `;text-orientation:upright`)
+			_, _ = io.WriteString(r.w, `;text-orientation:upright`)
 		}
 	}
 	r.writeClasses(r.w)
 	// SVG collapses whitespace by default; text such as code blocks that relies on
 	// leading or repeated spaces must preserve it.
-	fmt.Fprintf(r.w, `" xml:space="preserve">`)
+	_, _ = io.WriteString(r.w, `" xml:space="preserve">`)
 
 	text.WalkSpans(func(x, y float64, span canvas.TextSpan) {
 		if span.IsText() {
@@ -462,15 +515,18 @@ func (r *SVG) RenderText(text *canvas.Text, m canvas.Matrix) {
 				x += span.Width
 			}
 			fill, fillOpacity := r.writePaint(span.Face.Fill, m)
-			fmt.Fprintf(r.w, `<tspan x="%v" y="%v`, num(x), num(y))
+			_, _ = io.WriteString(r.w, `<tspan x="`)
+			r.writeNum(x)
+			_, _ = io.WriteString(r.w, `" y="`)
+			r.writeNum(y)
 			r.writeFontStyle(span.Face, faceMain, span.Direction == ctext.RightToLeft, fill, fillOpacity)
 			r.writeClasses(r.w)
-			fmt.Fprintf(r.w, `">`)
+			_, _ = io.WriteString(r.w, `">`)
 			xml.EscapeText(r.w, []byte(span.Text))
-			fmt.Fprintf(r.w, `</tspan>`)
+			_, _ = io.WriteString(r.w, `</tspan>`)
 		}
 	})
-	fmt.Fprintf(r.w, `</text>`)
+	_, _ = io.WriteString(r.w, `</text>`)
 }
 
 // RenderImage renders an image to the canvas using a transformation matrix.
@@ -543,19 +599,27 @@ func (r *SVG) RenderClippedTextWith(text *canvas.Text, matrix canvas.Matrix, cli
 		return
 	}
 
-	clipID := fmt.Sprintf("clip%d", r.clipID)
+	clipID := "clip" + strconv.Itoa(r.clipID)
 	r.clipID++
 	flip := canvas.Identity.Translate(0, r.height).ReflectY()
-	path := clip.Copy().Transform(flip.Mul(matrix))
+	path := clip.CopyTo(&r.clipScratch).Transform(flip.Mul(matrix))
+	// 同一裁剪区内的多行文字会连续产生相同的裁剪路径，复用上次序列化结果。
+	if len(r.clipCacheSVG) == 0 || !slices.Equal(path.Data(), r.clipCachePath) {
+		r.clipCachePath = append(r.clipCachePath[:0], path.Data()...)
+		r.clipCacheSVG = path.ToSVG()
+	}
 
-	const clipGroup = `<defs><clipPath id="%s" clipPathUnits="userSpaceOnUse">` +
-		`<path d="%s"/></clipPath></defs><g clip-path="url(#%s)">`
-
-	_, _ = fmt.Fprintf(r.w, clipGroup, clipID, path.ToSVG(), clipID)
+	_, _ = io.WriteString(r.w, `<defs><clipPath id="`)
+	_, _ = io.WriteString(r.w, clipID)
+	_, _ = io.WriteString(r.w, `" clipPathUnits="userSpaceOnUse"><path d="`)
+	_, _ = io.WriteString(r.w, r.clipCacheSVG)
+	_, _ = io.WriteString(r.w, `"/></clipPath></defs><g clip-path="url(#`)
+	_, _ = io.WriteString(r.w, clipID)
+	_, _ = io.WriteString(r.w, `)">`)
 
 	draw()
 
-	_, _ = fmt.Fprint(r.w, `</g>`)
+	_, _ = io.WriteString(r.w, `</g>`)
 }
 
 // RenderClippedImage embeds an image with a vector clip path in image-local coordinates.

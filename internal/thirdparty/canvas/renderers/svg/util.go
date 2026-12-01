@@ -1,10 +1,10 @@
 package svg
 
 import (
-	"fmt"
+	"bytes"
 	"image/color"
 	"math"
-	"strings"
+	"strconv"
 
 	"github.com/tdewolff/minify/v2"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
@@ -24,27 +24,54 @@ func splitAlpha(col color.RGBA) (canvas.CSSColor, float64) {
 	return canvas.CSSColor{R: nrgba.R, G: nrgba.G, B: nrgba.B, A: 255}, float64(col.A) / 255.0
 }
 
+// appendNum 按 num.String 的语义格式化 f 并追加到 b。
+func appendNum(b []byte, f float64) []byte {
+	var tmp [32]byte
+	n := strconv.AppendFloat(tmp[:0], f, 'g', canvas.Precision, 64)
+	if num(math.MaxInt32) < num(f) || num(f) < num(math.MinInt32) {
+		if !bytes.ContainsAny(n, ".eE") {
+			n = append(n, '.', '0')
+		}
+	}
+	return append(b, minify.Number(n, canvas.Precision)...)
+}
+
+// appendDec 按 dec.String 的语义格式化 f 并追加到 b。
+func appendDec(b []byte, f float64) []byte {
+	var tmp [32]byte
+	n := strconv.AppendFloat(tmp[:0], f, 'f', canvas.Precision, 64)
+	n = minify.Decimal(n, canvas.Precision)
+	if dec(math.MaxInt32) < dec(f) || dec(f) < dec(math.MinInt32) {
+		if bytes.IndexByte(n, '.') == -1 {
+			n = append(n, '.', '0')
+		}
+	}
+	return append(b, n...)
+}
+
+// writeNum 写出 f，不创建中间字符串。
+func (r *SVG) writeNum(f float64) {
+	r.scratch = appendNum(r.scratch[:0], f)
+	_, _ = r.w.Write(r.scratch)
+}
+
+// writeDec 写出 f，不创建中间字符串。
+func (r *SVG) writeDec(f float64) {
+	r.scratch = appendDec(r.scratch[:0], f)
+	_, _ = r.w.Write(r.scratch)
+}
+
 type num float64
 
 func (f num) String() string {
-	s := fmt.Sprintf("%.*g", canvas.Precision, f)
-	if num(math.MaxInt32) < f || f < num(math.MinInt32) {
-		if i := strings.IndexAny(s, ".eE"); i == -1 {
-			s += ".0"
-		}
-	}
-	return string(minify.Number([]byte(s), canvas.Precision))
+	// 常规坐标远短于 32 字节，使用栈上缓冲区避免为每个数字单独分配切片。
+	var buf [32]byte
+	return string(appendNum(buf[:0], float64(f)))
 }
 
 type dec float64
 
 func (f dec) String() string {
-	s := fmt.Sprintf("%.*f", canvas.Precision, f)
-	s = string(minify.Decimal([]byte(s), canvas.Precision))
-	if dec(math.MaxInt32) < f || f < dec(math.MinInt32) {
-		if i := strings.IndexByte(s, '.'); i == -1 {
-			s += ".0"
-		}
-	}
-	return s
+	var buf [32]byte
+	return string(appendDec(buf[:0], float64(f)))
 }

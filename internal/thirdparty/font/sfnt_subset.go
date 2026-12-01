@@ -231,7 +231,12 @@ func (sfnt *SFNT) Subset(glyphIDs []uint16, options SubsetOptions) (*SFNT, error
 				}
 			}
 		case "glyf":
-			w := parse.NewBinaryWriter([]byte{})
+			// 预留按字形长度计算的空间，避免大字体子集在增长时反复复制。
+			glyfSize := 2 * len(glyphIDs)
+			for _, glyphID := range glyphIDs {
+				glyfSize += len(sfntOld.Glyf.Get(glyphID))
+			}
+			w := parse.NewBinaryWriter(make([]byte, 0, glyfSize))
 			for i, glyphID := range glyphIDs {
 				if glyphID == 0 {
 					// empty .notdef
@@ -256,97 +261,9 @@ func (sfnt *SFNT) Subset(glyphIDs []uint16, options SubsetOptions) (*SFNT, error
 						offset += length
 					}
 				} else {
-					// simple glyph
-					contour, err := sfntOld.Glyf.Contour(glyphID)
-					if err != nil {
-						// bad glyf data or bug in Contour, write original glyph data
-						w.WriteBytes(sfntOld.Glyf.Get(glyphID))
-					} else if 0 < len(contour.EndPoints) { // not empty
-						// optimize glyph data
-						numberOfContours := int16(len(contour.EndPoints))
-						w.WriteInt16(numberOfContours)
-						w.WriteInt16(contour.XMin)
-						w.WriteInt16(contour.YMin)
-						w.WriteInt16(contour.XMax)
-						w.WriteInt16(contour.YMax)
-						for _, endPoint := range contour.EndPoints {
-							w.WriteUint16(endPoint)
-						}
-						w.WriteUint16(uint16(len(contour.Instructions)))
-						w.WriteBytes(contour.Instructions)
-
-						repeats := 0
-						xs := parse.NewBinaryWriter([]byte{})
-						ys := parse.NewBinaryWriter([]byte{})
-						numPoints := int(contour.EndPoints[numberOfContours-1]) + 1
-						for i := 0; i < numPoints; i++ {
-							dx := contour.XCoordinates[i]
-							dy := contour.YCoordinates[i]
-							if 0 < i {
-								dx -= contour.XCoordinates[i-1]
-								dy -= contour.YCoordinates[i-1]
-							}
-
-							var flag byte
-							if dx == 0 {
-								flag |= 0x10 // X_IS_SAME_OR_POSITIVE_X_SHORT_VECTOR
-							} else if -256 < dx && dx < 256 {
-								flag |= 0x02 // X_SHORT_VECTOR
-								if 0 < dx {
-									flag |= 0x10 // X_IS_SAME_OR_POSITIVE_X_SHORT_VECTOR
-									xs.WriteInt8(int8(dx))
-								} else {
-									xs.WriteInt8(int8(-dx))
-								}
-							} else {
-								xs.WriteInt16(dx)
-							}
-
-							if dy == 0 {
-								flag |= 0x20 // Y_IS_SAME_OR_POSITIVE_Y_SHORT_VECTOR
-							} else if -256 < dy && dy < 256 {
-								flag |= 0x04 // Y_SHORT_VECTOR
-								if 0 < dy {
-									flag |= 0x20 // Y_IS_SAME_OR_POSITIVE_Y_SHORT_VECTOR
-									ys.WriteByte(byte(dy))
-								} else {
-									ys.WriteByte(byte(-dy))
-								}
-							} else {
-								ys.WriteInt16(dy)
-							}
-
-							if contour.OnCurve[i] {
-								flag |= 0x01
-							}
-							if contour.OverlapSimple[i] {
-								flag |= 0x40
-							}
-
-							// handle flag repeats
-							if 0 < i && repeats < 255 && flag == w.Bytes()[w.Len()-1] {
-								repeats++
-							} else {
-								if 1 < repeats {
-									w.Bytes()[w.Len()-1] |= 0x08 // REPEAT_FLAG
-									w.WriteByte(byte(repeats))
-									repeats = 0
-								} else if repeats == 1 {
-									w.WriteByte(w.Bytes()[w.Len()-1])
-									repeats = 0
-								}
-								w.WriteByte(flag)
-							}
-						}
-						if 1 < repeats {
-							w.Bytes()[w.Len()-1] |= 0x08 // REPEAT_FLAG
-							w.WriteByte(byte(repeats))
-						} else if repeats == 1 {
-							w.WriteByte(w.Bytes()[w.Len()-1])
-						}
-						w.WriteBytes(xs.Bytes())
-						w.WriteBytes(ys.Bytes())
-					}
+					// 简单字形直接复制原始数据，避免重复解析与编码，
+					// 同时保留原有轮廓、指令和标志。
+					w.WriteBytes(sfntOld.Glyf.Get(glyphID))
 				}
 
 				// padding to ensure glyph offsets are on even bytes for loca short format

@@ -148,14 +148,22 @@ func (f numEps) String() string {
 
 type num float64
 
-func (f num) String() string {
-	s := fmt.Sprintf("%.*g", Precision, f)
-	if num(math.MaxInt32) < f || f < num(math.MinInt32) {
-		if i := strings.IndexAny(s, ".eE"); i == -1 {
-			s += ".0"
+// formatNum 保留 fmt %g 的精度与舍入语义，再用 minify 去掉冗余字符；
+// 复用 b，避免为每个坐标创建中间字符串。
+func formatNum(b []byte, f float64) []byte {
+	b = strconv.AppendFloat(b[:0], f, 'g', Precision, 64)
+	if num(math.MaxInt32) < num(f) || num(f) < num(math.MinInt32) {
+		if !bytes.ContainsAny(b, ".eE") {
+			b = append(b, '.', '0')
 		}
 	}
-	return string(minify.Number([]byte(s), Precision))
+	return minify.Number(b, Precision)
+}
+
+func (f num) String() string {
+	// 常规坐标远短于 32 字节，使用栈上缓冲区避免为每个数字单独分配切片。
+	var buf [32]byte
+	return string(formatNum(buf[:0], float64(f)))
 }
 
 type dec float64
@@ -868,26 +876,61 @@ func (m Matrix) String() string {
 
 // ToSVG writes out the matrix in SVG notation, taking care of the proper order of transformations.
 func (m Matrix) ToSVG(h float64) string {
-	s := &strings.Builder{}
 	tx, ty, phi, sx, sy, theta := m.Decompose()
+	var s strings.Builder
+	var buf [32]byte
+	writeDec := func(f float64) {
+		_, _ = s.Write(formatDec(buf[:0], f))
+	}
 	if !Equal(m[0][2], 0.0) || !Equal(m[1][2], 0.0) {
-		fmt.Fprintf(s, " translate(%v,%v)", dec(tx), dec(h-ty))
+		s.WriteString(" translate(")
+		writeDec(tx)
+		s.WriteByte(',')
+		writeDec(h - ty)
+		s.WriteByte(')')
 	}
 	if !Equal(phi, 0.0) {
-		fmt.Fprintf(s, " rotate(%v)", dec(-phi))
+		s.WriteString(" rotate(")
+		writeDec(-phi)
+		s.WriteByte(')')
 	}
 	if !Equal(sx, 1.0) || !Equal(sy, 1.0) {
-		fmt.Fprintf(s, " scale(%v,%v)", dec(sx), dec(sy))
+		s.WriteString(" scale(")
+		writeDec(sx)
+		s.WriteByte(',')
+		writeDec(sy)
+		s.WriteByte(')')
 	}
 	if !Equal(theta, 0.0) {
-		fmt.Fprintf(s, " rotate(%v)", dec(-theta))
+		s.WriteString(" rotate(")
+		writeDec(-theta)
+		s.WriteByte(')')
 	}
-
-	matrix := fmt.Sprintf("matrix(%v,%v,%v,%v,%v,%v)", dec(m[0][0]), -dec(m[1][0]), -dec(m[0][1]), dec(m[1][1]), dec(m[0][2]), dec(h-m[1][2]))
 	if s.Len() == 0 {
 		return ""
-	} else if len(matrix) < s.Len()-1 {
-		return matrix
+	}
+
+	// 分解结果通常不比 matrix(...) 简短，按需构造后比较长度。
+	var matrix strings.Builder
+	matrix.Grow(64)
+	matrix.WriteString("matrix(")
+	writeMatrixDec := func(f float64) {
+		_, _ = matrix.Write(formatDec(buf[:0], f))
+	}
+	writeMatrixDec(m[0][0])
+	matrix.WriteByte(',')
+	writeMatrixDec(-m[1][0])
+	matrix.WriteByte(',')
+	writeMatrixDec(-m[0][1])
+	matrix.WriteByte(',')
+	writeMatrixDec(m[1][1])
+	matrix.WriteByte(',')
+	writeMatrixDec(m[0][2])
+	matrix.WriteByte(',')
+	writeMatrixDec(h - m[1][2])
+	matrix.WriteByte(')')
+	if matrixStr := matrix.String(); len(matrixStr) < s.Len()-1 {
+		return matrixStr
 	}
 	return s.String()[1:]
 }
