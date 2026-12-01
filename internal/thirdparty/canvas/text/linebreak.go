@@ -689,43 +689,35 @@ func GreedyLinebreak(items Items, width float64) []Break {
 
 func IsSpace(s string) bool {
 	// no-break spaces such as U+00A0, U+180E, U+202F, and U+FEFF are used as boxes
-Loop:
 	for _, r := range s {
-		spaces := []rune(" \t\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u205F\u3000")
-		for _, space := range spaces {
-			if r == space {
-				continue Loop
-			}
+		switch r {
+		case ' ', '\t', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005',
+			'\u2006', '\u2007', '\u2008', '\u2009', '\u200A', '\u205F', '\u3000':
+		default:
+			return false
 		}
-		return false
 	}
 	return true
 }
 
 func IsNewline(s string) bool {
-Loop:
 	for _, r := range s {
-		newlines := []rune("\r\n\u0085\u2028")
-		for _, newline := range newlines {
-			if r == newline {
-				continue Loop
-			}
+		switch r {
+		case '\r', '\n', '\u0085', '\u2028':
+		default:
+			return false
 		}
-		return false
 	}
 	return true
 }
 
 func IsParagraph(s string) bool {
-Loop:
 	for _, r := range s {
-		breaks := []rune("\f\v\u2029")
-		for _, br := range breaks {
-			if r == br {
-				continue Loop
-			}
+		switch r {
+		case '\f', '\v', '\u2029':
+		default:
+			return false
 		}
-		return false
 	}
 	return true
 }
@@ -785,7 +777,9 @@ func GlyphsToItems(glyphs []Glyph, opts Options) Items {
 
 	raggedStretch := 5.0 * SpaceRaggedStretch
 
-	items := Items{}
+	// 每个字形最多产生一个盒、空格或换行会再引入粘胶/惩罚项；按两倍字形数
+	// 预留可覆盖常见的中英文混排，避免反复扩容。
+	items := make(Items, 0, 2*len(glyphs)+3)
 	items = append(items, Box(opts.Indent)) // always, even if 0.0, to avoid starting with a glue
 	for i := 0; i < len(glyphs); i++ {
 		glyph := glyphs[i]

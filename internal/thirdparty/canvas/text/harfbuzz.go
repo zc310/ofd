@@ -110,24 +110,34 @@ func (s Shaper) Shape(text string, ppem uint16, direction Direction, script Scri
 	direction = Direction(buf.Props.Direction) // direction may have been overridden
 	buf.Shape(s.font, parseFeatures(features))
 
-	runeMap := make([]int, len(rtext)+1)
-	j := 0
-	for i := range text {
-		runeMap[j] = i
-		j++
+	// runeMap 将 HarfBuzz 的字素簇（rune 下标）转换为原字符串的字节下标。
+	// 每个 rune 恰好占一个字节时（ASCII 或非法 UTF-8 字节）下标相同，无需映射。
+	var runeMap []int
+	if len(rtext) != len(text) {
+		runeMap = make([]int, len(rtext)+1)
+		j := 0
+		for i := range text {
+			runeMap[j] = i
+			j++
+		}
+		runeMap[len(rtext)] = len(text)
 	}
-	runeMap[len(rtext)] = len(text)
 
 	glyphs := make([]Glyph, len(buf.Info))
 	for i := 0; i < len(buf.Info); i++ {
 		info := buf.Info[i]
-		if len(runeMap) < info.Cluster {
+		start := info.Cluster
+		if len(rtext) < start {
 			continue // should not happen
 		}
 
 		position := buf.Pos[i]
 		glyphs[i].ID = uint16(info.Glyph)
-		glyphs[i].Cluster = uint32(runeMap[info.Cluster])
+		if runeMap == nil {
+			glyphs[i].Cluster = uint32(start)
+		} else {
+			glyphs[i].Cluster = uint32(runeMap[start])
+		}
 		glyphs[i].XAdvance = int32(position.XAdvance)
 		glyphs[i].YAdvance = int32(position.YAdvance)
 		glyphs[i].XOffset = int32(position.XOffset)
@@ -141,10 +151,15 @@ func (s Shaper) Shape(text string, ppem uint16, direction Direction, script Scri
 		} else if i+1 < len(buf.Info) {
 			end = buf.Info[i+1].Cluster
 		}
-		if end < int(info.Cluster) || len(rtext) < end {
+		if end < start || len(rtext) < end {
 			continue // should not happen
 		}
-		glyphs[i].Text = string(rtext[info.Cluster:end])
+		// 直接引用输入字符串，避免为每个字形分配一个子串。
+		byteStart, byteEnd := start, end
+		if runeMap != nil {
+			byteStart, byteEnd = runeMap[start], runeMap[end]
+		}
+		glyphs[i].Text = text[byteStart:byteEnd]
 	}
 	return glyphs
 }

@@ -3,7 +3,9 @@ package text
 import (
 	"bytes"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/zc310/ofd/internal/thirdparty/font"
 	"golang.org/x/image/font/gofont/gobold"
@@ -43,6 +45,34 @@ func TestShaperSFNTDataMatchesRebuiltFont(t *testing.T) {
 		original.Destroy()
 		direct.Destroy()
 		fallback.Destroy()
+	}
+}
+
+// 字形文本直接引用输入字符串的字节区间，拼接后必须还原原始文本，
+// Cluster 也必须落在 UTF-8 字符边界上。
+func TestShapeGlyphTextMatchesInput(t *testing.T) {
+	sfnt, err := font.ParseSFNT(goregular.TTF, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shaper, err := NewShaperSFNTData(sfnt, goregular.TTF, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shaper.Destroy()
+
+	for _, value := range []string{"Office", "AV To 123", "é Ω", "a\xffb"} {
+		glyphs := shaper.Shape(value, 12, LeftToRight, Latin, "en", "", "")
+		var text strings.Builder
+		for _, glyph := range glyphs {
+			if len(value) < int(glyph.Cluster) || (int(glyph.Cluster) < len(value) && !utf8.RuneStart(value[glyph.Cluster])) {
+				t.Fatalf("文字 %q 的字形簇 %d 不是 UTF-8 边界", value, glyph.Cluster)
+			}
+			text.WriteString(glyph.Text)
+		}
+		if text.String() != value {
+			t.Fatalf("文字 %q 的字形文本拼接为 %q", value, text.String())
+		}
 	}
 }
 
