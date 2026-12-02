@@ -34,9 +34,32 @@ func composePass(ctx context.Context, blocks []Block, opts Options) (*creator.Do
 	return composePassOnce(ctx, visible, opts)
 }
 
+// composeLayoutPass 在已准备的内容块上完成单轮分页。
 func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*creator.Document, error) {
-	if err := ctx.Err(); err != nil {
+	a, e, err := newLayoutPass(ctx, opts)
+	if err != nil {
 		return nil, err
+	}
+	prepared, err := e.prepareLayoutBlocks(ctx, blocks)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.placeLayoutBlocks(ctx, prepared); err != nil {
+		return nil, err
+	}
+	if err := checkOfficialBody(a, blocks); err != nil {
+		return nil, err
+	}
+	if err := e.finishLayout(); err != nil {
+		return nil, err
+	}
+	return e.layoutDocument(blocks)
+}
+
+// newLayoutPass 规范化选项、加载字体并建立首节排版状态。
+func newLayoutPass(ctx context.Context, opts Options) (*layoutState, *engine, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
 	}
 	if opts.PageSize == (creator.PageSize{}) {
 		opts.PageSize = creator.A4
@@ -44,31 +67,17 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 	if opts.Theme == (Theme{}) {
 		opts.Theme = MaterialTheme()
 	}
-	for _, value := range []float64{opts.PageSize.Width, opts.PageSize.Height, opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft} {
-		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-			return nil, fmt.Errorf("页面尺寸和页边距必须为有限非负数")
-		}
-	}
-	if opts.PageSize.Width <= opts.MarginLeft+opts.MarginRight || opts.PageSize.Height <= opts.MarginTop+opts.MarginBottom {
-		return nil, fmt.Errorf("页边距使版心宽度或高度不大于零")
-	}
-	if opts.PageNumbers && opts.MarginBottom < 8 {
-		return nil, fmt.Errorf("显示页码时下页边距至少为 8mm")
-	}
-	if opts.Header != "" && opts.MarginTop < 8 {
-		return nil, fmt.Errorf("显示页眉时上页边距至少为 8mm")
-	}
-	if opts.Footer != "" && opts.MarginBottom < 8 {
-		return nil, fmt.Errorf("显示页脚时下页边距至少为 8mm")
+	if err := validatePageSetup(opts); err != nil {
+		return nil, nil, err
 	}
 	a := &layoutState{ctx: ctx, opts: opts, faces: make(map[string]*sfnt.Font), anchors: make(map[string]creator.GotoAction), nextNumber: 1, fontResources: make(map[string]creator.Font), fontFamilies: make(map[string]FontFamily)}
 	a.footnoteCache = make(map[footnoteKey]*preparedFootnote)
 	if err := a.loadFonts(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, name := range append([]string{opts.Theme.Body.Font}, opts.FallbackFonts...) {
 		if name != "" && a.faces[name] == nil {
-			return nil, fmt.Errorf("字体 %q 未注册", name)
+			return nil, nil, fmt.Errorf("字体 %q 未注册", name)
 		}
 	}
 	e := &engine{state: a, pageIndex: -1, geometry: pageGeometry{PageWidth: opts.PageSize.Width, PageHeight: opts.PageSize.Height,
@@ -76,11 +85,40 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 	e.computeArea()
 	columns, err := normalizeColumns(opts.Columns, e.contentWidth)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	initial := sectionState{geometry: e.geometry, columns: columns, header: opts.Header, footer: opts.Footer, pageNumbers: opts.PageNumbers, numberStyle: "decimal"}
 	a.section = initial
 	e.setSectionArea(initial, 0)
+	return a, e, nil
+}
+
+// validatePageSetup 校验页面尺寸、页边距及页眉页脚所需空间。
+func validatePageSetup(opts Options) error {
+	for _, value := range []float64{opts.PageSize.Width, opts.PageSize.Height, opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft} {
+		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+			return fmt.Errorf("页面尺寸和页边距必须为有限非负数")
+		}
+	}
+	if opts.PageSize.Width <= opts.MarginLeft+opts.MarginRight || opts.PageSize.Height <= opts.MarginTop+opts.MarginBottom {
+		return fmt.Errorf("页边距使版心宽度或高度不大于零")
+	}
+	if opts.PageNumbers && opts.MarginBottom < 8 {
+		return fmt.Errorf("显示页码时下页边距至少为 8mm")
+	}
+	if opts.Header != "" && opts.MarginTop < 8 {
+		return fmt.Errorf("显示页眉时上页边距至少为 8mm")
+	}
+	if opts.Footer != "" && opts.MarginBottom < 8 {
+		return fmt.Errorf("显示页脚时下页边距至少为 8mm")
+	}
+	return nil
+}
+
+// prepareLayoutBlocks 试排全部内容块，展开分节并合并提示框。
+func (e *engine) prepareLayoutBlocks(ctx context.Context, blocks []Block) ([]preparedBlock, error) {
+	a := e.state
+	initial := a.section
 	active := initial
 	prepared := make([]preparedBlock, len(blocks))
 	for i, b := range blocks {
@@ -93,7 +131,7 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 				return nil, fmt.Errorf("blocks[%d].section: %w", b.sourceIndex, err)
 			}
 			active = next
-			if opts.Official != nil {
+			if a.opts.Official != nil {
 				g := active.geometry
 				if err := validateOfficialGeometry(g.PageWidth, g.PageHeight, g.MarginTop, g.MarginRight, g.MarginBottom, g.MarginLeft, active.columns); err != nil {
 					return nil, fmt.Errorf("blocks[%d].section: %w", b.sourceIndex, err)
@@ -121,11 +159,17 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 		}
 		prepared[i] = p
 	}
-	prepared, err = e.mergeCallouts(prepared, opts.Theme.Body)
+	prepared, err := e.mergeCallouts(prepared, a.opts.Theme.Body)
 	if err != nil {
 		return nil, err
 	}
 	e.setSectionArea(initial, 0)
+	return prepared, nil
+}
+
+// placeLayoutBlocks 按顺序放置内容块，处理分节、换页、换栏和跟随链。
+func (e *engine) placeLayoutBlocks(ctx context.Context, prepared []preparedBlock) error {
+	a := e.state
 	letterheadEmitted := false
 	pendingBreak := false
 	pendingColumnBreak := false
@@ -133,7 +177,7 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 	keepEnd := -1
 	for i := range prepared {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		p := &prepared[i]
 		if p.section != nil {
@@ -165,7 +209,7 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 		if (pendingBreak || p.block.PageBreakBefore) && e.pageHasContent() {
 			e.newPage()
 		} else if pendingColumnBreak && e.hasContent() {
-			if opts.balance != nil {
+			if a.opts.balance != nil {
 				if a.balanceHardPages == nil {
 					a.balanceHardPages = make(map[int]bool)
 				}
@@ -177,7 +221,7 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 		pendingColumnBreak = false
 		if !letterheadEmitted {
 			if err := e.emitOfficialLetterhead(); err != nil {
-				return nil, fmt.Errorf("official.letterhead: %w", err)
+				return fmt.Errorf("official.letterhead: %w", err)
 			}
 			letterheadEmitted = true
 		}
@@ -185,7 +229,7 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 			var err error
 			keepEnd, err = e.ensureKeepChain(prepared, i)
 			if err != nil {
-				return nil, fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
+				return fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
 			}
 		}
 		if p.block.KeepTogether && p.height() <= e.contentHeight {
@@ -194,13 +238,13 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 				lines = p.table.noteLines(0, len(p.table.rowOffsets)-1)
 			}
 			if err := e.ensureHeight(p.height(), lines); err != nil {
-				return nil, fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
+				return fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
 			}
 		}
 		switch {
 		case p.block.Kind == "callout":
 			if err := e.placeCallout(ctx, p); err != nil {
-				return nil, fmt.Errorf("blocks[%d].callout: %w", p.block.sourceIndex, err)
+				return fmt.Errorf("blocks[%d].callout: %w", p.block.sourceIndex, err)
 			}
 		case p.fixed != nil:
 			e.placeFixed(p)
@@ -208,52 +252,68 @@ func composeLayoutPass(ctx context.Context, blocks []Block, opts Options) (*crea
 			e.placeImage(p)
 		case p.table != nil:
 			if err := e.placeTable(ctx, p); err != nil {
-				return nil, fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
+				return fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
 			}
 		default:
 			if err := e.placeLines(ctx, p); err != nil {
-				return nil, fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
+				return fmt.Errorf("blocks[%d]: %w", p.block.sourceIndex, err)
 			}
 		}
 		pendingBreak = p.block.PageBreakAfter
 	}
-	if opts.Official != nil && !a.officialFirstBody {
-		candidates := recipientCandidates(blocks)
-		if len(opts.relocatedRecipients) == 0 && len(candidates) > 0 {
-			return nil, &recipientOverflow{indices: candidates, fonts: a.fonts}
-		}
-		if len(opts.relocatedRecipients) > 0 {
-			return nil, fmt.Errorf("主送机关移至版记后首页仍无法显示正文，请缩短版头、标题或调整内容")
-		}
-		if opts.Official.Letterhead != nil {
-			return nil, fmt.Errorf("gbt9704 首页必须排入正文，请缩短版头、标题或调整内容")
-		}
+	return nil
+}
+
+// checkOfficialBody 确认公文首页已排入正文，否则要求重排或报错。
+func checkOfficialBody(a *layoutState, blocks []Block) error {
+	opts := a.opts
+	if opts.Official == nil || a.officialFirstBody {
+		return nil
 	}
+	candidates := recipientCandidates(blocks)
+	if len(opts.relocatedRecipients) == 0 && len(candidates) > 0 {
+		return &recipientOverflow{indices: candidates, fonts: a.fonts}
+	}
+	if len(opts.relocatedRecipients) > 0 {
+		return fmt.Errorf("主送机关移至版记后首页仍无法显示正文，请缩短版头、标题或调整内容")
+	}
+	if opts.Official.Letterhead != nil {
+		return fmt.Errorf("gbt9704 首页必须排入正文，请缩短版头、标题或调整内容")
+	}
+	return nil
+}
+
+// finishLayout 输出公文落款、版记、脚注和页面装饰。
+func (e *engine) finishLayout() error {
+	a := e.state
 	e.ensurePage()
 	if err := e.emitOfficialSignature(); err != nil {
-		return nil, fmt.Errorf("official.signature: %w", err)
+		return fmt.Errorf("official.signature: %w", err)
 	}
 	if err := e.emitOfficialColophon(); err != nil {
-		return nil, fmt.Errorf("official.colophon: %w", err)
+		return fmt.Errorf("official.colophon: %w", err)
 	}
-	if opts.balance != nil {
-		opts.balance.capture(e)
+	if a.opts.balance != nil {
+		a.opts.balance.capture(e)
 	}
 	if err := e.emitFootnotes(); err != nil {
-		return nil, err
+		return err
 	}
-	if err := e.emitPageDecorations(); err != nil {
-		return nil, err
-	}
+	return e.emitPageDecorations()
+}
+
+// layoutDocument 回填导航与书签并生成最终文档。
+func (e *engine) layoutDocument(blocks []Block) (*creator.Document, error) {
+	a := e.state
 	navigationBlocks := blocks
-	if opts.officialOriginalBlocks != nil {
-		navigationBlocks = opts.officialOriginalBlocks
+	if a.opts.officialOriginalBlocks != nil {
+		navigationBlocks = a.opts.officialOriginalBlocks
 	}
 	bookmarks, err := e.resolveLinks(navigationBlocks)
 	if err != nil {
 		return nil, err
 	}
-	return &creator.Document{ID: "flow", PageSize: opts.PageSize, Fonts: a.fonts, Pages: e.pages, Outlines: outlines(a.headings), Bookmarks: bookmarks}, nil
+	return &creator.Document{ID: "flow", PageSize: a.opts.PageSize, Fonts: a.fonts, Pages: e.pages, Outlines: outlines(a.headings), Bookmarks: bookmarks}, nil
 }
 
 // Compose 先排版，再按最终物理页码回填目录与引用；连续两轮目标页码一致才交付。

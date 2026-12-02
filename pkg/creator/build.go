@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,261 +32,376 @@ func build(document Document) (*packageState, error) {
 	return result, nil
 }
 
+// packageWriter 按固定顺序写出 OFD 包条目。
+type packageWriter struct {
+	state *buildState
+	sink  entrySink
+	xml   *xmlcodec.Writer
+}
+
 // generatePackage 按固定顺序把 OFD 包条目写入 sink。顺序必须保持稳定，
 // 既保证确定性输出，也保证签名引用目标先于签名文件写出。
 func generatePackage(state *buildState, sink entrySink) error {
 	// sink.write 同步消费 XML，返回后即可重置缓冲区生成下一个条目。
 	w := xmlcodec.New()
 	defer xmlcodec.Put(w)
-	root, err := rootXML(state, w)
+	g := &packageWriter{state: state, sink: sink, xml: w}
+	if err := g.writeHeader(); err != nil {
+		return err
+	}
+	if err := g.writePublicResources(); err != nil {
+		return err
+	}
+	if err := g.writeAttachments(); err != nil {
+		return err
+	}
+	if err := g.writeCustomTags(); err != nil {
+		return err
+	}
+	if err := g.writeExtensions(); err != nil {
+		return err
+	}
+	if err := g.writeVersions(); err != nil {
+		return err
+	}
+	if err := g.writePages(); err != nil {
+		return err
+	}
+	if err := g.writeTemplates(); err != nil {
+		return err
+	}
+	if err := g.writeAnnotations(); err != nil {
+		return err
+	}
+	if err := g.writeDocumentResources(); err != nil {
+		return err
+	}
+	if err := g.writeDocument(); err != nil {
+		return err
+	}
+	if err := g.writeSignatures(); err != nil {
+		return err
+	}
+	return g.validateReferences()
+}
+
+func (g *packageWriter) writeHeader() error {
+	root, err := rootXML(g.state, g.xml)
 	if err != nil {
 		return err
 	}
-	if err := sink.write(rootDocumentName, root); err != nil {
+	if err := g.sink.write(rootDocumentName, root); err != nil {
 		return err
 	}
-	if len(state.coverData) > 0 || state.coverSource != nil {
-		if err := writeResource(sink, docDir+"/Cover/"+state.coverName, state.coverData, state.coverSource); err != nil {
-			return err
-		}
+	if len(g.state.coverData) > 0 || g.state.coverSource != nil {
+		return writeResource(g.sink, docDir+"/Cover/"+g.state.coverName, g.state.coverData, g.state.coverSource)
 	}
-	for _, resource := range state.publicResources {
-		if err := sink.write(docDir+"/"+resource.name, resource.data); err != nil {
+	return nil
+}
+
+func (g *packageWriter) writePublicResources() error {
+	for _, resource := range g.state.publicResources {
+		if err := g.sink.write(docDir+"/"+resource.name, resource.data); err != nil {
 			return err
 		}
 		base := path.Dir(resource.name)
 		for _, file := range resource.files {
-			if err := writeResource(sink, path.Join(docDir, base, file.path), file.data, file.source); err != nil {
+			if err := writeResource(g.sink, path.Join(docDir, base, file.path), file.data, file.source); err != nil {
 				return err
 			}
 		}
 	}
-	if len(state.attachments) > 0 {
-		attachmentsData, attachmentsErr := attachmentsXML(state, w)
-		if attachmentsErr != nil {
-			return attachmentsErr
-		}
-		if err := sink.write(docDir+"/Attachments/Attachments.xml", attachmentsData); err != nil {
+	return nil
+}
+
+func (g *packageWriter) writeAttachments() error {
+	if len(g.state.attachments) == 0 {
+		return nil
+	}
+	data, err := attachmentsXML(g.state, g.xml)
+	if err != nil {
+		return err
+	}
+	if err := g.sink.write(docDir+"/Attachments/Attachments.xml", data); err != nil {
+		return err
+	}
+	for _, attachment := range g.state.attachments {
+		if err := writeResource(g.sink, attachmentPath(attachment.name), attachment.value.Data, attachment.value.Source); err != nil {
 			return err
 		}
-		for _, attachment := range state.attachments {
-			if err := writeResource(sink, attachmentPath(attachment.name), attachment.value.Data, attachment.value.Source); err != nil {
-				return err
-			}
-		}
 	}
-	if len(state.customTags) > 0 {
-		customTagsData, customTagsErr := customTagsXML(state, w)
-		if customTagsErr != nil {
-			return customTagsErr
-		}
-		if err := sink.write(docDir+"/CustomTags/CustomTags.xml", customTagsData); err != nil {
+	return nil
+}
+
+func (g *packageWriter) writeCustomTags() error {
+	if len(g.state.customTags) == 0 {
+		return nil
+	}
+	data, err := customTagsXML(g.state, g.xml)
+	if err != nil {
+		return err
+	}
+	if err := g.sink.write(docDir+"/CustomTags/CustomTags.xml", data); err != nil {
+		return err
+	}
+	for _, tag := range g.state.customTags {
+		if err := g.sink.write(customTagDataPath(tag.dataName), tag.value.Data); err != nil {
 			return err
 		}
-		for _, tag := range state.customTags {
-			if err := sink.write(customTagDataPath(tag.dataName), tag.value.Data); err != nil {
+		if len(tag.value.Schema) > 0 {
+			if err := g.sink.write(customTagSchemaPath(tag.schemaName), tag.value.Schema); err != nil {
 				return err
-			}
-			if len(tag.value.Schema) > 0 {
-				if err := sink.write(customTagSchemaPath(tag.schemaName), tag.value.Schema); err != nil {
-					return err
-				}
 			}
 		}
 	}
-	if len(state.extensions) > 0 {
-		extensionsData, extensionsErr := extensionsXML(state, w)
-		if extensionsErr != nil {
-			return extensionsErr
+	return nil
+}
+
+func (g *packageWriter) writeExtensions() error {
+	if len(g.state.extensions) == 0 {
+		return nil
+	}
+	data, err := extensionsXML(g.state, g.xml)
+	if err != nil {
+		return err
+	}
+	if err := g.sink.write(docDir+"/Extensions/Extensions.xml", data); err != nil {
+		return err
+	}
+	for _, extension := range g.state.extensions {
+		if hasResource(extension.value.DataFile, extension.value.DataFileSource) {
+			if err := writeResource(g.sink, extensionDataPath(extension.dataName), extension.value.DataFile, extension.value.DataFileSource); err != nil {
+				return err
+			}
 		}
-		if err := sink.write(docDir+"/Extensions/Extensions.xml", extensionsData); err != nil {
+	}
+	return nil
+}
+
+func (g *packageWriter) writeVersions() error {
+	for _, version := range g.state.versions {
+		data, err := versionXML(version, g.xml)
+		if err != nil {
 			return err
 		}
-		for _, extension := range state.extensions {
-			if hasResource(extension.value.DataFile, extension.value.DataFileSource) {
-				if err := writeResource(sink, extensionDataPath(extension.dataName), extension.value.DataFile, extension.value.DataFileSource); err != nil {
-					return err
-				}
-			}
+		if err := g.sink.write(versionPath(version.baseName), data); err != nil {
+			return err
 		}
-	}
-	if len(state.versions) > 0 {
-		for _, version := range state.versions {
-			versionData, versionErr := versionXML(version, w)
-			if versionErr != nil {
-				return versionErr
-			}
-			if err := sink.write(versionPath(version.baseName), versionData); err != nil {
+		if len(version.value.DocRoot) > 0 {
+			if err := g.sink.write(versionRootPath(version.rootName), version.value.DocRoot); err != nil {
 				return err
 			}
-			if len(version.value.DocRoot) > 0 {
-				if err := sink.write(versionRootPath(version.rootName), version.value.DocRoot); err != nil {
-					return err
-				}
-			}
 		}
 	}
-	for pageIndex := 0; pageIndex < state.pageCount; pageIndex++ {
-		page, pageErr := state.pages.PageAt(pageIndex)
-		if pageErr != nil {
-			return pageErr
+	return nil
+}
+
+func (g *packageWriter) writePages() error {
+	for pageIndex := 0; pageIndex < g.state.pageCount; pageIndex++ {
+		page, err := g.state.pages.PageAt(pageIndex)
+		if err != nil {
+			return err
 		}
-		layers, resources, buildErr := state.buildPage(page, pageIndex)
-		if buildErr != nil {
-			return buildErr
+		layers, resources, err := g.state.buildPage(page, pageIndex)
+		if err != nil {
+			return err
 		}
-		if err := sink.writeXML(pagePath(pageIndex), w, func() {
-			streamPageXML(state, page, resources, layers, w)
+		if err := g.sink.writeXML(pagePath(pageIndex), g.xml, func() {
+			streamPageXML(g.state, page, resources, layers, g.xml)
 		}); err != nil {
 			return err
 		}
-		for resourceIndex, resource := range resources {
-			resourceData, resourceErr := pageResourceXML(resource, w)
-			if resourceErr != nil {
-				return resourceErr
-			}
-			if err := sink.write(pageResourcePath(pageIndex, resourceIndex), resourceData); err != nil {
+		if err := g.writePageResources(pageIndex, resources); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *packageWriter) writePageResources(pageIndex int, resources []pageResource) error {
+	for resourceIndex, resource := range resources {
+		data, err := pageResourceXML(resource, g.xml)
+		if err != nil {
+			return err
+		}
+		if err := g.sink.write(pageResourcePath(pageIndex, resourceIndex), data); err != nil {
+			return err
+		}
+		for _, file := range resource.files {
+			entryName := path.Join(docDir, "Pages", fmt.Sprintf("Page_%d", pageIndex), file.path)
+			if err := writeResource(g.sink, entryName, file.data, file.source); err != nil {
 				return err
 			}
-			for _, file := range resource.files {
-				entryName := path.Join(docDir, "Pages", fmt.Sprintf("Page_%d", pageIndex), file.path)
-				if err := writeResource(sink, entryName, file.data, file.source); err != nil {
-					return err
-				}
-			}
-			for _, image := range resource.images {
-				if err := writeResource(sink, pageResourceImagePath(pageIndex, image.name), image.data, image.source); err != nil {
-					return err
-				}
+		}
+		for _, image := range resource.images {
+			if err := writeResource(g.sink, pageResourceImagePath(pageIndex, image.name), image.data, image.source); err != nil {
+				return err
 			}
 		}
 	}
-	for templateIndex := range state.document.Templates {
-		if err := sink.writeXML(templatePath(templateIndex), w, func() {
-			streamTemplateXML(state, templateIndex, w)
+	return nil
+}
+
+func (g *packageWriter) writeTemplates() error {
+	for templateIndex := range g.state.document.Templates {
+		if err := g.sink.writeXML(templatePath(templateIndex), g.xml, func() {
+			streamTemplateXML(g.state, templateIndex, g.xml)
 		}); err != nil {
 			return err
 		}
 	}
-	if len(state.annotationPages) > 0 {
-		annotationsData, annotationsErr := annotationsXML(state, w)
-		if annotationsErr != nil {
-			return annotationsErr
-		}
-		if err := sink.write(docDir+"/Annotations.xml", annotationsData); err != nil {
-			return err
-		}
-		for _, annotationPage := range state.annotationPages {
-			pageData, pageErr := pageAnnotationsXML(state, annotationPage, w)
-			if pageErr != nil {
-				return pageErr
-			}
-			if err := sink.write(annotationPath(annotationPage.pageID), pageData); err != nil {
-				return err
-			}
-		}
+	return nil
+}
+
+func (g *packageWriter) writeAnnotations() error {
+	if len(g.state.annotationPages) == 0 {
+		return nil
 	}
-	if len(state.drawParams) > 0 || len(state.fonts) > 0 || len(state.images) > 0 || len(state.media) > 0 || len(state.composites) > 0 || len(state.document.ColorSpaces) > 0 {
-		resourceData, resourceErr := resourceXML(state, w)
-		if resourceErr != nil {
-			return resourceErr
-		}
-		if err := sink.write(docDir+"/DocumentRes.xml", resourceData); err != nil {
-			return err
-		}
-		for _, image := range state.images {
-			if err := writeResource(sink, resDir+"/Images/"+image.name, image.data, image.source); err != nil {
-				return err
-			}
-		}
-		for _, media := range state.media {
-			if err := writeResource(sink, resDir+"/Media/"+media.name, media.data, media.source); err != nil {
-				return err
-			}
-		}
-		profileIDs := make([]uint64, 0, len(state.colorProfiles))
-		for id := range state.colorProfiles {
-			profileIDs = append(profileIDs, id)
-		}
-		sort.Slice(profileIDs, func(i, j int) bool { return profileIDs[i] < profileIDs[j] })
-		profileNames := make(map[string]bool, len(profileIDs))
-		for _, id := range profileIDs {
-			profile := state.colorProfiles[id]
-			if profileNames[profile.name] {
-				continue
-			}
-			profileNames[profile.name] = true
-			if err := sink.write(resDir+"/"+profile.name, profile.data); err != nil {
-				return err
-			}
-		}
-		fontNames := make(map[string]bool, len(state.fonts))
-		for _, font := range state.fonts {
-			if !hasResource(font.data, font.source) {
-				continue
-			}
-			if fontNames[font.fileName] {
-				continue
-			}
-			fontNames[font.fileName] = true
-			if err := writeResource(sink, resDir+"/Fonts/"+font.fileName, font.data, font.source); err != nil {
-				return err
-			}
-		}
-	}
-	if err := state.finishGeneration(); err != nil {
+	data, err := annotationsXML(g.state, g.xml)
+	if err != nil {
 		return err
 	}
-	documentXMLData, documentXMLErr := documentXML(state, w)
-	if documentXMLErr != nil {
-		return documentXMLErr
-	}
-	if err := sink.write(docDir+"/Document.xml", documentXMLData); err != nil {
+	if err := g.sink.write(docDir+"/Annotations.xml", data); err != nil {
 		return err
 	}
-	if len(state.signatures) > 0 {
-		if err := populateSignatureDigests(state, sink); err != nil {
+	for _, annotationPage := range g.state.annotationPages {
+		pageData, err := pageAnnotationsXML(g.state, annotationPage, g.xml)
+		if err != nil {
 			return err
 		}
-		signaturesData, signaturesErr := signaturesXML(state, w)
-		if signaturesErr != nil {
-			return signaturesErr
-		}
-		if err := sink.write(docDir+"/Signatures.xml", signaturesData); err != nil {
+		if err := g.sink.write(annotationPath(annotationPage.pageID), pageData); err != nil {
 			return err
 		}
-		for _, signature := range state.signatures {
-			signatureData, signatureErr := signatureXML(signature, state.pageIDs, w)
-			if signatureErr != nil {
-				return signatureErr
-			}
-			if err := sink.write(signaturePath(signature.baseName), signatureData); err != nil {
+	}
+	return nil
+}
+
+func (g *packageWriter) writeDocumentResources() error {
+	s := g.state
+	if len(s.drawParams) == 0 && len(s.fonts) == 0 && len(s.images) == 0 && len(s.media) == 0 && len(s.composites) == 0 && len(s.document.ColorSpaces) == 0 {
+		return nil
+	}
+	data, err := resourceXML(s, g.xml)
+	if err != nil {
+		return err
+	}
+	if err := g.sink.write(docDir+"/DocumentRes.xml", data); err != nil {
+		return err
+	}
+	for _, image := range s.images {
+		if err := writeResource(g.sink, resDir+"/Images/"+image.name, image.data, image.source); err != nil {
+			return err
+		}
+	}
+	for _, media := range s.media {
+		if err := writeResource(g.sink, resDir+"/Media/"+media.name, media.data, media.source); err != nil {
+			return err
+		}
+	}
+	if err := g.writeColorProfiles(); err != nil {
+		return err
+	}
+	return g.writeFonts()
+}
+
+func (g *packageWriter) writeColorProfiles() error {
+	profileIDs := make([]uint64, 0, len(g.state.colorProfiles))
+	for id := range g.state.colorProfiles {
+		profileIDs = append(profileIDs, id)
+	}
+	slices.Sort(profileIDs)
+	profileNames := make(map[string]bool, len(profileIDs))
+	for _, id := range profileIDs {
+		profile := g.state.colorProfiles[id]
+		if profileNames[profile.name] {
+			continue
+		}
+		profileNames[profile.name] = true
+		if err := g.sink.write(resDir+"/"+profile.name, profile.data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *packageWriter) writeFonts() error {
+	fontNames := make(map[string]bool, len(g.state.fonts))
+	for _, font := range g.state.fonts {
+		if !hasResource(font.data, font.source) {
+			continue
+		}
+		if fontNames[font.fileName] {
+			continue
+		}
+		fontNames[font.fileName] = true
+		if err := writeResource(g.sink, resDir+"/Fonts/"+font.fileName, font.data, font.source); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *packageWriter) writeDocument() error {
+	if err := g.state.finishGeneration(); err != nil {
+		return err
+	}
+	data, err := documentXML(g.state, g.xml)
+	if err != nil {
+		return err
+	}
+	return g.sink.write(docDir+"/Document.xml", data)
+}
+
+func (g *packageWriter) writeSignatures() error {
+	s := g.state
+	if len(s.signatures) == 0 {
+		return nil
+	}
+	if err := populateSignatureDigests(s, g.sink); err != nil {
+		return err
+	}
+	data, err := signaturesXML(s, g.xml)
+	if err != nil {
+		return err
+	}
+	if err := g.sink.write(docDir+"/Signatures.xml", data); err != nil {
+		return err
+	}
+	for _, signature := range s.signatures {
+		signatureData, err := signatureXML(signature, s.pageIDs, g.xml)
+		if err != nil {
+			return err
+		}
+		if err := g.sink.write(signaturePath(signature.baseName), signatureData); err != nil {
+			return err
+		}
+		if hasResource(signature.value.SealFile, signature.value.SealSource) {
+			if err := writeResource(g.sink, signatureDataPath(signature.sealName), signature.value.SealFile, signature.value.SealSource); err != nil {
 				return err
 			}
-			if hasResource(signature.value.SealFile, signature.value.SealSource) {
-				if err := writeResource(sink, signatureDataPath(signature.sealName), signature.value.SealFile, signature.value.SealSource); err != nil {
-					return err
-				}
-			}
-			if hasResource(signature.value.SignedValue, signature.value.SignedValueSource) {
-				if err := writeResource(sink, signatureDataPath(signature.valueName), signature.value.SignedValue, signature.value.SignedValueSource); err != nil {
-					return err
-				}
+		}
+		if hasResource(signature.value.SignedValue, signature.value.SignedValueSource) {
+			if err := writeResource(g.sink, signatureDataPath(signature.valueName), signature.value.SignedValue, signature.value.SignedValueSource); err != nil {
+				return err
 			}
 		}
 	}
-	for _, signature := range state.signatures {
+	return nil
+}
+
+func (g *packageWriter) validateReferences() error {
+	for _, signature := range g.state.signatures {
 		for index, reference := range signature.value.References {
 			target := path.Clean(path.Join(docDir+"/Signatures", reference.FileRef))
-			if !sink.has(target) {
+			if !g.sink.has(target) {
 				return fmt.Errorf("签名 %q 的引用 %d 目标文件不存在: %s", signature.value.ID, index+1, reference.FileRef)
 			}
 		}
 	}
-	for _, version := range state.versions {
+	for _, version := range g.state.versions {
 		for index, file := range version.value.Files {
 			target := path.Clean(path.Join(docDir, file.Path))
-			if !sink.has(target) {
+			if !g.sink.has(target) {
 				return fmt.Errorf("文档版本 %q 的文件 %d 目标不存在: %s", version.value.ID, index+1, file.Path)
 			}
 		}
@@ -539,6 +654,67 @@ func versionXML(resource versionResource, w *xmlcodec.Writer) ([]byte, error) {
 }
 
 func prepare(document Document, pages PageProvider, options CreateOptions) (*buildState, error) {
+	state, err := newBuildState(document, pages, options)
+	if err != nil {
+		return nil, err
+	}
+	if err := state.reserveExplicitIDs(state.document, state.pages); err != nil {
+		return nil, err
+	}
+	prepareSucceeded := false
+	defer func() {
+		if !prepareSucceeded {
+			state.clearPatternCaches()
+		}
+	}()
+	if err := state.prepareDocument(); err != nil {
+		return nil, err
+	}
+	if err := state.prepareBookmarks(); err != nil {
+		return nil, err
+	}
+	if err := state.prepareMedia(); err != nil {
+		return nil, err
+	}
+	if err := state.validateDocumentFeatures(); err != nil {
+		return nil, err
+	}
+	if err := state.prepareDrawParams(); err != nil {
+		return nil, err
+	}
+	if err := state.prepareFonts(); err != nil {
+		return nil, err
+	}
+	if err := state.prepareColorSpaces(); err != nil {
+		return nil, err
+	}
+	if err := state.collectPageResources(); err != nil {
+		return nil, err
+	}
+	if err := state.validateDefaultColorSpace(); err != nil {
+		return nil, err
+	}
+	if err := state.prepareComposites(); err != nil {
+		return nil, err
+	}
+	if err := state.validateRawResourceReferences(); err != nil {
+		return nil, err
+	}
+	if err := validateDocumentColors(state.document, state); err != nil {
+		return nil, err
+	}
+	if err := state.prepareTemplates(); err != nil {
+		return nil, err
+	}
+	if err := state.prepareAnnotations(); err != nil {
+		return nil, err
+	}
+	prepareSucceeded = true
+	return state, nil
+}
+
+// newBuildState 归一化文档与页面提供者，校验文档级字段并初始化构建状态。
+func newBuildState(document Document, pages PageProvider, options CreateOptions) (*buildState, error) {
 	docType, err := normalizeDocType(options.DocType)
 	if err != nil {
 		return nil, err
@@ -553,38 +729,14 @@ func prepare(document Document, pages PageProvider, options CreateOptions) (*bui
 		pages = slicePages{pages: document.Pages}
 	}
 	pageCount := pages.PageCount()
-	if strings.TrimSpace(document.ID) == "" {
-		return nil, errors.New("文档 ID 不能为空")
-	}
-	if err := validateXMLDate(document.CreationDate, "文档 CreationDate"); err != nil {
+	pageSize, err := validateDocumentSetup(document, pageCount)
+	if err != nil {
 		return nil, err
-	}
-	if err := validateXMLDate(document.ModDate, "文档 ModDate"); err != nil {
-		return nil, err
-	}
-	if pageCount == 0 {
-		return nil, errors.New("文档至少需要一个页面")
-	}
-	pageSize := document.PageSize
-	if pageSize.Width == 0 && pageSize.Height == 0 {
-		pageSize = A4
-	}
-	if !validSize(pageSize.Width, pageSize.Height) {
-		return nil, fmt.Errorf("页面尺寸无效: %.6g x %.6g", pageSize.Width, pageSize.Height)
-	}
-	if document.Area != nil {
-		if err := validatePageArea(document.Area); err != nil {
-			return nil, fmt.Errorf("文档页面区域无效: %w", err)
-		}
-	}
-	if document.DefaultCS > maxOFDID {
-		return nil, fmt.Errorf("默认颜色空间 ID 超出 OFD 范围: %d", document.DefaultCS)
 	}
 	if len(document.ColorSpaces) > 0 {
 		document.ColorSpaces = append([]ColorSpace(nil), document.ColorSpaces...)
 	}
-
-	state := &buildState{
+	return &buildState{
 		document:               document,
 		pages:                  pages,
 		pageCount:              pageCount,
@@ -611,277 +763,332 @@ func prepare(document Document, pages PageProvider, options CreateOptions) (*bui
 		usedIDs:                make(map[uint64]bool),
 		reservedIDs:            make(map[uint64]string),
 		rawDrawRelations:       make(map[uint64]uint64),
+	}, nil
+}
+
+// validateDocumentSetup 校验文档级字段并返回归一化后的页面尺寸。
+func validateDocumentSetup(document Document, pageCount int) (PageSize, error) {
+	if strings.TrimSpace(document.ID) == "" {
+		return PageSize{}, errors.New("文档 ID 不能为空")
 	}
-	if err := state.reserveExplicitIDs(document, pages); err != nil {
-		return nil, err
+	if err := validateXMLDate(document.CreationDate, "文档 CreationDate"); err != nil {
+		return PageSize{}, err
 	}
-	prepareSucceeded := false
-	defer func() {
-		if !prepareSucceeded {
-			state.clearPatternCaches()
+	if err := validateXMLDate(document.ModDate, "文档 ModDate"); err != nil {
+		return PageSize{}, err
+	}
+	if pageCount == 0 {
+		return PageSize{}, errors.New("文档至少需要一个页面")
+	}
+	pageSize := document.PageSize
+	if pageSize.Width == 0 && pageSize.Height == 0 {
+		pageSize = A4
+	}
+	if !validSize(pageSize.Width, pageSize.Height) {
+		return PageSize{}, fmt.Errorf("页面尺寸无效: %.6g x %.6g", pageSize.Width, pageSize.Height)
+	}
+	if document.Area != nil {
+		if err := validatePageArea(document.Area); err != nil {
+			return PageSize{}, fmt.Errorf("文档页面区域无效: %w", err)
 		}
-	}()
-	state.fileNames.reserveDocument(document)
-	if err := state.collectPageImageIDs(pages); err != nil {
-		return nil, err
 	}
-	profileNames := make(map[string][]byte)
-	if err := state.prepareAttachments(document.Attachments); err != nil {
-		return nil, err
+	if document.DefaultCS > maxOFDID {
+		return PageSize{}, fmt.Errorf("默认颜色空间 ID 超出 OFD 范围: %d", document.DefaultCS)
 	}
-	if err := state.prepareMetadata(); err != nil {
-		return nil, err
+	return pageSize, nil
+}
+
+// prepareDocument 注册文档级资源与元数据，并收集页面图片引用。
+func (s *buildState) prepareDocument() error {
+	s.fileNames.reserveDocument(s.document)
+	if err := s.collectPageImageIDs(s.pages); err != nil {
+		return err
 	}
-	if err := state.preparePublicResources(document.PublicRes); err != nil {
-		return nil, err
+	if err := s.prepareAttachments(s.document.Attachments); err != nil {
+		return err
 	}
-	if err := state.prepareCustomTags(document.CustomTags); err != nil {
-		return nil, err
+	if err := s.prepareMetadata(); err != nil {
+		return err
 	}
-	if err := state.prepareExtensions(document.Extensions); err != nil {
-		return nil, err
+	if err := s.preparePublicResources(s.document.PublicRes); err != nil {
+		return err
 	}
-	if err := state.prepareSignatures(document.Signatures, pageCount); err != nil {
-		return nil, err
+	if err := s.prepareCustomTags(s.document.CustomTags); err != nil {
+		return err
 	}
-	if err := state.prepareVersions(document.Versions); err != nil {
-		return nil, err
+	if err := s.prepareExtensions(s.document.Extensions); err != nil {
+		return err
 	}
-	for index, bookmark := range document.Bookmarks {
+	if err := s.prepareSignatures(s.document.Signatures, s.pageCount); err != nil {
+		return err
+	}
+	return s.prepareVersions(s.document.Versions)
+}
+
+// prepareBookmarks 校验文档书签并记录名称，供动作和大纲引用。
+func (s *buildState) prepareBookmarks() error {
+	for index, bookmark := range s.document.Bookmarks {
 		name := strings.TrimSpace(bookmark.Name)
 		if name == "" {
-			return nil, fmt.Errorf("文档书签 %d 名称不能为空", index+1)
+			return fmt.Errorf("文档书签 %d 名称不能为空", index+1)
 		}
-		if state.bookmarkNames[name] {
-			return nil, fmt.Errorf("文档书签名称重复: %s", name)
+		if s.bookmarkNames[name] {
+			return fmt.Errorf("文档书签名称重复: %s", name)
 		}
-		state.bookmarkNames[name] = true
+		s.bookmarkNames[name] = true
 		if strings.TrimSpace(bookmark.Goto.Bookmark) != "" {
-			return nil, fmt.Errorf("文档书签 %q 的目标必须是页面 Dest，不能使用 Bookmark", name)
+			return fmt.Errorf("文档书签 %q 的目标必须是页面 Dest，不能使用 Bookmark", name)
 		}
-		if err := validateGoto(&bookmark.Goto, pageCount, fmt.Sprintf("文档书签 %d", index+1)); err != nil {
-			return nil, err
+		if err := validateGoto(&bookmark.Goto, s.pageCount, fmt.Sprintf("文档书签 %d", index+1)); err != nil {
+			return err
 		}
 	}
-	seenMediaNames := make(map[string]bool, len(document.Media))
-	for index, media := range document.Media {
+	return nil
+}
+
+// prepareMedia 校验多媒体资源并登记 ID、类型与输出文件名。
+func (s *buildState) prepareMedia() error {
+	seenNames := make(map[string]bool, len(s.document.Media))
+	for index, media := range s.document.Media {
 		if err := validateMedia(media); err != nil {
-			return nil, fmt.Errorf("多媒体资源 %d 无效: %w", index+1, err)
+			return fmt.Errorf("多媒体资源 %d 无效: %w", index+1, err)
 		}
-		if state.mediaIDs[media.ID] {
-			return nil, fmt.Errorf("多媒体资源 ID 重复: %d", media.ID)
+		if s.mediaIDs[media.ID] {
+			return fmt.Errorf("多媒体资源 ID 重复: %d", media.ID)
 		}
 		if media.ID == ^uint64(0) {
-			return nil, fmt.Errorf("多媒体资源 ID 超出可分配范围: %d", media.ID)
+			return fmt.Errorf("多媒体资源 ID 超出可分配范围: %d", media.ID)
 		}
 		if media.ID > maxOFDID {
-			return nil, fmt.Errorf("多媒体资源 ID 超出 OFD 范围: %d", media.ID)
+			return fmt.Errorf("多媒体资源 ID 超出 OFD 范围: %d", media.ID)
 		}
-		if state.reservedIDs[media.ID] != "media" || state.usedIDs[media.ID] {
-			return nil, fmt.Errorf("多媒体资源 ID %d 与已有资源 ID 冲突", media.ID)
+		if s.reservedIDs[media.ID] != "media" || s.usedIDs[media.ID] {
+			return fmt.Errorf("多媒体资源 ID %d 与已有资源 ID 冲突", media.ID)
 		}
-		delete(state.reservedIDs, media.ID)
-		state.mediaIDs[media.ID] = true
-		state.usedIDs[media.ID] = true
-		state.mediaTypes[media.ID] = media.Type
-		if media.ID >= state.nextID {
-			state.nextID = media.ID + 1
+		delete(s.reservedIDs, media.ID)
+		s.mediaIDs[media.ID] = true
+		s.usedIDs[media.ID] = true
+		s.mediaTypes[media.ID] = media.Type
+		if media.ID >= s.nextID {
+			s.nextID = media.ID + 1
 		}
 		format := mediaFormat(media)
 		name := strings.TrimSpace(media.Name)
 		if name == "" {
-			name = state.resourceFileName("Res/Media", media.ID, format)
+			name = s.resourceFileName("Res/Media", media.ID, format)
 		}
-		if seenMediaNames[name] {
-			return nil, fmt.Errorf("多媒体文件名重复: %s", name)
+		if seenNames[name] {
+			return fmt.Errorf("多媒体文件名重复: %s", name)
 		}
-		seenMediaNames[name] = true
-		state.media = append(state.media, mediaResource{id: media.ID, name: name, type_: media.Type, format: format, data: media.Data, source: media.Source})
+		seenNames[name] = true
+		s.media = append(s.media, mediaResource{id: media.ID, name: name, type_: media.Type, format: format, data: media.Data, source: media.Source})
 	}
-	if err := validateActions(document.Actions, pageCount, state.mediaIDs, state.mediaTypes, state.attachmentIDs, state.bookmarkNames); err != nil {
-		return nil, fmt.Errorf("文档动作无效: %w", err)
+	return nil
+}
+
+// validateDocumentFeatures 校验文档动作、大纲、权限与视图首选项。
+func (s *buildState) validateDocumentFeatures() error {
+	if err := validateActions(s.document.Actions, s.pageCount, s.mediaIDs, s.mediaTypes, s.attachmentIDs, s.bookmarkNames); err != nil {
+		return fmt.Errorf("文档动作无效: %w", err)
 	}
-	if err := validateOutlines(document.Outlines, pageCount, state.mediaIDs, state.mediaTypes, state.attachmentIDs, state.bookmarkNames); err != nil {
-		return nil, fmt.Errorf("文档大纲无效: %w", err)
+	if err := validateOutlines(s.document.Outlines, s.pageCount, s.mediaIDs, s.mediaTypes, s.attachmentIDs, s.bookmarkNames); err != nil {
+		return fmt.Errorf("文档大纲无效: %w", err)
 	}
-	if err := validatePermissions(document.Permissions); err != nil {
-		return nil, fmt.Errorf("文档权限无效: %w", err)
+	if err := validatePermissions(s.document.Permissions); err != nil {
+		return fmt.Errorf("文档权限无效: %w", err)
 	}
-	if err := validatePreferences(document.Preferences); err != nil {
-		return nil, fmt.Errorf("文档视图首选项无效: %w", err)
+	if err := validatePreferences(s.document.Preferences); err != nil {
+		return fmt.Errorf("文档视图首选项无效: %w", err)
 	}
-	state.pageIDs = make([]uint64, pageCount)
-	state.templateIDs = make([]uint64, len(document.Templates))
-	state.templateLayers = make([][]builtLayer, len(document.Templates))
-	for paramIndex, param := range document.DrawParams {
+	return nil
+}
+
+// prepareDrawParams 校验并登记绘制参数，解析参数之间的引用关系。
+func (s *buildState) prepareDrawParams() error {
+	for index, param := range s.document.DrawParams {
 		if err := validateDrawParam(param); err != nil {
-			return nil, fmt.Errorf("绘制参数 %d 无效: %w", paramIndex+1, err)
+			return fmt.Errorf("绘制参数 %d 无效: %w", index+1, err)
 		}
 		name := strings.TrimSpace(param.Name)
-		if _, exists := state.drawParamIDs[name]; exists {
-			return nil, fmt.Errorf("绘制参数 %q 重复", name)
+		if _, exists := s.drawParamIDs[name]; exists {
+			return fmt.Errorf("绘制参数 %q 重复", name)
 		}
-		state.addDrawParam(param)
+		s.addDrawParam(param)
 	}
-	if err := state.resolveDrawParamRelations(); err != nil {
-		return nil, err
-	}
-	for fontIndex, font := range document.Fonts {
+	return s.resolveDrawParamRelations()
+}
+
+// prepareFonts 校验并登记字体资源。
+func (s *buildState) prepareFonts() error {
+	for index, font := range s.document.Fonts {
 		if err := validateFont(font); err != nil {
-			return nil, fmt.Errorf("字体资源 %d 无效: %w", fontIndex+1, err)
+			return fmt.Errorf("字体资源 %d 无效: %w", index+1, err)
 		}
 		name := strings.TrimSpace(font.Name)
-		if _, exists := state.fontIDs[name]; exists {
-			return nil, fmt.Errorf("字体资源 %q 重复", name)
+		if _, exists := s.fontIDs[name]; exists {
+			return fmt.Errorf("字体资源 %q 重复", name)
 		}
-		if _, err := state.addFont(font); err != nil {
-			return nil, fmt.Errorf("字体资源 %d: %w", fontIndex+1, err)
+		if _, err := s.addFont(font); err != nil {
+			return fmt.Errorf("字体资源 %d: %w", index+1, err)
 		}
 	}
+	return nil
+}
+
+// prepareColorSpaces 校验颜色空间，登记调色板信息并分配 ICC Profile 文件名。
+func (s *buildState) prepareColorSpaces() error {
+	profileNames := make(map[string][]byte)
 	profileDigests := make(map[[sha256.Size]byte]string)
-	for index, space := range document.ColorSpaces {
+	for index, space := range s.document.ColorSpaces {
 		if err := validateColorSpace(space); err != nil {
-			return nil, fmt.Errorf("颜色空间资源 %d 无效: %w", index+1, err)
+			return fmt.Errorf("颜色空间资源 %d 无效: %w", index+1, err)
 		}
 		if index > 0 {
 			for previous := 0; previous < index; previous++ {
-				if document.ColorSpaces[previous].ID == space.ID {
-					return nil, fmt.Errorf("颜色空间资源 ID 重复: %d", space.ID)
+				if s.document.ColorSpaces[previous].ID == space.ID {
+					return fmt.Errorf("颜色空间资源 ID 重复: %d", space.ID)
 				}
 			}
 		}
 		if space.ID > maxOFDID {
-			return nil, fmt.Errorf("颜色空间 ID 超出 OFD 范围: %d", space.ID)
+			return fmt.Errorf("颜色空间 ID 超出 OFD 范围: %d", space.ID)
 		}
-		if state.reservedIDs[space.ID] != "color-space" || state.usedIDs[space.ID] {
-			return nil, fmt.Errorf("颜色空间资源 ID %d 与已有资源 ID 冲突", space.ID)
+		if s.reservedIDs[space.ID] != "color-space" || s.usedIDs[space.ID] {
+			return fmt.Errorf("颜色空间资源 ID %d 与已有资源 ID 冲突", space.ID)
 		}
-		delete(state.reservedIDs, space.ID)
-		state.colorSpaces[space.ID] = colorSpaceInfo{
+		delete(s.reservedIDs, space.ID)
+		s.colorSpaces[space.ID] = colorSpaceInfo{
 			channels:    colorSpaceChannels(space.Type),
 			bits:        space.BitsPerComponent,
 			paletteSize: len(space.Palette),
 		}
-		state.usedIDs[space.ID] = true
+		s.usedIDs[space.ID] = true
 		if len(space.ProfileData) > 0 {
 			profileName := strings.TrimSpace(space.Profile)
 			if profileName == "" {
 				digest := sha256.Sum256(space.ProfileData)
 				profileName = profileDigests[digest]
 				if profileName == "" {
-					profileName = "Profiles/" + state.resourceFileName("Res/Profiles", space.ID, "icc")
+					profileName = "Profiles/" + s.resourceFileName("Res/Profiles", space.ID, "icc")
 					profileDigests[digest] = profileName
 				}
 			}
 			if strings.ContainsAny(profileName, "\\") || strings.HasPrefix(profileName, "/") || strings.Contains(profileName, "../") {
-				return nil, fmt.Errorf("颜色空间 Profile 路径无效: %q", profileName)
+				return fmt.Errorf("颜色空间 Profile 路径无效: %q", profileName)
 			}
 			if previous, exists := profileNames[profileName]; exists && !bytes.Equal(previous, space.ProfileData) {
-				return nil, fmt.Errorf("颜色空间 Profile 文件名对应的数据不一致: %s", profileName)
+				return fmt.Errorf("颜色空间 Profile 文件名对应的数据不一致: %s", profileName)
 			}
 			if _, exists := profileNames[profileName]; !exists {
 				profileNames[profileName] = space.ProfileData
 			}
-			state.colorProfiles[space.ID] = colorProfileResource{name: profileName, data: space.ProfileData}
-			s := space
-			s.Profile = profileName
-			state.document.ColorSpaces[index] = s
+			s.colorProfiles[space.ID] = colorProfileResource{name: profileName, data: space.ProfileData}
+			value := space
+			value.Profile = profileName
+			s.document.ColorSpaces[index] = value
 		}
-		if space.ID >= state.nextID {
-			state.nextID = space.ID + 1
+		if space.ID >= s.nextID {
+			s.nextID = space.ID + 1
 		}
 	}
-	for pageIndex := 0; pageIndex < pageCount; pageIndex++ {
-		page, pageErr := pages.PageAt(pageIndex)
-		if pageErr != nil {
-			return nil, pageErr
+	return nil
+}
+
+// collectPageResources 登记页面资源中直接携带的字体、图片和绘制参数引用。
+func (s *buildState) collectPageResources() error {
+	for pageIndex := 0; pageIndex < s.pageCount; pageIndex++ {
+		page, err := s.pages.PageAt(pageIndex)
+		if err != nil {
+			return err
 		}
 		for resourceIndex, resource := range page.Resources {
 			if len(resource.Data) == 0 {
 				continue
 			}
-			if err := registerPageResourceResources(state, resource.Data, pageIndex, resourceIndex); err != nil {
-				return nil, err
+			if err := registerPageResourceResources(s, resource.Data, pageIndex, resourceIndex); err != nil {
+				return err
 			}
 		}
 	}
-	if document.DefaultCS != 0 {
-		found := false
-		for _, space := range document.ColorSpaces {
-			if space.ID == document.DefaultCS {
-				found = true
-				break
-			}
+	return nil
+}
+
+// validateDefaultColorSpace 校验默认颜色空间引用存在。
+func (s *buildState) validateDefaultColorSpace() error {
+	if s.document.DefaultCS == 0 {
+		return nil
+	}
+	for _, space := range s.document.ColorSpaces {
+		if space.ID == s.document.DefaultCS {
+			return nil
 		}
-		if !found {
-			return nil, fmt.Errorf("默认颜色空间引用了不存在的颜色空间 ID %d", document.DefaultCS)
-		}
 	}
-	if err := state.prepareComposites(); err != nil {
-		return nil, err
-	}
-	if err := state.validateRawResourceReferences(); err != nil {
-		return nil, err
-	}
-	if err := validateDocumentColors(document, state); err != nil {
-		return nil, err
-	}
+	return fmt.Errorf("默认颜色空间引用了不存在的颜色空间 ID %d", s.document.DefaultCS)
+}
+
+// prepareTemplates 校验模板页并准备模板图层。
+func (s *buildState) prepareTemplates() error {
+	s.templateIDs = make([]uint64, len(s.document.Templates))
+	s.templateLayers = make([][]builtLayer, len(s.document.Templates))
 	usedTemplateIDs := make(map[uint64]bool)
-	for templateIndex, template := range document.Templates {
+	for templateIndex, template := range s.document.Templates {
 		if err := validateTemplate(template); err != nil {
-			return nil, fmt.Errorf("模板页 %d 无效: %w", templateIndex+1, err)
+			return fmt.Errorf("模板页 %d 无效: %w", templateIndex+1, err)
 		}
 		if template.ID == 0 {
-			return nil, fmt.Errorf("模板页 %d ID 不能为空", templateIndex+1)
+			return fmt.Errorf("模板页 %d ID 不能为空", templateIndex+1)
 		}
 		if template.ID == ^uint64(0) {
-			return nil, fmt.Errorf("模板页 ID 超出可分配范围: %d", template.ID)
+			return fmt.Errorf("模板页 ID 超出可分配范围: %d", template.ID)
 		}
 		if template.ID > maxOFDID {
-			return nil, fmt.Errorf("模板页 ID 超出 OFD 范围: %d", template.ID)
+			return fmt.Errorf("模板页 ID 超出 OFD 范围: %d", template.ID)
 		}
 		if usedTemplateIDs[template.ID] {
-			return nil, fmt.Errorf("模板页 ID 重复: %d", template.ID)
+			return fmt.Errorf("模板页 ID 重复: %d", template.ID)
 		}
-		if state.reservedIDs[template.ID] != "template" || state.usedIDs[template.ID] {
-			return nil, fmt.Errorf("模板页 ID %d 与已有资源 ID 冲突", template.ID)
+		if s.reservedIDs[template.ID] != "template" || s.usedIDs[template.ID] {
+			return fmt.Errorf("模板页 ID %d 与已有资源 ID 冲突", template.ID)
 		}
-		delete(state.reservedIDs, template.ID)
+		delete(s.reservedIDs, template.ID)
 		usedTemplateIDs[template.ID] = true
-		state.templateIDs[templateIndex] = template.ID
-		state.usedIDs[template.ID] = true
-		if template.ID >= state.nextID {
-			state.nextID = template.ID + 1
+		s.templateIDs[templateIndex] = template.ID
+		s.usedIDs[template.ID] = true
+		if template.ID >= s.nextID {
+			s.nextID = template.ID + 1
 		}
-		usedTemplateIDs[state.templateIDs[templateIndex]] = true
-		if err := state.prepareLayers(template.Items, template.Layers, &state.templateLayers[templateIndex], pageCount, fmt.Sprintf("模板页 %d", templateIndex+1)); err != nil {
-			return nil, err
+		usedTemplateIDs[s.templateIDs[templateIndex]] = true
+		if err := s.prepareLayers(template.Items, template.Layers, &s.templateLayers[templateIndex], s.pageCount, fmt.Sprintf("模板页 %d", templateIndex+1)); err != nil {
+			return err
 		}
 	}
-	if err := validateTemplateReferences(pages, document.Templates, state.templateIDs); err != nil {
-		return nil, err
-	}
+	return validateTemplateReferences(s.pages, s.document.Templates, s.templateIDs)
+}
+
+// prepareAnnotations 预分配页面 ID，并校验、准备注解页面。
+func (s *buildState) prepareAnnotations() error {
 	// 页面正文在写出阶段按页构建和释放，这里只预分配页面 ID，供跨页引用使用。
-	for pageIndex := 0; pageIndex < pageCount; pageIndex++ {
-		state.pageIDs[pageIndex] = state.allocate()
+	s.pageIDs = make([]uint64, s.pageCount)
+	for pageIndex := 0; pageIndex < s.pageCount; pageIndex++ {
+		s.pageIDs[pageIndex] = s.allocate()
 	}
-	seenAnnotationPages := make(map[int]bool, len(document.Annotations))
-	for annotationIndex, annotationPage := range document.Annotations {
-		if err := validateAnnotationPage(annotationPage, pageCount); err != nil {
-			return nil, fmt.Errorf("注解页面 %d 无效: %w", annotationIndex+1, err)
+	seenPages := make(map[int]bool, len(s.document.Annotations))
+	for annotationIndex, annotationPage := range s.document.Annotations {
+		if err := validateAnnotationPage(annotationPage, s.pageCount); err != nil {
+			return fmt.Errorf("注解页面 %d 无效: %w", annotationIndex+1, err)
 		}
-		if seenAnnotationPages[annotationPage.Page] {
-			return nil, fmt.Errorf("注解页面重复: %d", annotationPage.Page)
+		if seenPages[annotationPage.Page] {
+			return fmt.Errorf("注解页面重复: %d", annotationPage.Page)
 		}
-		seenAnnotationPages[annotationPage.Page] = true
-		resource := annotationResource{pageID: state.pageIDs[annotationPage.Page]}
+		seenPages[annotationPage.Page] = true
+		resource := annotationResource{pageID: s.pageIDs[annotationPage.Page]}
 		for itemIndex, annotation := range annotationPage.Items {
 			if annotation.LastModDate.IsZero() {
-				annotation.LastModDate = defaultAnnotationDate(document)
+				annotation.LastModDate = defaultAnnotationDate(s.document)
 			}
 			var layers []builtLayer
-			if err := state.prepareLayers(annotation.Items, nil, &layers, pageCount, fmt.Sprintf("注解页面 %d 的注解 %d", annotationIndex+1, itemIndex+1)); err != nil {
-				return nil, err
+			if err := s.prepareLayers(annotation.Items, nil, &layers, s.pageCount, fmt.Sprintf("注解页面 %d 的注解 %d", annotationIndex+1, itemIndex+1)); err != nil {
+				return err
 			}
 			var items []builtItem
 			for _, layer := range layers {
@@ -889,10 +1096,9 @@ func prepare(document Document, pages PageProvider, options CreateOptions) (*bui
 			}
 			resource.items = append(resource.items, builtAnnotation{value: annotation, items: items})
 		}
-		state.annotationPages = append(state.annotationPages, resource)
+		s.annotationPages = append(s.annotationPages, resource)
 	}
-	prepareSucceeded = true
-	return state, nil
+	return nil
 }
 
 // buildPage 按需构建单页的图层与页面资源，并注册其引用的字体、图片和绘制参数。

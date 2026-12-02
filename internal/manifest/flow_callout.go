@@ -24,9 +24,7 @@ func buildFlowCallout(c *FlowCallout) (*flow.Callout, error) {
 		return nil, fmt.Errorf("border_color: %w", err)
 	}
 	result := &flow.Callout{Variant: c.Variant, Title: c.Title, Text: c.Text, ShowIcon: c.ShowIcon, Fill: fill, AccentColor: accent, BorderColor: border, Appearance: c.Appearance, Pagination: c.Pagination, RepeatTitle: c.RepeatTitle, ContinuationSuffix: c.ContinuationSuffix}
-	for _, r := range c.Runs {
-		result.Runs = append(result.Runs, flow.Run{Text: r.Text, Font: r.Font, Bold: r.Bold, Italic: r.Italic, Strike: r.Strike, Href: r.Href, Target: r.Target, PageRef: r.PageRef, CaptionRef: r.CaptionRef, TitleRef: r.TitleRef, Footnote: r.Footnote})
-	}
+	result.Runs = buildFlowRuns(c.Runs)
 	for i, b := range c.Blocks {
 		if b.ID != "" || b.Callout != nil || b.Level != 0 || b.Image != nil || b.Table != nil || b.Fixed != nil || b.TOC != nil || b.Section != nil || b.KeepTogether || b.KeepWithNext || b.PageBreakBefore || b.PageBreakAfter || b.Orphans != 0 || b.Widows != 0 {
 			return nil, fmt.Errorf("blocks[%d]: %w", i, errCalloutChild)
@@ -38,10 +36,7 @@ func buildFlowCallout(c *FlowCallout) (*flow.Callout, error) {
 				return nil, fmt.Errorf("blocks[%d].style: %w", i, err)
 			}
 		}
-		child := flow.Block{Kind: b.Type, Text: b.Text, Marker: b.Marker, Style: style, CodeLang: b.CodeLang}
-		for _, r := range b.Runs {
-			child.Runs = append(child.Runs, flow.Run{Text: r.Text, Font: r.Font, Bold: r.Bold, Italic: r.Italic, Strike: r.Strike, Href: r.Href, Target: r.Target, PageRef: r.PageRef, CaptionRef: r.CaptionRef, TitleRef: r.TitleRef, Footnote: r.Footnote})
-		}
+		child := flow.Block{Kind: b.Type, Text: b.Text, Marker: b.Marker, Style: style, CodeLang: b.CodeLang, Runs: buildFlowRuns(b.Runs)}
 		result.Blocks = append(result.Blocks, child)
 	}
 	return result, nil

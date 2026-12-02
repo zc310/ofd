@@ -9,44 +9,82 @@ import (
 	"github.com/zc310/ofd/pkg/creator/flow"
 )
 
+// build 把 flow 清单转换为流式文档并完成分页。
 func (f *Flow) build(meta creator.Document, store assetStore) (creator.Document, error) {
-	opts := flow.DefaultOptions()
-	if f.Profile != "" {
-		if f.Profile != "gbt9704" {
-			return creator.Document{}, fmt.Errorf("未知 profile %q", f.Profile)
-		}
-		if f.Theme != "" {
-			return creator.Document{}, fmt.Errorf("profile 与 theme 互斥")
-		}
-		if f.Official == nil {
-			return creator.Document{}, fmt.Errorf("gbt9704 需要 official.fonts 配置")
-		}
-		fonts := f.Official.Fonts
-		opts = flow.GBT9704Options(flow.OfficialFonts{Body: fonts.Body, Title: fonts.Title, Hei: fonts.Hei, Kai: fonts.Kai, Song: fonts.Song})
-		if f.Official.Letterhead != nil {
-			h := f.Official.Letterhead
-			v := flow.OfficialLetterhead{Org: h.Org, DocNo: h.DocNo, Signatory: h.Signatory, SerialNo: h.SerialNo, Security: h.Security, Urgency: h.Urgency, OrgSize: h.OrgSize}
-			opts.Official.Letterhead = &v
-		}
-		if f.Official.Signature != nil {
-			s := f.Official.Signature
-			v := flow.OfficialSignature{Org: s.Org, Date: s.Date}
-			opts.Official.Signature = &v
-		}
-		if f.Official.Colophon != nil {
-			c := f.Official.Colophon
-			v := flow.OfficialColophon{Cc: c.Cc, IssuedBy: c.IssuedBy, IssuedDate: c.IssuedDate}
-			opts.Official.Colophon = &v
-		}
-		if f.Font != "" || f.HeadingFont != "" {
-			return creator.Document{}, fmt.Errorf("gbt9704 请通过 official.fonts 指定分工字体")
-		}
-		if f.BodySize != 0 && f.BodySize != 16 || f.LineHeight != 0 && math.Abs(f.LineHeight-opts.Theme.Body.LineHeight) > 0.000001 {
-			return creator.Document{}, fmt.Errorf("gbt9704 基础正文使用三号与 22 行版式；局部特殊调整请使用块 style")
-		}
-	} else if f.Official != nil {
-		return creator.Document{}, fmt.Errorf("official 需要 profile: gbt9704")
+	opts, err := f.options(meta)
+	if err != nil {
+		return creator.Document{}, err
 	}
+	blocks, err := buildFlowBlocks(f.Blocks, store)
+	if err != nil {
+		return creator.Document{}, err
+	}
+	meta.Fonts, meta.PageSize = nil, creator.PageSize{}
+	d := flow.New(opts)
+	d.Metadata = meta
+	d.Blocks = blocks
+	result, err := d.Build(context.Background())
+	if err != nil {
+		return creator.Document{}, err
+	}
+	return *result, nil
+}
+
+// options 汇总 profile、主题、样式、字体和页面设置。
+func (f *Flow) options(meta creator.Document) (flow.Options, error) {
+	opts := flow.DefaultOptions()
+	if err := f.applyProfile(&opts); err != nil {
+		return flow.Options{}, err
+	}
+	if err := f.applyTheme(&opts); err != nil {
+		return flow.Options{}, err
+	}
+	if err := f.applyStyles(&opts); err != nil {
+		return flow.Options{}, err
+	}
+	f.applyTypography(&opts, meta)
+	return opts, nil
+}
+
+// applyProfile 应用 gbt9704 公文版式并校验专用字段。
+func (f *Flow) applyProfile(opts *flow.Options) error {
+	if f.Profile == "" {
+		if f.Official != nil {
+			return fmt.Errorf("official 需要 profile: gbt9704")
+		}
+		return nil
+	}
+	if f.Profile != "gbt9704" {
+		return fmt.Errorf("未知 profile %q", f.Profile)
+	}
+	if f.Theme != "" {
+		return fmt.Errorf("profile 与 theme 互斥")
+	}
+	if f.Official == nil {
+		return fmt.Errorf("gbt9704 需要 official.fonts 配置")
+	}
+	fonts := f.Official.Fonts
+	*opts = flow.GBT9704Options(flow.OfficialFonts{Body: fonts.Body, Title: fonts.Title, Hei: fonts.Hei, Kai: fonts.Kai, Song: fonts.Song})
+	if h := f.Official.Letterhead; h != nil {
+		opts.Official.Letterhead = &flow.OfficialLetterhead{Org: h.Org, DocNo: h.DocNo, Signatory: h.Signatory, SerialNo: h.SerialNo, Security: h.Security, Urgency: h.Urgency, OrgSize: h.OrgSize}
+	}
+	if s := f.Official.Signature; s != nil {
+		opts.Official.Signature = &flow.OfficialSignature{Org: s.Org, Date: s.Date}
+	}
+	if c := f.Official.Colophon; c != nil {
+		opts.Official.Colophon = &flow.OfficialColophon{Cc: c.Cc, IssuedBy: c.IssuedBy, IssuedDate: c.IssuedDate}
+	}
+	if f.Font != "" || f.HeadingFont != "" {
+		return fmt.Errorf("gbt9704 请通过 official.fonts 指定分工字体")
+	}
+	if f.BodySize != 0 && f.BodySize != 16 || f.LineHeight != 0 && math.Abs(f.LineHeight-opts.Theme.Body.LineHeight) > 0.000001 {
+		return fmt.Errorf("gbt9704 基础正文使用三号与 22 行版式；局部特殊调整请使用块 style")
+	}
+	return nil
+}
+
+// applyTheme 按名称替换默认主题。
+func (f *Flow) applyTheme(opts *flow.Options) error {
 	switch f.Theme {
 	case "", "material":
 	case "material2":
@@ -60,42 +98,49 @@ func (f *Flow) build(meta creator.Document, store assetStore) (creator.Document,
 	case "bootstrap5":
 		opts.Theme = flow.Bootstrap5Theme()
 	default:
-		return creator.Document{}, fmt.Errorf("未知主题 %q，可用 material、material2、material3、fluent2、carbon 或 bootstrap5", f.Theme)
+		return fmt.Errorf("未知主题 %q，可用 material、material2、material3、fluent2、carbon 或 bootstrap5", f.Theme)
 	}
+	return nil
+}
+
+// applyStyles 应用分栏、提示框配色、命名样式和脚注定义。
+func (f *Flow) applyStyles(opts *flow.Options) error {
 	if f.Columns != nil {
 		opts.Columns = flow.Columns(*f.Columns)
 	}
 	if err := buildFlowCalloutTheme(f.Callouts, &opts.Theme.Callouts); err != nil {
-		return creator.Document{}, err
+		return err
 	}
 	for i, named := range f.Styles {
 		style, err := buildFlowTextStyle(&named.Style)
 		if err != nil {
-			return creator.Document{}, fmt.Errorf("styles[%d].style: %w", i, err)
+			return fmt.Errorf("styles[%d].style: %w", i, err)
 		}
 		opts.Styles = append(opts.Styles, flow.NamedStyle{Name: named.Name, Style: *style})
 	}
 	if f.FootnoteStyle != nil {
 		style, err := buildFlowTextStyle(f.FootnoteStyle)
 		if err != nil {
-			return creator.Document{}, fmt.Errorf("footnote_style: %w", err)
+			return fmt.Errorf("footnote_style: %w", err)
 		}
 		opts.FootnoteStyle = style
 	}
 	for i, definition := range f.Footnotes {
-		note := flow.Footnote{ID: definition.ID, Text: definition.Text}
+		note := flow.Footnote{ID: definition.ID, Text: definition.Text, Runs: buildFlowRuns(definition.Runs)}
 		if definition.Style != nil {
 			style, err := buildFlowTextStyle(definition.Style)
 			if err != nil {
-				return creator.Document{}, fmt.Errorf("footnotes[%d].style: %w", i, err)
+				return fmt.Errorf("footnotes[%d].style: %w", i, err)
 			}
 			note.Style = style
 		}
-		for _, r := range definition.Runs {
-			note.Runs = append(note.Runs, flow.Run{Text: r.Text, Font: r.Font, Bold: r.Bold, Italic: r.Italic, Strike: r.Strike, Href: r.Href, Target: r.Target, PageRef: r.PageRef, CaptionRef: r.CaptionRef, TitleRef: r.TitleRef, Footnote: r.Footnote})
-		}
 		opts.Footnotes = append(opts.Footnotes, note)
 	}
+	return nil
+}
+
+// applyTypography 应用文档级页面、字体和版式选项。
+func (f *Flow) applyTypography(opts *flow.Options, meta creator.Document) {
 	if meta.PageSize != (creator.PageSize{}) {
 		opts.PageSize = meta.PageSize
 	}
@@ -117,6 +162,11 @@ func (f *Flow) build(meta creator.Document, store assetStore) (creator.Document,
 	opts.GenerateOutlines = f.GenerateOutlines
 	opts.ReferencePageNumbers = f.ReferencePageNumbers
 	opts.Header, opts.Footer = f.Header, f.Footer
+	f.applyFonts(opts)
+}
+
+// applyFonts 应用正文字体、标题字体及字号覆盖。
+func (f *Flow) applyFonts(opts *flow.Options) {
 	if f.Font != "" {
 		opts.Theme.Body.Font = f.Font
 		opts.Theme.Caption.Font = f.Font
@@ -146,111 +196,160 @@ func (f *Flow) build(meta creator.Document, store assetStore) (creator.Document,
 	if f.LineHeight != 0 {
 		opts.Theme.Body.LineHeight = f.LineHeight
 	}
-	meta.Fonts, meta.PageSize = nil, creator.PageSize{}
-	d := flow.New(opts)
-	d.Metadata = meta
-	for i, b := range f.Blocks {
-		block := flow.Block{ID: b.ID, Kind: b.Type, Text: b.Text, Level: b.Level, Marker: b.Marker, KeepWithNext: b.KeepWithNext, KeepTogether: b.KeepTogether,
-			PageBreakBefore: b.PageBreakBefore, PageBreakAfter: b.PageBreakAfter, Orphans: b.Orphans, Widows: b.Widows}
-		block.CodeLang = b.CodeLang
-		if b.Callout != nil {
-			c, err := buildFlowCallout(b.Callout)
-			if err != nil {
-				return creator.Document{}, fmt.Errorf("blocks[%d].callout: %w", i, err)
-			}
-			block.Callout = c
+}
+
+// buildFlowBlocks 按顺序转换内容块，错误路径保留块下标。
+func buildFlowBlocks(values []FlowBlock, store assetStore) ([]flow.Block, error) {
+	blocks := make([]flow.Block, 0, len(values))
+	for i := range values {
+		block, err := buildFlowBlock(&values[i], store)
+		if err != nil {
+			return nil, fmt.Errorf("blocks[%d].%w", i, err)
 		}
-		for _, r := range b.Runs {
-			block.Runs = append(block.Runs, flow.Run{Text: r.Text, Font: r.Font, Bold: r.Bold, Italic: r.Italic, Strike: r.Strike, Href: r.Href, Target: r.Target, PageRef: r.PageRef, CaptionRef: r.CaptionRef, TitleRef: r.TitleRef, Footnote: r.Footnote})
-		}
-		if b.Style != nil {
-			style, err := buildFlowTextStyle(b.Style)
-			if err != nil {
-				return creator.Document{}, fmt.Errorf("blocks[%d].style: %w", i, err)
-			}
-			block.Style = style
-		}
-		if b.Image != nil {
-			img := b.Image
-			data, err := store.loadData(img.File, img.DataBase64)
-			if err != nil {
-				return creator.Document{}, fmt.Errorf("blocks[%d].image: %w", i, err)
-			}
-			block.Image = &flow.Image{Data: data, Width: img.Width, Height: img.Height, Align: img.Align, Fit: img.Fit, Caption: img.Caption, Numbered: img.Numbered, CaptionPrefix: img.CaptionPrefix}
-		}
-		if b.Fixed != nil {
-			v := b.Fixed
-			items, err := buildItems(v.Items)
-			if err != nil {
-				return creator.Document{}, fmt.Errorf("blocks[%d].fixed: %w", i, err)
-			}
-			block.Fixed = &flow.Fixed{Width: v.Width, Height: v.Height, Align: v.Align, Items: items, Caption: v.Caption, Numbered: v.Numbered, CaptionPrefix: v.CaptionPrefix}
-		}
-		if b.TOC != nil {
-			toc := flow.TOC(*b.TOC)
-			block.TOC = &toc
-		}
-		if b.Section != nil {
-			s := b.Section
-			block.Section = &flow.Section{Header: s.Header, Footer: s.Footer, PageNumbers: s.PageNumbers, StartPageNumber: s.StartPageNumber, PageNumberStyle: s.PageNumberStyle,
-				PageNumberPrefix: s.PageNumberPrefix, FirstPageHeader: s.FirstPageHeader, FirstPageFooter: s.FirstPageFooter, HideFirstPageNumber: s.HideFirstPageNumber}
-			if s.Columns != nil {
-				c := flow.Columns(*s.Columns)
-				block.Section.Columns = &c
-			}
-			if s.PageSize != nil {
-				block.Section.PageSize = &creator.PageSize{Width: s.PageSize.Width, Height: s.PageSize.Height}
-			}
-			if s.Margins != nil {
-				block.Section.Margins = &flow.Margins{Top: s.Margins.Top, Right: s.Margins.Right, Bottom: s.Margins.Bottom, Left: s.Margins.Left}
-			}
-		}
-		if b.Table != nil {
-			appearance, err := buildFlowCellStyle(b.Table.CellStyle)
-			if err != nil {
-				return creator.Document{}, fmt.Errorf("blocks[%d].table.cell_style: %w", i, err)
-			}
-			stripe, err := buildColor(b.Table.StripeFill)
-			if err != nil {
-				return creator.Document{}, fmt.Errorf("blocks[%d].table.stripe_fill: %w", i, err)
-			}
-			block.Table = &flow.Table{Header: b.Table.Header, Rows: b.Table.Rows, ColumnWidths: b.Table.ColumnWidths, HeaderRows: b.Table.HeaderRows,
-				CellStyle: appearance, StripeFill: stripe, Caption: b.Table.Caption, Numbered: b.Table.Numbered, CaptionPrefix: b.Table.CaptionPrefix,
-				RepeatCaption: b.Table.RepeatCaption, ContinuationSuffix: b.Table.ContinuationSuffix, SplitRows: b.Table.SplitRows}
-			for _, column := range b.Table.Columns {
-				block.Table.Columns = append(block.Table.Columns, flow.TableColumn(column))
-			}
-			if b.Table.Grid != nil {
-				block.Table.Grid = make([][]flow.TableCell, len(b.Table.Grid))
-			}
-			for r, row := range b.Table.Grid {
-				for c, cell := range row {
-					appearance, err := buildFlowCellStyle(cell.Appearance)
-					if err != nil {
-						return creator.Document{}, fmt.Errorf("blocks[%d].table.grid[%d][%d].appearance: %w", i, r, c, err)
-					}
-					value := flow.TableCell{Text: cell.Text, Format: cell.Format, ColSpan: cell.ColSpan, RowSpan: cell.RowSpan, Appearance: appearance}
-					for _, run := range cell.Runs {
-						value.Runs = append(value.Runs, flow.Run{Text: run.Text, Font: run.Font, Bold: run.Bold, Italic: run.Italic, Strike: run.Strike, Href: run.Href, Target: run.Target, PageRef: run.PageRef, CaptionRef: run.CaptionRef, TitleRef: run.TitleRef, Footnote: run.Footnote})
-					}
-					if cell.Style != nil {
-						style, err := buildFlowTextStyle(cell.Style)
-						if err != nil {
-							return creator.Document{}, fmt.Errorf("blocks[%d].table.grid[%d][%d].style: %w", i, r, c, err)
-						}
-						value.Style = style
-					}
-					block.Table.Grid[r] = append(block.Table.Grid[r], value)
-				}
-			}
-		}
-		d.Blocks = append(d.Blocks, block)
+		blocks = append(blocks, block)
 	}
-	result, err := d.Build(context.Background())
+	return blocks, nil
+}
+
+func buildFlowBlock(b *FlowBlock, store assetStore) (flow.Block, error) {
+	block := flow.Block{ID: b.ID, Kind: b.Type, Text: b.Text, Level: b.Level, Marker: b.Marker, KeepWithNext: b.KeepWithNext, KeepTogether: b.KeepTogether,
+		PageBreakBefore: b.PageBreakBefore, PageBreakAfter: b.PageBreakAfter, Orphans: b.Orphans, Widows: b.Widows, CodeLang: b.CodeLang}
+	block.Runs = buildFlowRuns(b.Runs)
+	if b.Callout != nil {
+		callout, err := buildFlowCallout(b.Callout)
+		if err != nil {
+			return flow.Block{}, fmt.Errorf("callout: %w", err)
+		}
+		block.Callout = callout
+	}
+	if b.Style != nil {
+		style, err := buildFlowTextStyle(b.Style)
+		if err != nil {
+			return flow.Block{}, fmt.Errorf("style: %w", err)
+		}
+		block.Style = style
+	}
+	if b.Image != nil {
+		image, err := buildFlowImage(b.Image, store)
+		if err != nil {
+			return flow.Block{}, fmt.Errorf("image: %w", err)
+		}
+		block.Image = image
+	}
+	if b.Fixed != nil {
+		fixed, err := buildFlowFixed(b.Fixed)
+		if err != nil {
+			return flow.Block{}, fmt.Errorf("fixed: %w", err)
+		}
+		block.Fixed = fixed
+	}
+	if b.TOC != nil {
+		toc := flow.TOC(*b.TOC)
+		block.TOC = &toc
+	}
+	if b.Section != nil {
+		block.Section = buildFlowSection(b.Section)
+	}
+	if b.Table != nil {
+		table, err := buildFlowTable(b.Table)
+		if err != nil {
+			return flow.Block{}, err
+		}
+		block.Table = table
+	}
+	return block, nil
+}
+
+// buildFlowRuns 转换文字片段，空输入保持 nil。
+func buildFlowRuns(values []FlowRun) []flow.Run {
+	if len(values) == 0 {
+		return nil
+	}
+	runs := make([]flow.Run, len(values))
+	for i, r := range values {
+		runs[i] = flow.Run{Text: r.Text, Font: r.Font, Bold: r.Bold, Italic: r.Italic, Strike: r.Strike, Href: r.Href, Target: r.Target,
+			PageRef: r.PageRef, CaptionRef: r.CaptionRef, TitleRef: r.TitleRef, Footnote: r.Footnote}
+	}
+	return runs
+}
+
+func buildFlowImage(img *FlowImage, store assetStore) (*flow.Image, error) {
+	data, err := store.loadData(img.File, img.DataBase64)
 	if err != nil {
-		return creator.Document{}, err
+		return nil, err
 	}
-	return *result, nil
+	return &flow.Image{Data: data, Width: img.Width, Height: img.Height, Align: img.Align, Fit: img.Fit, Caption: img.Caption, Numbered: img.Numbered, CaptionPrefix: img.CaptionPrefix}, nil
+}
+
+func buildFlowFixed(fixed *FlowFixed) (*flow.Fixed, error) {
+	items, err := buildItems(fixed.Items)
+	if err != nil {
+		return nil, err
+	}
+	return &flow.Fixed{Width: fixed.Width, Height: fixed.Height, Align: fixed.Align, Items: items, Caption: fixed.Caption, Numbered: fixed.Numbered, CaptionPrefix: fixed.CaptionPrefix}, nil
+}
+
+func buildFlowSection(s *FlowSection) *flow.Section {
+	section := &flow.Section{Header: s.Header, Footer: s.Footer, PageNumbers: s.PageNumbers, StartPageNumber: s.StartPageNumber, PageNumberStyle: s.PageNumberStyle,
+		PageNumberPrefix: s.PageNumberPrefix, FirstPageHeader: s.FirstPageHeader, FirstPageFooter: s.FirstPageFooter, HideFirstPageNumber: s.HideFirstPageNumber}
+	if s.Columns != nil {
+		columns := flow.Columns(*s.Columns)
+		section.Columns = &columns
+	}
+	if s.PageSize != nil {
+		section.PageSize = &creator.PageSize{Width: s.PageSize.Width, Height: s.PageSize.Height}
+	}
+	if s.Margins != nil {
+		margins := flow.Margins(*s.Margins)
+		section.Margins = &margins
+	}
+	return section
+}
+
+func buildFlowTable(t *FlowTable) (*flow.Table, error) {
+	cellStyle, err := buildFlowCellStyle(t.CellStyle)
+	if err != nil {
+		return nil, fmt.Errorf("table.cell_style: %w", err)
+	}
+	stripe, err := buildColor(t.StripeFill)
+	if err != nil {
+		return nil, fmt.Errorf("table.stripe_fill: %w", err)
+	}
+	table := &flow.Table{Header: t.Header, Rows: t.Rows, ColumnWidths: t.ColumnWidths, HeaderRows: t.HeaderRows,
+		CellStyle: cellStyle, StripeFill: stripe, Caption: t.Caption, Numbered: t.Numbered, CaptionPrefix: t.CaptionPrefix,
+		RepeatCaption: t.RepeatCaption, ContinuationSuffix: t.ContinuationSuffix, SplitRows: t.SplitRows}
+	for _, column := range t.Columns {
+		table.Columns = append(table.Columns, flow.TableColumn(column))
+	}
+	if t.Grid != nil {
+		table.Grid = make([][]flow.TableCell, len(t.Grid))
+	}
+	for r, row := range t.Grid {
+		for c, cell := range row {
+			value, err := buildFlowTableCell(cell)
+			if err != nil {
+				return nil, fmt.Errorf("table.grid[%d][%d].%w", r, c, err)
+			}
+			table.Grid[r] = append(table.Grid[r], value)
+		}
+	}
+	return table, nil
+}
+
+func buildFlowTableCell(cell FlowTableCell) (flow.TableCell, error) {
+	appearance, err := buildFlowCellStyle(cell.Appearance)
+	if err != nil {
+		return flow.TableCell{}, fmt.Errorf("appearance: %w", err)
+	}
+	value := flow.TableCell{Text: cell.Text, Format: cell.Format, ColSpan: cell.ColSpan, RowSpan: cell.RowSpan, Appearance: appearance, Runs: buildFlowRuns(cell.Runs)}
+	if cell.Style != nil {
+		style, err := buildFlowTextStyle(cell.Style)
+		if err != nil {
+			return flow.TableCell{}, fmt.Errorf("style: %w", err)
+		}
+		value.Style = style
+	}
+	return value, nil
 }
 
 func buildFlowTextStyle(s *FlowStyle) (*flow.TextStyle, error) {
