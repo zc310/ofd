@@ -62,6 +62,36 @@ func TestPDFHeaderRetainsFormatEscapes(t *testing.T) {
 	}
 }
 
+func TestPDFFontResourceNamesFollowContentAndWritingDirection(t *testing.T) {
+	font, err := canvas.LoadFont(goregular.TTF, 0, canvas.FontRegular)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer font.Destroy()
+	writer := newPDFWriter(io.Discard)
+	page := writer.NewPage(100, 100)
+	page.StartTextObject()
+	page.SetFont(font, 10, ctext.LeftToRight)
+	page.SetFont(font, 10, ctext.TopToBottom)
+	page.SetFont(font, 12, ctext.LeftToRight)
+	page.EndTextObject()
+	if !strings.HasSuffix(page.String(), " BT /F0 10 Tf /F1 10 Tf /F0 12 Tf ET") {
+		t.Errorf("横排和竖排字体名未按引用复用：%q", page.String())
+	}
+	form := writer.newContentWriter(20, 20)
+	form.StartTextObject()
+	form.SetFont(font, 12, ctext.TopToBottom)
+	form.EndTextObject()
+	if form.String() != " BT /F0 12 Tf ET" {
+		t.Errorf("Form 未独立分配字体名：%q", form.String())
+	}
+	pageFonts, _ := page.resources["Font"].(pdfDict)
+	formFonts, _ := form.resources["Font"].(pdfDict)
+	if len(pageFonts) != 2 || len(formFonts) != 1 || pageFonts["F0"] == pageFonts["F1"] || formFonts["F0"] != pageFonts["F1"] {
+		t.Errorf("资源字典与文字操作数不符：页面 %v，Form %v", pageFonts, formFonts)
+	}
+}
+
 func TestPDFPathScratchPreservesSourceAndBoundsRetention(t *testing.T) {
 	renderer := New(io.Discard, 100, 100, nil)
 	path := canvas.MustParseSVGPath("M1 2 L3 4 Q5 6 7 8 C9 10 11 12 13 14 A3 4 20 0 1 18 20 Z")

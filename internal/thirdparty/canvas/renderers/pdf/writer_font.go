@@ -57,12 +57,18 @@ func standardFontName(font *canvas.Font) string {
 }
 
 func (w *pdfWriter) getFont(font *canvas.Font, vertical bool) pdfRef {
+	fonts := w.fontsH
+	if vertical {
+		fonts = w.fontsV
+	}
+	if ref, ok := fonts[font]; ok {
+		return ref
+	}
+	if ref, ok := w.fontsStd[font]; ok {
+		return ref
+	}
 	if standardFont := standardFontName(font); standardFont != "" {
 		// handle 14 embedded standard fonts in PDF if name and style match
-		if ref, ok := w.fontsStd[font]; ok {
-			return ref
-		}
-
 		dict := pdfDict{
 			"Type":     pdfName("Font"),
 			"Subtype":  pdfName("Type1"),
@@ -75,13 +81,6 @@ func (w *pdfWriter) getFont(font *canvas.Font, vertical bool) pdfRef {
 		return ref
 	}
 
-	fonts := w.fontsH
-	if vertical {
-		fonts = w.fontsV
-	}
-	if ref, ok := fonts[font]; ok {
-		return ref
-	}
 	w.objOffsets = append(w.objOffsets, 0)
 	ref := pdfRef(len(w.objOffsets))
 	fonts[font] = ref

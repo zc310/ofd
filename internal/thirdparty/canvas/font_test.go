@@ -23,7 +23,7 @@ func TestFindSystemFontRetriesAfterScanFailure(t *testing.T) {
 		t.Fatal("扫描失败不应缓存字体索引")
 	}
 	scan = func() (*fontfile.SystemFonts, error) {
-		return &fontfile.SystemFonts{Fonts: map[string]map[fontfile.Style]fontfile.FontMetadata{
+		return &fontfile.SystemFonts{Fonts: map[string]map[fontfile.Style]*fontfile.FontMetadata{
 			"Example": {fontfile.Bold: {Filename: "bold.ttf"}},
 		}}, nil
 	}

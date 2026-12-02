@@ -1,11 +1,14 @@
 package canvasfont
 
 import (
+	"bytes"
 	"container/list"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/zc310/ofd/internal/render/drawing"
@@ -28,18 +31,40 @@ var (
 	idleSystemFonts     = list.New()
 	idleSystemFontBytes int64
 	systemFontPaths     = list.New()
-	systemFontContents  = make(map[diskFontContentKey]*systemFontCacheEntry)
+	systemFontContents  = make(map[diskFontContentKey][]*systemFontCacheEntry)
 )
 
 // 内容去重仅适用于磁盘字体；字体面和样式都参与身份，不与文档内嵌资源共用索引。
 type diskFontContentKey struct {
 	digest [sha256.Size]byte
+	size   int64
 	face   int
 	style  drawing.FontStyle
 }
 
+type diskFontContent struct {
+	key  diskFontContentKey
+	data []byte
+}
+
+// 仅复制候选引用，在全局锁外比对可能很大的字体。即使中途淘汰，内容仍然只读。
+func (c *diskFontContent) match() *systemFontCacheEntry {
+	if c == nil {
+		return nil
+	}
+	fontCacheMu.Lock()
+	candidates := slices.Clone(systemFontContents[c.key])
+	fontCacheMu.Unlock()
+	for _, entry := range candidates {
+		if bytes.Equal(c.data, entry.content.data) {
+			return entry
+		}
+	}
+	return nil
+}
+
 type systemFontSource struct {
-	content *diskFontContentKey
+	content *diskFontContent
 	load    func(*canvas.FontFamily) error
 }
 
@@ -50,7 +75,7 @@ type systemFontCacheEntry struct {
 	renderMu *sync.Mutex
 	weight   int64
 	idle     *list.Element
-	content  *diskFontContentKey
+	content  *diskFontContent
 	paths    map[systemFontKey]*list.Element
 }
 
@@ -74,8 +99,23 @@ func readDiskFontSource(key systemFontKey, name string) (*systemFontSource, erro
 	if !ok || current != key || int64(len(data)) != key.size {
 		return nil, errDiskFontChanged
 	}
+	// 独立 SFNT 的表目录包含各表的校验和，只用它筛选候选；命中后比对原本
+	// 就由解析器持有的完整字节。TTC 和压缩字体只保留原文件的完整摘要。
+	content := &diskFontContent{key: diskFontContentKey{face: key.face, style: key.style, size: key.size}}
+	fingerprint := data
+	if len(data) >= 12 {
+		switch string(data[:4]) {
+		case "\x00\x01\x00\x00", "true", "OTTO":
+			end := 12 + 16*int(binary.BigEndian.Uint16(data[4:6]))
+			if end <= len(data) {
+				fingerprint = data[:end]
+				content.data = data
+			}
+		}
+	}
+	content.key.digest = sha256.Sum256(fingerprint)
 	return &systemFontSource{
-		content: &diskFontContentKey{digest: sha256.Sum256(data), face: key.face, style: key.style},
+		content: content,
 		load: func(family *canvas.FontFamily) error {
 			slog.Debug("load font file", "family", name, "file", key.path, "style", key.style)
 			return loadExternalFont(family, data, key.face, key.style)
@@ -140,7 +180,15 @@ func evictSystemFontLocked(entry *systemFontCacheEntry) {
 		forgetSystemFontPathLocked(key, entry)
 	}
 	if entry.content != nil {
-		delete(systemFontContents, *entry.content)
+		key := entry.content.key
+		remaining := slices.DeleteFunc(systemFontContents[key], func(candidate *systemFontCacheEntry) bool {
+			return candidate == entry
+		})
+		if len(remaining) == 0 {
+			delete(systemFontContents, key)
+		} else {
+			systemFontContents[key] = remaining
+		}
 	}
 	delete(fontRenderLocks, entry.family)
 }

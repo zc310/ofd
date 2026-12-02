@@ -98,6 +98,43 @@ func TestDiskFontSameNameSizeAndTimestampDoNotMergeDifferentContents(t *testing.
 	}
 }
 
+func TestDiskFontSameDirectoryVerifiesBytesAndEvictsOnlyOneCandidate(t *testing.T) {
+	emptyDiskFontCache(t)
+	first, second := NewFonts(nil), NewFonts(nil)
+	t.Cleanup(first.Close)
+	t.Cleanup(second.Close)
+	load := func(fonts *Fonts, marker int) *canvas.FontFamily {
+		t.Helper()
+		file := writeDiskCacheFont(t, uniqueDiskFontData(marker))
+		family, ok := loadCachedFontFile(fonts, file, "directory-match", FontRegular)
+		if !ok {
+			t.Fatal("加载带尾部标记的磁盘字体失败")
+		}
+		return family
+	}
+	// 两份字体的表目录、长度和样式完全一致，仅尾部字节不同。
+	familyA, familyB := load(first, 1), load(second, 2)
+	if familyA == familyB || load(first, 1) != familyA || load(second, 2) != familyB {
+		t.Fatal("目录相同的候选未按完整字节区分或复用")
+	}
+	first.Close()
+	fontCacheMu.Lock()
+	if idleSystemFonts.Len() != 1 {
+		fontCacheMu.Unlock()
+		t.Fatal("应只有第一份字体进入空闲队列")
+	}
+	entry, ok := idleSystemFonts.Front().Value.(*systemFontCacheEntry)
+	if !ok || entry.family != familyA {
+		fontCacheMu.Unlock()
+		t.Fatal("空闲队列的字体记录不正确")
+	}
+	evictSystemFontLocked(entry)
+	fontCacheMu.Unlock()
+	if load(second, 2) != familyB || load(second, 1) == familyA {
+		t.Fatal("淘汰一个候选影响了其他候选，或仍保留已淘汰的字体")
+	}
+}
+
 func TestDiskFontIdenticalCopiesKeepStylesSeparate(t *testing.T) {
 	emptyDiskFontCache(t)
 	first, second := NewFonts(nil), NewFonts(nil)

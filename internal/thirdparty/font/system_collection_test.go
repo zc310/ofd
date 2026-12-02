@@ -3,8 +3,11 @@ package font
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/gob"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"unicode/utf16"
 
@@ -143,6 +146,49 @@ func TestCollectionDirectoriesMayBeSharedOrUnordered(t *testing.T) {
 	}
 }
 
+func TestFontMetadataMatchesThroughSeekAndRandomAccess(t *testing.T) {
+	for _, data := range [][]byte{goregular.TTF, metadataTestCollection(goregular.TTF, gobold.TTF)} {
+		want, err := ReadFontMetadata(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 只暴露 Read 和 Seek，覆盖没有 ReadAt 的调用方。
+		got, err := ReadFontMetadata(struct{ io.ReadSeeker }{bytes.NewReader(data)})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("按偏移读取与顺序读取的字体元数据不一致: %v", err)
+		}
+	}
+}
+
+func TestSystemFontIndexLoadsPreviouslyStoredValues(t *testing.T) {
+	// 同版本的已保存索引用值存储字体元数据，更新后仍可直接加载。
+	old := struct {
+		Version int
+		Fonts   map[string]map[Style]FontMetadata
+	}{
+		Version: SystemFontIndexVersion,
+		Fonts: map[string]map[Style]FontMetadata{
+			"示例": {Bold: {Filename: "demo.ttc", Family: "Demo", Style: Bold, Index: 2}},
+		},
+	}
+	var data bytes.Buffer
+	if err := gob.NewEncoder(&data).Encode(old); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "fonts.gob")
+	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	index, err := LoadSystemFonts(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := index.Match("示例", Bold)
+	if !ok || !reflect.DeepEqual(got, old.Fonts["示例"][Bold]) {
+		t.Fatalf("旧索引的字体面匹配结果 = %+v, %v", got, ok)
+	}
+}
+
 func TestCollectionMetadataSkipsInvalidFaceWithoutLosingOthers(t *testing.T) {
 	data := metadataTestCollection(goregular.TTF, gobold.TTF)
 	binary.BigEndian.PutUint32(data[12:], 0xffffffff)
@@ -153,7 +199,7 @@ func TestCollectionMetadataSkipsInvalidFaceWithoutLosingOthers(t *testing.T) {
 }
 
 func TestCollectionDiscoveryKeepsStandalonePriorityButAddsNativeStyles(t *testing.T) {
-	fonts := &SystemFonts{Fonts: map[string]map[Style]FontMetadata{}}
+	fonts := &SystemFonts{Fonts: map[string]map[Style]*FontMetadata{}}
 	fonts.Add(FontMetadata{Filename: "regular.ttf", Family: "Demo", Style: Regular})
 	fonts.Add(FontMetadata{Filename: "multi.ttc", Family: "Demo", Style: Regular, Index: 2})
 	fonts.Add(FontMetadata{Filename: "multi.ttc", Family: "Demo", Style: Bold, Index: 3})

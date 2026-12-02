@@ -17,6 +17,7 @@ func TestShaperSFNTDataMatchesRebuiltFont(t *testing.T) {
 	apple := bytes.Clone(goregular.TTF)
 	copy(apple, "true")
 	for _, data := range [][]byte{goregular.TTF, gobold.TTF, apple} {
+		before := bytes.Clone(data)
 		sfnt, err := font.ParseSFNT(data, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -45,6 +46,9 @@ func TestShaperSFNTDataMatchesRebuiltFont(t *testing.T) {
 		original.Destroy()
 		direct.Destroy()
 		fallback.Destroy()
+		if !bytes.Equal(data, before) {
+			t.Fatal("整形改写了共享的字体字节")
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ package text
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -33,7 +34,11 @@ type Shaper struct {
 
 // NewShaper returns a new text shaper.
 func NewShaper(b []byte, _ int) (Shaper, error) {
-	loader, err := opentype.NewLoader(bytes.NewReader(b))
+	return newShaper(bytes.NewReader(b))
+}
+
+func newShaper(resource opentype.Resource) (Shaper, error) {
+	loader, err := opentype.NewLoader(resource)
 	if err != nil {
 		return Shaper{}, err
 	}
@@ -45,6 +50,20 @@ func NewShaper(b []byte, _ int) (Shaper, error) {
 		font:    harfbuzz.NewFont(typesettingFont.NewFace(font)),
 		buffers: &sync.Pool{New: func() any { return harfbuzz.NewBuffer() }},
 	}, nil
+}
+
+// sfntResource 让支持按切片取表的 OpenType 加载器借用已解析字体的只读数据。
+type sfntResource struct {
+	*bytes.Reader
+
+	data []byte
+}
+
+func (r sfntResource) Slice(start, end int64) ([]byte, error) {
+	if start < 0 || start >= int64(len(r.data)) || end < start || end > int64(len(r.data)) {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return r.data[start:end:end], nil
 }
 
 // NewShaperSFNT returns a new text shaper using a SFNT structure.
@@ -60,7 +79,8 @@ func NewShaperSFNT(sfnt *font.SFNT) (Shaper, error) {
 func NewShaperSFNTData(sfnt *font.SFNT, data []byte, index int) (Shaper, error) {
 	if index == 0 && len(data) >= 4 &&
 		(string(data[:4]) == "\x00\x01\x00\x00" || string(data[:4]) == "true" || string(data[:4]) == "OTTO") {
-		if shaper, err := NewShaper(data, 0); err == nil {
+		// SFNT 已持有这份只读数据，整形器可以直接取表，避免复制 glyf 等大表。
+		if shaper, err := newShaper(sfntResource{Reader: bytes.NewReader(data), data: data}); err == nil {
 			shaper.sfnt = sfnt
 			return shaper, nil
 		}

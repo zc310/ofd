@@ -24,21 +24,34 @@ func (w *pdfPageWriter) SetFont(font *canvas.Font, size float64, direction ctext
 
 		vertical := direction == ctext.TopToBottom || direction == ctext.BottomToTop
 		ref := w.pdf.getFont(font, vertical)
-		if _, ok := w.resources["Font"]; !ok {
-			w.resources["Font"] = pdfDict{}
-		} else {
-			for name, fontRef := range w.resources["Font"].(pdfDict) {
-				if ref == fontRef {
-					_, _ = fmt.Fprintf(w, " /%v %v Tf", name, dec(size))
-					return
-				}
+		// 资源名属于页面或 Form，文字裁剪的 q/Q 只恢复图形状态。
+		name, ok := w.fontNames[ref]
+		if !ok {
+			fonts, _ := w.resources["Font"].(pdfDict)
+			if fonts == nil {
+				fonts = pdfDict{}
+				w.resources["Font"] = fonts
+				w.fontNames = make(map[pdfRef]pdfName)
 			}
+			name = pdfName("F" + strconv.Itoa(len(w.fontNames)))
+			w.fontNames[ref] = name
+			fonts[name] = ref
 		}
-
-		name := pdfName(fmt.Sprintf("F%d", len(w.resources["Font"].(pdfDict))))
-		w.resources["Font"].(pdfDict)[name] = ref
-		_, _ = fmt.Fprintf(w, " /%v %v Tf", name, dec(size))
+		_, _ = w.WriteString(" /")
+		_, _ = w.WriteString(string(name))
+		w.writeTextOperator("Tf", size)
 	}
+}
+
+// writeTextOperator 直接写入十进制操作数，逐项复用格式化缓冲区。
+func (w *pdfPageWriter) writeTextOperator(op string, values ...float64) {
+	var scratch [32]byte
+	for _, value := range values {
+		_ = w.WriteByte(' ')
+		_, _ = w.Write(dec(value).format(scratch[:0]))
+	}
+	_ = w.WriteByte(' ')
+	_, _ = w.WriteString(op)
 }
 
 // SetTextPosition sets the text position.
@@ -51,10 +64,10 @@ func (w *pdfPageWriter) SetTextPosition(m canvas.Matrix) {
 	}
 
 	if canvas.Equal(m[0][0], w.textPosition[0][0]) && canvas.Equal(m[0][1], w.textPosition[0][1]) && canvas.Equal(m[1][0], w.textPosition[1][0]) && canvas.Equal(m[1][1], w.textPosition[1][1]) {
-		d := w.textPosition.Inv().Dot(canvas.Point{m[0][2], m[1][2]})
-		_, _ = fmt.Fprintf(w, " %v %v Td", dec(d.X), dec(d.Y))
+		d := w.textPosition.Inv().Dot(canvas.Point{X: m[0][2], Y: m[1][2]})
+		w.writeTextOperator("Td", d.X, d.Y)
 	} else {
-		_, _ = fmt.Fprintf(w, " %v %v %v %v %v %v Tm", dec(m[0][0]), dec(m[1][0]), dec(m[0][1]), dec(m[1][1]), dec(m[0][2]), dec(m[1][2]))
+		w.writeTextOperator("Tm", m[0][0], m[1][0], m[0][1], m[1][1], m[0][2], m[1][2])
 	}
 	w.textPosition = m
 }
@@ -76,7 +89,7 @@ func (w *pdfPageWriter) SetTextCharSpace(space float64) {
 		panic("must be in text object")
 	}
 	if !canvas.Equal(w.textCharSpace, space) {
-		_, _ = fmt.Fprintf(w, " %v Tc", dec(space))
+		w.writeTextOperator("Tc", space)
 		w.textCharSpace = space
 	}
 }
@@ -86,7 +99,7 @@ func (w *pdfPageWriter) StartTextObject() {
 	if w.inTextObject {
 		panic("already in text object")
 	}
-	_, _ = fmt.Fprintf(w, " BT")
+	_, _ = w.WriteString(" BT")
 	w.textPosition = canvas.Identity
 	w.inTextObject = true
 }
@@ -96,7 +109,7 @@ func (w *pdfPageWriter) EndTextObject() {
 	if !w.inTextObject {
 		panic("must be in text object")
 	}
-	_, _ = fmt.Fprintf(w, " ET")
+	_, _ = w.WriteString(" ET")
 	w.inTextObject = false
 }
 

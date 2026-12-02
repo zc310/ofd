@@ -162,39 +162,52 @@ func NewJPEGImage(r io.Reader) (*Image, error) {
 
 // NewJPEGMaskedImage parses a JPEG image and a separate mask. This allows for a brightness-only JPEG to act as mask.
 func NewJPEGMaskedImage(r io.Reader, mask *Image) (*Image, error) {
-	if b, err := io.ReadAll(r); err != nil {
+	b, err := io.ReadAll(r)
+	if err != nil {
 		return nil, err
-	} else if config, err := jpeg.DecodeConfig(bytes.NewReader(b)); err != nil {
-		return nil, err
-	} else if mask != nil && (mask.Width != config.Width || mask.Height != config.Height) {
-		return nil, fmt.Errorf("image and mask have different dimensions: %vx%v != %v %v", mask.Width, mask.Height, config.Width, config.Height)
-	} else {
-		return &Image{
-			Bytes:    b,
-			Mimetype: "image/jpeg",
-			Config:   config,
-			Mask:     mask,
-
-			decode: jpeg.Decode,
-		}, nil
 	}
+	return NewJPEGImageFromBytes(b, mask)
+}
+
+// NewJPEGImageFromBytes 借用只读 JPEG 数据，按需解码像素。mask 可为空。
+func NewJPEGImageFromBytes(b []byte, mask *Image) (*Image, error) {
+	config, err := jpeg.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	if mask != nil && (mask.Width != config.Width || mask.Height != config.Height) {
+		return nil, fmt.Errorf("image and mask have different dimensions: %vx%v != %v %v", mask.Width, mask.Height, config.Width, config.Height)
+	}
+	return &Image{
+		Bytes:    b,
+		Mimetype: "image/jpeg",
+		Config:   config,
+		Mask:     mask,
+		decode:   jpeg.Decode,
+	}, nil
 }
 
 // NewPNGImage parses a PNG image
 func NewPNGImage(r io.Reader) (*Image, error) {
-	if b, err := io.ReadAll(r); err != nil {
+	b, err := io.ReadAll(r)
+	if err != nil {
 		return nil, err
-	} else if config, err := png.DecodeConfig(bytes.NewReader(b)); err != nil {
-		return nil, err
-	} else {
-		return &Image{
-			Bytes:    b,
-			Mimetype: "image/png",
-			Config:   config,
-
-			decode: png.Decode,
-		}, nil
 	}
+	return NewPNGImageFromBytes(b)
+}
+
+// NewPNGImageFromBytes 借用只读 PNG 数据，按需解码像素。
+func NewPNGImageFromBytes(b []byte) (*Image, error) {
+	config, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	return &Image{
+		Bytes:    b,
+		Mimetype: "image/png",
+		Config:   config,
+		decode:   png.Decode,
+	}, nil
 }
 
 // RGB is an in-memory image whose At method returns [color.RGBA] values.

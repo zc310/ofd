@@ -12,15 +12,12 @@ import (
 // OpenType 1.9.1 Font Collections specifies file-relative table offsets, including
 // shared tables and face directories that need not occur in ascending order.
 func ReadFontMetadata(r io.ReadSeeker) ([]FontMetadata, error) {
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	header, err := read(r, 12)
+	header, err := readMetadataAt(r, 0, 12)
 	if err != nil {
 		return nil, err
 	}
 	if string(header[:4]) != "ttcf" {
-		metadata, err := readSFNTMetadataAt(r, 0)
+		metadata, err := readSFNTMetadataTables(r, 0, header)
 		if err != nil {
 			return nil, err
 		}
@@ -35,10 +32,7 @@ func ReadFontMetadata(r io.ReadSeeker) ([]FontMetadata, error) {
 		count == 0 || count > 65536 || int64(count)*4 > size-12 {
 		return nil, fmt.Errorf("%w: invalid font collection header", ErrInvalidFontData)
 	}
-	if _, err := r.Seek(12, io.SeekStart); err != nil {
-		return nil, err
-	}
-	offsets, err := read(r, int(count)*4)
+	offsets, err := readMetadataAt(r, 12, int(count)*4)
 	if err != nil {
 		return nil, err
 	}
@@ -62,18 +56,38 @@ func ReadFontMetadata(r io.ReadSeeker) ([]FontMetadata, error) {
 }
 
 func readSFNTMetadataAt(r io.ReadSeeker, offset int64) (FontMetadata, error) {
-	if _, err := r.Seek(offset, io.SeekStart); err != nil {
-		return FontMetadata{}, err
-	}
-	header, err := read(r, 12)
+	header, err := readMetadataAt(r, offset, 12)
 	if err != nil {
 		return FontMetadata{}, err
 	}
+	return readSFNTMetadataTables(r, offset, header)
+}
+
+// 扫描磁盘字体时按偏移读取，省去每张表前的一次文件定位。
+func readMetadataAt(r io.ReadSeeker, offset int64, size int) ([]byte, error) {
+	if at, ok := r.(io.ReaderAt); ok {
+		data := make([]byte, size)
+		n, err := at.ReadAt(data, offset)
+		if n == size {
+			return data, nil
+		}
+		if err == nil || n > 0 && err == io.EOF {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, err
+	}
+	if _, err := r.Seek(offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return read(r, size)
+}
+
+func readSFNTMetadataTables(r io.ReadSeeker, offset int64, header []byte) (FontMetadata, error) {
 	signature := string(header[:4])
 	if signature != "OTTO" && signature != "true" && u32(header) != 0x00010000 {
 		return FontMetadata{}, fmt.Errorf("%w: invalid SFNT signature", ErrInvalidFontData)
 	}
-	directory, err := read(r, 16*int(u16(header[4:])))
+	directory, err := readMetadataAt(r, offset+12, 16*int(u16(header[4:])))
 	if err != nil {
 		return FontMetadata{}, err
 	}
@@ -87,10 +101,7 @@ func readSFNTMetadataAt(r io.ReadSeeker, offset int64) (FontMetadata, error) {
 		if length > 1<<20 {
 			return FontMetadata{}, fmt.Errorf("%w: %s metadata table too large", ErrInvalidFontData, tag)
 		}
-		if _, err := r.Seek(int64(u32(directory[i+8:])), io.SeekStart); err != nil {
-			return FontMetadata{}, err
-		}
-		tables[tag], err = read(r, int(length))
+		tables[tag], err = readMetadataAt(r, int64(u32(directory[i+8:])), int(length))
 		if err != nil {
 			return FontMetadata{}, err
 		}
@@ -157,7 +168,7 @@ func MatchFontFace(data []byte, name string, style Style) (FontMetadata, error) 
 	if err != nil {
 		return FontMetadata{}, err
 	}
-	fonts := &SystemFonts{Fonts: map[string]map[Style]FontMetadata{}}
+	fonts := &SystemFonts{Fonts: map[string]map[Style]*FontMetadata{}}
 	for _, metadata := range metadatas {
 		fonts.Add(metadata)
 	}

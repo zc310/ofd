@@ -71,7 +71,7 @@ type fallbackRegistration struct {
 const defaultFallbackKey = ""
 
 // systemFontKey 以磁盘文件身份建立快捷索引，避免每次访问都重新读盘、计算摘要。
-// 路径未命中后再按内容摘要、字体面及样式去重，合并不同目录中的同内容副本。
+// 路径未命中后再核对内容、字体面及样式，合并不同目录中的同内容副本。
 // size 与 mtime 用于失效检查，不能仅凭名称或文件长度合并解析结果。
 type systemFontKey struct {
 	path  string
@@ -657,16 +657,16 @@ func loadCachedFontSource(p *Fonts, key systemFontKey, name string, read func() 
 	if err != nil {
 		return nil, false
 	}
+	match := source.content.match()
 	fontCacheMu.Lock()
 	if p.isClosed() {
 		fontCacheMu.Unlock()
 		return nil, false
 	}
-	if source.content != nil {
-		if family, ok := acquire(systemFontContents[*source.content]); ok {
-			fontCacheMu.Unlock()
-			return family, true
-		}
+	if match != nil && slices.Contains(systemFontContents[source.content.key], match) {
+		family, ok := acquire(match)
+		fontCacheMu.Unlock()
+		return family, ok
 	}
 	fontCacheMu.Unlock()
 
@@ -684,7 +684,8 @@ func loadCachedFontSource(p *Fonts, key systemFontKey, name string, read func() 
 		content: source.content,
 	}
 	if entry.content != nil {
-		systemFontContents[*entry.content] = entry
+		contentKey := entry.content.key
+		systemFontContents[contentKey] = append(systemFontContents[contentKey], entry)
 	}
 	rememberSystemFontPathLocked(key, entry)
 	p.retainSystemFontLocked(entry)

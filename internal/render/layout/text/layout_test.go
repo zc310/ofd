@@ -83,6 +83,25 @@ func TestWalkRunsFallsBackToNaturalAdvanceAfterShortDeltaArray(t *testing.T) {
 	}
 }
 
+func TestPositionedTextKeepsUnicodeBoundariesAndGlyphRunPositions(t *testing.T) {
+	for _, value := range []string{"a¥中𠀀b", "a\x00中b", "a\ufffd中b", "a\xff中b", "a" + string(fontrepair.GlyphRune(1)) + "中b"} {
+		code := spec.TextCode{X: 2, Y: 3, Value: value, DeltaX: []float64{2, -1}, DeltaY: []float64{0, 1, 0}}
+		var object spec.TextObject
+		object.Size, object.HScale = 1, 2
+		collect := func(obj spec.TextObject) []Run {
+			var runs []Run
+			WalkRuns(runPositionFace{}, obj, code, 0, func(run Run) { runs = append(runs, run) })
+			return runs
+		}
+		got := collect(object)
+		// 变换位于正文之外，通用字形路径应给出相同的文字和定位。
+		object.CGTransform = []spec.CTCGTransform{{CodePosition: 10, CodeCount: 1, Glyphs: []int{1}}}
+		if want := collect(object); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q 的文字段 = %+v，期望 %+v", value, got, want)
+		}
+	}
+}
+
 func TestSingleAxisDeltasKeepOtherAxisFixed(t *testing.T) {
 	for _, tc := range []struct {
 		name string

@@ -16,14 +16,21 @@ type Run struct {
 // WalkRuns 按正文绘制规则定位并合并一个 TextCode 的字形，保持原来的分段顺序。
 // object.CGTransform 应已展开对象内的位置；调用方负责字体锁，输入均视为只读。
 func WalkRuns(face Face, object spec.TextObject, code spec.TextCode, codePosition int, visit func(Run)) {
-	if face == nil || visit == nil {
+	if face == nil || visit == nil || code.Value == "" {
 		return
 	}
-	if len(object.CGTransform) == 0 && len(code.DeltaX) == 0 && len(code.DeltaY) == 0 && DirectionsZero(object) {
-		if value := VisibleText(code.Value); value != "" {
-			visit(Run{Value: value, X: code.X, Y: code.Y})
+	if len(object.CGTransform) == 0 && DirectionsZero(object) {
+		value := VisibleText(code.Value)
+		if len(code.DeltaX) == 0 && len(code.DeltaY) == 0 {
+			if value != "" {
+				visit(Run{Value: value, X: code.X, Y: code.Y})
+			}
+			return
 		}
-		return
+		if value == code.Value && !fontrepair.ContainsGlyphRune(value) {
+			walkPositionedText(face, object, code, visit)
+			return
+		}
 	}
 	glyphs := CodeGlyphs(face, []rune(code.Value), object.CGTransform, codePosition)
 	if len(glyphs) == 0 {
@@ -78,4 +85,27 @@ func WalkRuns(face Face, object spec.TextObject, code spec.TextCode, codePositio
 	}
 	flushSemanticRun()
 	flushRun()
+}
+
+// 普通横排文字的每个码位恰好消费一个定位增量。直接按 UTF-8 边界切段，
+// 复用源字符串，省去构造字形数组和重新拼接文字。
+func walkPositionedText(face Face, object spec.TextObject, code spec.TextCode, visit func(Run)) {
+	x, y := code.X, code.Y
+	runX, runY := x, y
+	start, previous, step := 0, 0, 0
+	for boundary := range code.Value {
+		if boundary == 0 {
+			continue
+		}
+		width := face.TextWidth(code.Value[previous:boundary])
+		dx, dy := Advance(width, object, code, step)
+		x, y = x+dx, y+dy
+		if NeedsRunBreak(object, dx, dy, width*HScale(object)) {
+			visit(Run{Value: code.Value[start:boundary], X: runX, Y: runY})
+			start, runX, runY = boundary, x, y
+		}
+		previous = boundary
+		step++
+	}
+	visit(Run{Value: code.Value[start:], X: runX, Y: runY})
 }

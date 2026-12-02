@@ -3,7 +3,6 @@ package canvas
 import (
 	"bytes"
 	"image"
-	"image/jpeg"
 	"image/png"
 	"testing"
 
@@ -11,18 +10,24 @@ import (
 	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
-func TestCanvasImageWrapsEncodedImage(t *testing.T) {
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 4)), nil); err != nil {
-		t.Fatal(err)
-	}
-	lazy := imageasset.NewEncodedImage("jpeg", buf.Bytes())
-	converted := canvasImage(lazy)
-	if converted == image.Image(lazy) {
-		t.Fatal("EncodedImage 应被转换为 canvas/image.Image")
-	}
-	if again := canvasImage(lazy); again != converted {
-		t.Fatal("canvas 图片转换结果应被缓存复用")
+func TestCanvasImageReusesEncodedBytes(t *testing.T) {
+	for _, tc := range []struct {
+		format string
+		data   []byte
+	}{
+		{"jpeg", encodeJPEG(t)},
+		{"png", encodePNG(t)},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			lazy := imageasset.NewEncodedImage(tc.format, tc.data)
+			converted, ok := canvasImage(lazy).(*cimage.Image)
+			if !ok || len(converted.Bytes) != len(tc.data) || &converted.Bytes[0] != &tc.data[0] {
+				t.Fatal("canvas 图片应直接引用原始编码字节")
+			}
+			if again := canvasImage(lazy); again != converted {
+				t.Fatal("canvas 图片转换结果应被缓存复用")
+			}
+		})
 	}
 }
 

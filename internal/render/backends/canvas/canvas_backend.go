@@ -1,7 +1,6 @@
 package canvas
 
 import (
-	"bytes"
 	"image"
 	"image/color"
 	"math"
@@ -248,14 +247,14 @@ func canvasImage(img image.Image) image.Image {
 	}
 	ci := lazy.CanvasImageOnce(func() image.Image {
 		var (
-			out image.Image
+			out *cimage.Image
 			err error
 		)
 		switch lazy.Format {
 		case "jpeg":
-			out, err = cimage.NewJPEGImage(bytes.NewReader(lazy.Data))
+			out, err = cimage.NewJPEGImageFromBytes(lazy.Data, nil)
 		case "png":
-			out, err = cimage.NewPNGImage(bytes.NewReader(lazy.Data))
+			out, err = cimage.NewPNGImageFromBytes(lazy.Data)
 		}
 		if err != nil || out == nil {
 			return nil
@@ -264,7 +263,7 @@ func canvasImage(img image.Image) image.Image {
 		// 具体的 *image.Gray 输出单通道灰度 JPEG；canvas 快路径会把灰度 PNG 解码成
 		// *image.Gray。灰度 JPEG 按 DeviceRGB 解码会错位，表现为整幅图重复/花屏，
 		// 因此灰度图跳过原字节内嵌快路径，交回 canvas 走通用 RGB 编码。
-		if lazy.ColorModel() == color.GrayModel {
+		if out.ColorModel() == color.GrayModel {
 			return nil
 		}
 		// canvas 图片自身按需、并发安全地解码；PDF 原字节内嵌无需访问像素，

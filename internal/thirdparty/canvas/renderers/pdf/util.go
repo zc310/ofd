@@ -19,12 +19,16 @@ type dec float64
 func (f dec) String() string {
 	// 常见坐标远短于 32 字节，使用栈上缓冲区避免为每个数字单独分配切片。
 	var buf [32]byte
-	b := strconv.AppendFloat(buf[:0], float64(f), 'f', canvas.Precision, 64)
+	return string(f.format(buf[:0]))
+}
+
+func (f dec) format(buf []byte) []byte {
+	b := strconv.AppendFloat(buf, float64(f), 'f', canvas.Precision, 64)
 	b = minify.Decimal(b, canvas.Precision)
 	if dec(math.MaxInt32) < f || f < dec(math.MinInt32) {
 		if bytes.IndexByte(b, '.') == -1 {
 			b = append(b, '.', '0')
 		}
 	}
-	return string(b)
+	return b
 }

@@ -7,6 +7,66 @@ import (
 	"github.com/tdewolff/test"
 )
 
+func TestHmtxReadsSignedBearingsAndRepeatedAdvance(t *testing.T) {
+	face := SFNT{
+		Hhea: &hheaTable{NumberOfHMetrics: 2},
+		Maxp: &maxpTable{NumGlyphs: 4},
+		Tables: map[string][]byte{"hmtx": {
+			0x01, 0x02, 0xff, 0xfe, // 字宽 258，左边距 -2
+			0xff, 0xff, 0x00, 0x03, // 字宽 65535，后续字形共用
+			0x80, 0x00, 0x7f, 0xff, // 后续字形各自的左边距
+			0xaa, 0xbb, // 尾部填充
+		}},
+	}
+	if err := face.parseHmtx(); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []hmtxLongHorMetric{{258, -2}, {65535, 3}, {65535, -32768}, {65535, 32767}} {
+		gid := uint16(i)
+		if got := face.Hmtx.Advance(gid); got != want.AdvanceWidth {
+			t.Errorf("字形 %d 的字宽 = %d，期望 %d", gid, got, want.AdvanceWidth)
+		}
+		if got := face.Hmtx.LeftSideBearing(gid); got != want.LeftSideBearing {
+			t.Errorf("字形 %d 的左边距 = %d，期望 %d", gid, got, want.LeftSideBearing)
+		}
+	}
+	face.Tables["hmtx"] = face.Tables["hmtx"][:11]
+	if err := face.parseHmtx(); err == nil {
+		t.Fatal("应拒绝缺少最后一个完整左边距的表")
+	}
+}
+
+func TestVmtxReadsSignedBearingsAndRepeatedAdvance(t *testing.T) {
+	face := SFNT{
+		Vhea: &vheaTable{NumberOfVMetrics: 2},
+		Maxp: &maxpTable{NumGlyphs: 3},
+		Tables: map[string][]byte{"vmtx": {
+			0x00, 0x64, 0xff, 0xff,
+			0x03, 0xe8, 0x00, 0x10,
+			0x80, 0x00,
+		}},
+	}
+	if err := face.parseVmtx(); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct {
+		height  uint16
+		bearing int16
+	}{{100, -1}, {1000, 16}, {1000, -32768}} {
+		gid := uint16(i)
+		if got := face.Vmtx.Advance(gid); got != want.height {
+			t.Errorf("字形 %d 的步进高度 = %d，期望 %d", gid, got, want.height)
+		}
+		if got := face.Vmtx.TopSideBearing(gid); got != want.bearing {
+			t.Errorf("字形 %d 的顶边距 = %d，期望 %d", gid, got, want.bearing)
+		}
+	}
+	face.Tables["vmtx"] = face.Tables["vmtx"][:9]
+	if err := face.parseVmtx(); err == nil {
+		t.Fatal("应拒绝截断的竖排度量表")
+	}
+}
+
 // TestSFNTToleratesHmtxTrailingBytes checks that a font whose hmtx table has
 // extra trailing bytes beyond what hhea/maxp require (e.g. numberOfHMetrics is
 // short by one entry, as seen in some OFD subset fonts) is not rejected as a

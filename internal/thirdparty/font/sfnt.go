@@ -772,45 +772,46 @@ func (sfnt *SFNT) parseHmtx() error {
 	sfnt.Hmtx.HMetrics = make([]hmtxLongHorMetric, sfnt.Hhea.NumberOfHMetrics)
 	sfnt.Hmtx.LeftSideBearings = make([]int16, sfnt.Maxp.NumGlyphs-sfnt.Hhea.NumberOfHMetrics)
 
-	r := parse.NewBinaryReaderBytes(b)
-	for i := 0; i < int(sfnt.Hhea.NumberOfHMetrics); i++ {
-		sfnt.Hmtx.HMetrics[i].AdvanceWidth = r.ReadUint16()
-		sfnt.Hmtx.HMetrics[i].LeftSideBearing = r.ReadInt16()
+	// 表长已按 hhea/maxp 校验，直接读取大端度量，避免每个字形反复经过通用读取器。
+	for i := range sfnt.Hmtx.HMetrics {
+		metric := b[:4]
+		sfnt.Hmtx.HMetrics[i] = hmtxLongHorMetric{
+			AdvanceWidth:    binary.BigEndian.Uint16(metric),
+			LeftSideBearing: int16(binary.BigEndian.Uint16(metric[2:])),
+		}
+		b = b[4:]
 	}
-	for i := 0; i < int(sfnt.Maxp.NumGlyphs-sfnt.Hhea.NumberOfHMetrics); i++ {
-		sfnt.Hmtx.LeftSideBearings[i] = r.ReadInt16()
+	for i := range sfnt.Hmtx.LeftSideBearings {
+		sfnt.Hmtx.LeftSideBearings[i] = int16(binary.BigEndian.Uint16(b))
+		b = b[2:]
 	}
 	return nil
 }
 
 ////////////////////////////////////////////////////////////////
 
-type vmtxLongVerMetric struct {
-	AdvanceHeight  uint16
-	TopSideBearing int16
-}
-
+// OpenType vmtx 的完整记录各占 4 字节。其余字形共用最后一个步进高度，
+// 每个字形只存 2 字节顶边距。横排文档加载字体时无需展开整张竖排度量表。
 type vmtxTable struct {
-	VMetrics        []vmtxLongVerMetric
-	TopSideBearings []int16
+	metrics  []byte
+	bearings []byte
 }
 
 func (vmtx *vmtxTable) TopSideBearing(glyphID uint16) int16 {
-	if uint16(len(vmtx.VMetrics)) <= glyphID {
-		return vmtx.TopSideBearings[glyphID-uint16(len(vmtx.VMetrics))]
+	glyph := int(glyphID)
+	n := len(vmtx.metrics) / 4
+	if glyph < n {
+		return int16(binary.BigEndian.Uint16(vmtx.metrics[4*glyph+2:]))
 	}
-	return vmtx.VMetrics[glyphID].TopSideBearing
+	return int16(binary.BigEndian.Uint16(vmtx.bearings[2*(glyph-n):]))
 }
 
 func (vmtx *vmtxTable) Advance(glyphID uint16) uint16 {
-	if uint16(len(vmtx.VMetrics)) <= glyphID {
-		glyphID = uint16(len(vmtx.VMetrics)) - 1
-	}
-	return vmtx.VMetrics[glyphID].AdvanceHeight
+	glyph := min(int(glyphID), len(vmtx.metrics)/4-1)
+	return binary.BigEndian.Uint16(vmtx.metrics[4*glyph:])
 }
 
 func (sfnt *SFNT) parseVmtx() error {
-	// TODO: lazy parse
 	if sfnt.Vhea == nil {
 		return fmt.Errorf("vmtx: missing vhea table")
 	} else if sfnt.Maxp == nil {
@@ -825,19 +826,8 @@ func (sfnt *SFNT) parseVmtx() error {
 		return fmt.Errorf("vmtx: bad table")
 	}
 
-	sfnt.Vmtx = &vmtxTable{}
-	// numberOfVMetrics is smaller than numGlyphs
-	sfnt.Vmtx.VMetrics = make([]vmtxLongVerMetric, sfnt.Vhea.NumberOfVMetrics)
-	sfnt.Vmtx.TopSideBearings = make([]int16, sfnt.Maxp.NumGlyphs-sfnt.Vhea.NumberOfVMetrics)
-
-	r := parse.NewBinaryReaderBytes(b)
-	for i := 0; i < int(sfnt.Vhea.NumberOfVMetrics); i++ {
-		sfnt.Vmtx.VMetrics[i].AdvanceHeight = r.ReadUint16()
-		sfnt.Vmtx.VMetrics[i].TopSideBearing = r.ReadInt16()
-	}
-	for i := 0; i < int(sfnt.Maxp.NumGlyphs-sfnt.Vhea.NumberOfVMetrics); i++ {
-		sfnt.Vmtx.TopSideBearings[i] = r.ReadInt16()
-	}
+	n := 4 * int(sfnt.Vhea.NumberOfVMetrics)
+	sfnt.Vmtx = &vmtxTable{metrics: b[:n:n], bearings: b[n:]}
 	return nil
 }
 

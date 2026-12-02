@@ -17,6 +17,7 @@ type pdfPageWriter struct {
 	pdf           *pdfWriter
 	width, height float64
 	resources     pdfDict
+	fontNames     map[pdfRef]pdfName
 	patterns      map[pdfPatternKey]pdfName
 	annots        pdfArray
 

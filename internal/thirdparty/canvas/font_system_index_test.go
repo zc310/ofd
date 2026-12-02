@@ -24,7 +24,7 @@ func TestLegacySystemFontIndexIsRebuiltForCollectionMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := filepath.Join(dir, "old.gob")
-	legacy := &fontfile.SystemFonts{Fonts: map[string]map[fontfile.Style]fontfile.FontMetadata{}}
+	legacy := &fontfile.SystemFonts{Fonts: map[string]map[fontfile.Style]*fontfile.FontMetadata{}}
 	legacy.Add(fontfile.FontMetadata{Family: "Stale", Filename: "missing.ttf", Style: fontfile.Regular})
 	if err := legacy.Save(index); err != nil {
 		t.Fatal(err)

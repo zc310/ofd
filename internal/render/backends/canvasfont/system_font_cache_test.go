@@ -25,7 +25,7 @@ func emptyDiskFontCache(t *testing.T) {
 	fontRenderLocks = make(map[*canvas.FontFamily]*sync.Mutex)
 	idleSystemFonts, idleSystemFontBytes = list.New(), 0
 	systemFontPaths = list.New()
-	systemFontContents = make(map[diskFontContentKey]*systemFontCacheEntry)
+	systemFontContents = make(map[diskFontContentKey][]*systemFontCacheEntry)
 	fontCacheMu.Unlock()
 	t.Cleanup(func() {
 		fontCacheMu.Lock()

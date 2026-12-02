@@ -288,7 +288,7 @@ func (metadata FontMetadata) String() string {
 type SystemFonts struct {
 	Version  int
 	Generics map[string][]string
-	Fonts    map[string]map[Style]FontMetadata
+	Fonts    map[string]map[Style]*FontMetadata
 }
 
 // SystemFontIndexVersion changes when persisted discovery metadata needs a rescan.
@@ -320,31 +320,41 @@ func (s *SystemFonts) Save(filename string) error {
 }
 
 func (s *SystemFonts) Add(metadata FontMetadata) {
-	for _, name := range append([]string{metadata.Family}, metadata.Aliases...) {
-		for _, key := range []string{name, strings.ToLower(name)} {
-			if key == "" {
-				continue
+	// 族名、本地化名称和 PostScript 名称共享同一个只读字体面记录。
+	add := func(key string) {
+		styles := s.Fonts[key]
+		if styles == nil {
+			styles = make(map[Style]*FontMetadata)
+			s.Fonts[key] = styles
+		}
+		if previous := styles[metadata.Style]; previous != nil {
+			if isFontCollection(metadata.Filename) && !isFontCollection(previous.Filename) ||
+				metadata.Filename == previous.Filename && previous.Index < metadata.Index {
+				return
 			}
-			if s.Fonts[key] == nil {
-				s.Fonts[key] = map[Style]FontMetadata{}
-			}
-			// Adding collection discovery must not displace an installed
-			// standalone face of the same name and native style.
-			if previous, ok := s.Fonts[key][metadata.Style]; ok {
-				collection := func(path string) bool {
-					ext := strings.ToLower(filepath.Ext(path))
-					return ext == ".ttc" || ext == ".otc"
-				}
-				if collection(metadata.Filename) && !collection(previous.Filename) {
-					continue
-				}
-				if metadata.Filename == previous.Filename && previous.Index < metadata.Index {
-					continue
-				}
-			}
-			s.Fonts[key][metadata.Style] = metadata
+		}
+		styles[metadata.Style] = &metadata
+	}
+	addName := func(name string) {
+		if name == "" {
+			return
+		}
+		add(name)
+		if lower := strings.ToLower(name); lower != name {
+			add(lower)
 		}
 	}
+	addName(metadata.Family)
+	for _, alias := range metadata.Aliases {
+		if alias != metadata.Family {
+			addName(alias)
+		}
+	}
+}
+
+func isFontCollection(path string) bool {
+	ext := filepath.Ext(path)
+	return strings.EqualFold(ext, ".ttc") || strings.EqualFold(ext, ".otc")
 }
 
 func (s *SystemFonts) Match(name string, style Style) (FontMetadata, bool) {
@@ -359,7 +369,7 @@ func (s *SystemFonts) Match(name string, style Style) (FontMetadata, bool) {
 	}
 
 	// find the first font name that exists
-	var metadatas map[Style]FontMetadata
+	var metadatas map[Style]*FontMetadata
 	for _, family := range families {
 		metadatas, _ = s.Fonts[family]
 		if metadatas == nil {
@@ -375,7 +385,7 @@ func (s *SystemFonts) Match(name string, style Style) (FontMetadata, bool) {
 
 	// exact style match
 	if metadata, ok := metadatas[style]; ok {
-		return metadata, true
+		return *metadata, true
 	}
 
 	styles := []Style{}
@@ -403,14 +413,14 @@ func (s *SystemFonts) Match(name string, style Style) (FontMetadata, bool) {
 
 	for _, s := range styles {
 		if metadata, ok := metadatas[style&Italic|s]; ok {
-			return metadata, true
+			return *metadata, true
 		}
 	}
 	for _, metadata := range metadatas {
 		for _, requested := range families {
 			for _, faceName := range metadata.FaceNames {
 				if strings.EqualFold(faceName, requested) {
-					return metadata, true
+					return *metadata, true
 				}
 			}
 		}
@@ -467,7 +477,7 @@ func FindSystemFonts(dirs []string) (*SystemFonts, error) {
 	// TODO: use concurrency
 	fonts := &SystemFonts{
 		Version: SystemFontIndexVersion,
-		Fonts:   map[string]map[Style]FontMetadata{},
+		Fonts:   map[string]map[Style]*FontMetadata{},
 	}
 	walkedDirs := map[string]bool{}
 	walkDir := func(dir string) error {
