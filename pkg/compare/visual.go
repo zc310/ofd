@@ -29,6 +29,14 @@ func renderPage(ctx context.Context, s *snapshot, number int, options Options, r
 		return nil, fmt.Errorf("第 %d 页超过视觉对比像素预算，请降低 DPI 或调整限制", number)
 	}
 	*remaining -= int64(pixels)
+	if s.pdf != nil {
+		img, err := s.pdf.render(ctx, number, options)
+		if err != nil {
+			return nil, err
+		}
+		s.cache.put(number, img)
+		return img, nil
+	}
 	ref := s.pages[number-1]
 	img, err := s.renderers[ref.doc].RasterizePage(ref.page, render.BackendCanvas, geom.DPI(options.DPI), nil)
 	if err != nil {
@@ -108,6 +116,9 @@ func compareImages(ctx context.Context, before, after *image.RGBA, options Optio
 		}
 		result.RegionsTruncated = result.RegionCount > len(result.Regions)
 		result.Bounds = [4]int{bounds.Min.X, bounds.Min.Y, bounds.Max.X, bounds.Max.Y}
+	}
+	if result.ChangedPixels > 0 || options.previews {
+		var err error
 		if before != nil {
 			result.BeforePNG, err = encodePreview(ctx, before, options)
 			if err != nil {

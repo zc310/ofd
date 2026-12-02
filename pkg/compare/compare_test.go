@@ -81,7 +81,7 @@ func rewrite(t *testing.T, name string, transform func(string, []byte) (string, 
 func TestRepackingDoesNotProduceContentDifferences(t *testing.T) {
 	a := testOFD(t, "same")
 	b := rewrite(t, a, func(n string, b []byte) (string, []byte) { return n, b })
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{})
+	r, err := Files(t.Context(), []string{a, b}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestPageContentDigestDetectsVisibilityChanges(t *testing.T) {
 		return filename
 	}
 	visible, hidden := withVisible("true"), withVisible("false")
-	report, err := CompareFiles(t.Context(), []string{visible, hidden}, Options{})
+	report, err := Files(t.Context(), []string{visible, hidden}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestMultipleInputsRespectSelectedBaselineAndInsertedPages(t *testing.T) {
 	a := testOFD(t, "alpha", "beta")
 	b := testOFD(t, "alpha", "inserted", "beta")
 	c := testOFD(t, "alpha", "changed beta")
-	r, err := CompareFiles(t.Context(), []string{b, a, c}, Options{Baseline: 1})
+	r, err := Files(t.Context(), []string{b, a, c}, Options{Baseline: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestFileMovesAndXMLFormattingDifferences(t *testing.T) {
 		}
 		return n, data
 	})
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{})
+	r, err := Files(t.Context(), []string{a, b}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestFileMovesAndXMLFormattingDifferences(t *testing.T) {
 
 func TestVisualComparisonAndStandaloneReports(t *testing.T) {
 	a, b := testOFD(t, "Amount 100"), testOFD(t, "Amount 200")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true, DPI: 72})
+	r, err := Files(t.Context(), []string{a, b}, Options{Visual: true, DPI: 72})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestSharedImageChangeIsVisibleWithUnchangedPageXML(t *testing.T) {
 		}
 		return n, data
 	})
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true})
+	r, err := Files(t.Context(), []string{a, b}, Options{Visual: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestSharedImageChangeIsVisibleWithUnchangedPageXML(t *testing.T) {
 	if len(c.Files) != 1 || c.Files[0].BeforePreview == "" || c.Files[0].AfterPreview == "" {
 		t.Fatal("图片资源差异未生成预览")
 	}
-	r, err = CompareFiles(t.Context(), []string{a, b}, Options{Visual: true, PixelTolerance: 255})
+	r, err = Files(t.Context(), []string{a, b}, Options{Visual: true, PixelTolerance: 255})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestInvalidAndTruncatedXMLIsMarked(t *testing.T) {
 	})
 	// 页面文字快照不加载字体；无关的畸形 XML 仍应作为文件差异展示，
 	// 并明确说明结构分析失败。
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{})
+	r, err := Files(t.Context(), []string{a, b}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,13 +335,13 @@ func TestLimitsAndCancellationAreExplicit(t *testing.T) {
 	a, b := testOFD(t, "same"), testOFD(t, "changed")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := CompareFiles(ctx, []string{a, b}, Options{}); !errors.Is(err, context.Canceled) {
+	if _, err := Files(ctx, []string{a, b}, Options{}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true, MaxPagePixels: 1}); err == nil {
+	if _, err := Files(t.Context(), []string{a, b}, Options{Visual: true, MaxPagePixels: 1}); err == nil {
 		t.Fatal("超出像素预算未返回错误")
 	}
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{MaxXMLBytes: 1})
+	r, err := Files(t.Context(), []string{a, b}, Options{MaxXMLBytes: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

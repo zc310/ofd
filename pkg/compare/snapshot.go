@@ -27,6 +27,7 @@ type snapshot struct {
 	pages     []pageRef
 	renderers map[int]*render.Document
 	cache     *pageCache
+	pdf       *pdfSnapshot
 }
 
 type pageRef struct {
@@ -40,6 +41,9 @@ func (s *snapshot) close() {
 	}
 	if s.ofd != nil {
 		_ = s.ofd.Close()
+	}
+	if s.pdf != nil {
+		_ = os.RemoveAll(s.pdf.dir)
 	}
 }
 

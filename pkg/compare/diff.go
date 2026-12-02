@@ -7,6 +7,9 @@ import (
 
 func compareSnapshots(ctx context.Context, base, target *snapshot, options Options, remaining *int64) (Comparison, error) {
 	c := Comparison{Equal: true, PagesEqual: true, Files: []FileChange{}, Pages: []PageChange{}, DirectoriesAdded: []string{}, DirectoriesRemoved: []string{}}
+	if base.pdf != nil && base.pdf.structure != nil {
+		c.PDFStructure = &PDFStructureResult{Equal: true, FileBytesEqual: base.input.SHA256 == target.input.SHA256, DetailsHidden: len(base.pdf.options.IgnoreRegions) > 0}
+	}
 	pairs, err := matchPages(ctx, selectedPages(base.input.Pages, options.Pages), selectedPages(target.input.Pages, options.Pages), options)
 	if err != nil {
 		return c, err
@@ -91,6 +94,13 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			return c, err
 		}
 		p := PageChange{Before: pair.Before, After: pair.After, Status: "unchanged", Match: pair.Info}
+		if target.pdf != nil {
+			if p.After > 0 {
+				target.pdf.progress("compare", p.After)
+			} else {
+				base.pdf.progress("compare", p.Before)
+			}
+		}
 		switch {
 		case p.Before == 0:
 			p.Status = "added"
@@ -102,7 +112,7 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			a, b := base.input.Pages[p.Before-1], target.input.Pages[p.After-1]
 			p.Moved = p.Before != p.After
 			p.TextChanged = a.Text != b.Text
-			p.SizeChanged = a.Width != b.Width || a.Height != b.Height
+			p.SizeChanged = a.Width != b.Width || a.Height != b.Height || a.Rotation != b.Rotation
 			if a.ContentSHA256 != b.ContentSHA256 || p.TextChanged || p.SizeChanged {
 				p.Status = "modified"
 			}
@@ -118,10 +128,15 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			if err != nil {
 				return c, err
 			}
+			if base.pdf != nil {
+				p.TextRegions = pdfTextRegions(base, target, p)
+			}
 		}
 		if options.Visual {
 			var err error
-			p.Visual, err = compareVisual(ctx, base, target, p.Before, p.After, options, remaining)
+			visualOptions := options
+			visualOptions.previews = base.pdf != nil && p.TextChanged
+			p.Visual, err = compareVisual(ctx, base, target, p.Before, p.After, visualOptions, remaining)
 			if err != nil {
 				return c, err
 			}
@@ -139,6 +154,12 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			c.Equal = false
 			c.PagesEqual = false
 		}
+		if c.PDFStructure != nil {
+			p.PDFStructure, err = compareStructurePage(ctx, base.pdf.structure[p.Before], target.pdf.structure[p.After], PagePair{p.Before, p.After}, options, c.PDFStructure)
+			if err != nil {
+				return c, err
+			}
+		}
 		if err := reserveData(options, p); err != nil {
 			return c, err
 		}
@@ -146,6 +167,14 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 	}
 	if len(c.Files) > 0 || len(c.DirectoriesAdded) > 0 || len(c.DirectoriesRemoved) > 0 || base.input.Documents != target.input.Documents {
 		c.Equal = false
+	}
+	if c.PDFStructure != nil {
+		c.PDFStructure.sourceIDs = nil
+		c.PDFStructure.changeIDs = nil
+		c.AllChecksEqual = new(c.Equal && c.PDFStructure.Equal)
+		if err := reserveData(options, c.PDFStructure); err != nil {
+			return c, err
+		}
 	}
 	return c, nil
 }

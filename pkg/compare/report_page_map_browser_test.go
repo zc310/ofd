@@ -29,7 +29,7 @@ func TestHTMLPageMapEditorValidatesExportsAndKeepsTargetsIndependent(t *testing.
 	a := testOFD(t, "skip", "Alpha", "Beta", "Gamma")
 	b := testOFD(t, "skip", "insert", "Alpha", "Beta", "Gamma")
 	c := testOFD(t, "skip", "Alpha", "Beta", "Gamma")
-	r, err := CompareFiles(t.Context(), []string{b, a, c}, Options{Baseline: 1, Pages: "2-4"})
+	r, err := Files(t.Context(), []string{b, a, c}, Options{Baseline: 1, Pages: "2-4"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestHTMLPageMapEditorValidatesExportsAndKeepsTargetsIndependent(t *testing.
 	if _, err := ParsePageMap(spec); err != nil {
 		t.Fatal(err)
 	}
-	remapped, err := CompareFiles(t.Context(), []string{a, b}, Options{Pages: "2-4", PageMap: spec})
+	remapped, err := Files(t.Context(), []string{a, b}, Options{Pages: "2-4", PageMap: spec})
 	if err != nil {
 		t.Fatal(err)
 	}

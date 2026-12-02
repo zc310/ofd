@@ -32,3 +32,10 @@ label{display:inline-flex;align-items:center;gap:6px}.hidden{display:none!import
 .region-scroll{overflow:auto;max-height:460px;border:1px solid #dce4e9;background:#fff;min-height:48px}.region-scroll canvas{display:block;image-rendering:pixelated;max-width:none}
 footer{padding:20px;color:#526b7c}
 @media(max-width:700px){.columns,.visuals{grid-template-columns:1fr}main{padding:12px}th,td{padding:6px}header{padding:20px}nav{gap:6px}.page,.file,.file-list,.file-row{scroll-margin-top:160px}.file-comparison th:last-child{width:80px}.xml-number-col{width:32px}}
+.text-region-map{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.text-region-map rect{fill:rgba(220,40,60,.12);stroke:#dc283c;stroke-width:.35}
+.text-region-map.after rect{fill:rgba(25,150,80,.12);stroke:#199650}
+.coverage-warning{background:#fff0cf;color:#704800;padding:10px 12px;border-left:4px solid #bc8215;border-radius:4px}
+.ignore-controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0}.ignore-rules{padding-left:24px}.ignore-rules li{margin:8px 0}.ignore-rules button{margin-left:10px;padding:3px 8px}
+.ignore-select-map{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.ignore-select-map rect{fill:#2178a328;stroke:#176da3;stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:none}.ignore-select-map .ignore-draft{fill:#fdb53140;stroke:#ba6500;stroke-dasharray:5 3}
+.ignore-selecting .ignore-select-map{pointer-events:all;cursor:crosshair;touch-action:none}.ignore-selecting [data-pdf-page]{user-select:none}

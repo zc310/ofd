@@ -1,4 +1,4 @@
-// Package compare 提供 OFD 包内文件、XML 结构、页面文字和渲染画面的对比能力。
+// Package compare 提供 OFD 包内文件、XML 结构，以及 OFD/PDF 页面文字和画面的对比能力。
 package compare
 
 import (
@@ -61,6 +61,7 @@ type Options struct {
 	ImageWriter func([]byte) (string, error) `json:"-"`
 	images      *imageStore
 	dataBudget  *byteBudget
+	previews    bool
 }
 
 // Report 记录各目标相对 Inputs[Baseline-1] 的差异。报告中的输入和页面序号
@@ -72,11 +73,14 @@ type Report struct {
 	Options       Options      `json:"options"`
 	Inputs        []Input      `json:"inputs"`
 	Comparisons   []Comparison `json:"comparisons"`
+	// PDF 仅在 PDFFiles 生成的报告中存在，记录模式和实际比较环境。
+	PDF *PDFSettings `json:"pdf,omitempty"`
 }
 
 type Input struct {
 	Name        string         `json:"name"`
 	Size        int64          `json:"size"`
+	SHA256      string         `json:"sha256,omitempty"`
 	Documents   int            `json:"documents"`
 	Files       []File         `json:"files"`
 	Directories []string       `json:"directories"`
@@ -110,20 +114,25 @@ type Page struct {
 	Height         float64 `json:"height_mm"`
 	Text           string  `json:"text"`
 	ContentSHA256  string  `json:"content_sha256"`
+	Rotation       int     `json:"rotation,omitempty"`
 	// Selected 标记是否属于 Options.Pages。未选中的页面只保留序号，
 	// 不提取文字、尺寸或内容摘要，也不参与配对和渲染。
 	Selected bool `json:"selected"`
 }
 
 type Comparison struct {
-	Target             int          `json:"target"`
-	Equal              bool         `json:"equal"`
-	PagesEqual         bool         `json:"pages_equal"`
-	Summary            Summary      `json:"summary"`
-	DirectoriesAdded   []string     `json:"directories_added"`
-	DirectoriesRemoved []string     `json:"directories_removed"`
-	Files              []FileChange `json:"files"`
-	Pages              []PageChange `json:"pages"`
+	PDFStructure       *PDFStructureResult `json:"pdf_structure,omitempty"`
+	AllChecksEqual     *bool               `json:"all_checks_equal,omitempty"`
+	Target             int                 `json:"target"`
+	Equal              bool                `json:"equal"`
+	PagesEqual         bool                `json:"pages_equal"`
+	Summary            Summary             `json:"summary"`
+	DirectoriesAdded   []string            `json:"directories_added"`
+	DirectoriesRemoved []string            `json:"directories_removed"`
+	Files              []FileChange        `json:"files"`
+	Pages              []PageChange        `json:"pages"`
+	// CoverageWarnings 说明 PDF 比较未覆盖的内容，不改变当前规则下的相同判定。
+	CoverageWarnings []string `json:"coverage_warnings,omitempty"`
 }
 
 type Summary struct {
@@ -183,10 +192,11 @@ type ValueChange struct {
 }
 
 type PageChange struct {
-	Status string `json:"status"`
-	Before int    `json:"before,omitempty"`
-	After  int    `json:"after,omitempty"`
-	Moved  bool   `json:"moved"`
+	PDFStructure *PDFStructurePage `json:"pdf_structure,omitempty"`
+	Status       string            `json:"status"`
+	Before       int               `json:"before,omitempty"`
+	After        int               `json:"after,omitempty"`
+	Moved        bool              `json:"moved"`
 	// Match 记录实际采用的配对依据，独立于页面是否发生变化。
 	Match          PageMatchInfo `json:"match"`
 	TextChanged    bool          `json:"text_changed"`
@@ -194,6 +204,8 @@ type PageChange struct {
 	TextDiff       []TextSpan    `json:"text_diff,omitempty"`
 	TextDiffCoarse bool          `json:"text_diff_coarse,omitempty"`
 	Visual         *VisualChange `json:"visual,omitempty"`
+	// TextRegions 定位 PDF 中发生文字变化的词，坐标单位为毫米。
+	TextRegions []TextRegion `json:"text_regions,omitempty"`
 }
 
 // PageMatchInfo 描述配对依据：manual、content、text、text_similarity、
@@ -239,81 +251,23 @@ type VisualRegion struct {
 	ChangedPixels int64  `json:"changed_pixels"`
 }
 
-// CompareFiles 对比两份或多份本地 OFD 文件，源文件只读。
+// Files 对比两份或多份本地 OFD 文件，源文件只读。
 // 输入、解析、渲染或取消失败均返回错误；选中页面不会因失败而被静默跳过。
-func CompareFiles(ctx context.Context, paths []string, options Options) (*Report, error) {
+func Files(ctx context.Context, paths []string, options Options) (*Report, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if len(paths) < 2 {
 		return nil, errors.New("至少需要两份 OFD 文件")
 	}
-	options.Language = localization.CanonicalLanguage(options.Language)
 	if options.Baseline < 0 || options.Baseline >= len(paths) {
 		return nil, errors.New("基准文件序号超出范围")
 	}
-	if options.PageMatch == "" {
-		options.PageMatch = "auto"
-	}
-	if options.PageMatch != "auto" && options.PageMatch != "number" {
-		return nil, errors.New("页面匹配方式必须为 auto 或 number")
-	}
-	if _, err := ParsePageMap(options.PageMap); err != nil {
+	var err error
+	options, err = normalizeOptions(options)
+	if err != nil {
 		return nil, err
 	}
-	if options.PageMap != "" && options.PageMatch != "auto" {
-		return nil, errors.New("手工页映射仅适用于 auto 匹配")
-	}
-	if options.DPI == 0 {
-		options.DPI = 72
-	}
-	if math.IsNaN(options.DPI) || math.IsInf(options.DPI, 0) || options.DPI < 10 || options.DPI > 300 {
-		return nil, errors.New("DPI 必须在 10–300 之间")
-	}
-	if options.PixelTolerance < 0 || options.PixelTolerance > 255 {
-		return nil, errors.New("像素容差必须在 0–255 之间")
-	}
-	if options.MinRegionPixels == 0 {
-		options.MinRegionPixels = 1
-	}
-	if options.MinRegionPixels < 0 {
-		return nil, errors.New("区域最小像素数必须为正数")
-	}
-	if _, err := ParsePageRanges(options.Pages); err != nil {
-		return nil, err
-	}
-	if options.MaxXMLBytes == 0 {
-		options.MaxXMLBytes = 8 << 20
-	}
-	if options.MaxXMLStructureBytes == 0 {
-		options.MaxXMLStructureBytes = 32 << 20
-	}
-	if options.MaxPreviewBytes == 0 {
-		options.MaxPreviewBytes = 64 << 20
-	}
-	if options.MaxReportBytes == 0 {
-		options.MaxReportBytes = 256 << 20
-	}
-	if options.BaselineCacheBytes == 0 {
-		options.BaselineCacheBytes = 64 << 20
-	}
-	if options.BaselineCacheBytes < -1 {
-		return nil, errors.New("基准页缓存大小必须为正数或 -1（禁用）")
-	}
-	if options.MaxChanges == 0 {
-		options.MaxChanges = 200
-	}
-	if options.MaxPagePixels == 0 {
-		options.MaxPagePixels = 10_000_000
-	}
-	if options.MaxTotalPixels == 0 {
-		options.MaxTotalPixels = 1_000_000_000
-	}
-	if options.MaxXMLBytes < 0 || options.MaxXMLBytes >= math.MaxInt64 || options.MaxChanges < 0 || options.MaxPagePixels < 0 || options.MaxTotalPixels < 0 || options.MaxXMLStructureBytes < 0 || options.MaxPreviewBytes < 0 || options.MaxReportBytes < 0 {
-		return nil, errors.New("对比资源限制必须为正数")
-	}
-	options.images = &imageStore{remaining: options.MaxPreviewBytes, writer: options.ImageWriter}
-	options.dataBudget = &byteBudget{remaining: options.MaxReportBytes, label: "报告数据"}
 	base, err := openSnapshot(ctx, paths[options.Baseline], options)
 	if err != nil {
 		return nil, fmt.Errorf("基准文件: %w", err)
@@ -322,9 +276,7 @@ func CompareFiles(ctx context.Context, paths []string, options Options) (*Report
 	if options.Visual && len(paths) > 2 && options.BaselineCacheBytes > 0 {
 		base.cache = newPageCache(options.BaselineCacheBytes)
 	}
-	reportOptions := options
-	reportOptions.images, reportOptions.dataBudget, reportOptions.ImageWriter = nil, nil, nil
-	report := &Report{SchemaVersion: SchemaVersion, ToolVersion: version.Version, Baseline: options.Baseline + 1, Options: reportOptions, Inputs: make([]Input, len(paths)), Comparisons: make([]Comparison, 0, len(paths)-1)}
+	report := newReport(paths, options)
 	report.Inputs[options.Baseline] = base.input
 	remainingPixels := options.MaxTotalPixels
 	for i, path := range paths {
@@ -346,6 +298,80 @@ func CompareFiles(ctx context.Context, paths []string, options Options) (*Report
 		return nil, err
 	}
 	return report, nil
+}
+
+//nolint:err113 // 提取既有 OFD 校验流程供 PDF 共用，保留原错误文本。
+func normalizeOptions(options Options) (Options, error) {
+	options.Language = localization.CanonicalLanguage(options.Language)
+	if options.PageMatch == "" {
+		options.PageMatch = "auto"
+	}
+	if options.PageMatch != "auto" && options.PageMatch != "number" {
+		return options, errors.New("页面匹配方式必须为 auto 或 number")
+	}
+	if _, err := ParsePageMap(options.PageMap); err != nil {
+		return options, err
+	}
+	if options.PageMap != "" && options.PageMatch != "auto" {
+		return options, errors.New("手工页映射仅适用于 auto 匹配")
+	}
+	if options.DPI == 0 {
+		options.DPI = 72
+	}
+	if math.IsNaN(options.DPI) || math.IsInf(options.DPI, 0) || options.DPI < 10 || options.DPI > 300 {
+		return options, errors.New("DPI 必须在 10–300 之间")
+	}
+	if options.PixelTolerance < 0 || options.PixelTolerance > 255 {
+		return options, errors.New("像素容差必须在 0–255 之间")
+	}
+	if options.MinRegionPixels == 0 {
+		options.MinRegionPixels = 1
+	}
+	if options.MinRegionPixels < 0 {
+		return options, errors.New("区域最小像素数必须为正数")
+	}
+	if _, err := ParsePageRanges(options.Pages); err != nil {
+		return options, err
+	}
+	if options.MaxXMLBytes == 0 {
+		options.MaxXMLBytes = 8 << 20
+	}
+	if options.MaxXMLStructureBytes == 0 {
+		options.MaxXMLStructureBytes = 32 << 20
+	}
+	if options.MaxPreviewBytes == 0 {
+		options.MaxPreviewBytes = 64 << 20
+	}
+	if options.MaxReportBytes == 0 {
+		options.MaxReportBytes = 256 << 20
+	}
+	if options.BaselineCacheBytes == 0 {
+		options.BaselineCacheBytes = 64 << 20
+	}
+	if options.BaselineCacheBytes < -1 {
+		return options, errors.New("基准页缓存大小必须为正数或 -1（禁用）")
+	}
+	if options.MaxChanges == 0 {
+		options.MaxChanges = 200
+	}
+	if options.MaxPagePixels == 0 {
+		options.MaxPagePixels = 10_000_000
+	}
+	if options.MaxTotalPixels == 0 {
+		options.MaxTotalPixels = 1_000_000_000
+	}
+	if options.MaxXMLBytes < 0 || options.MaxXMLBytes >= math.MaxInt64 || options.MaxChanges < 0 || options.MaxPagePixels < 0 || options.MaxTotalPixels < 0 || options.MaxXMLStructureBytes < 0 || options.MaxPreviewBytes < 0 || options.MaxReportBytes < 0 {
+		return options, errors.New("对比资源限制必须为正数")
+	}
+	options.images = &imageStore{remaining: options.MaxPreviewBytes, writer: options.ImageWriter}
+	options.dataBudget = &byteBudget{remaining: options.MaxReportBytes, label: "报告数据"}
+	return options, nil
+}
+
+func newReport(paths []string, options Options) *Report {
+	reportOptions := options
+	reportOptions.images, reportOptions.dataBudget, reportOptions.ImageWriter = nil, nil, nil
+	return &Report{SchemaVersion: SchemaVersion, ToolVersion: version.Version, Baseline: options.Baseline + 1, Options: reportOptions, Inputs: make([]Input, len(paths)), Comparisons: make([]Comparison, 0, len(paths)-1)}
 }
 
 func compareTarget(ctx context.Context, base *snapshot, path string, options Options, remaining *int64) (Comparison, Input, error) {

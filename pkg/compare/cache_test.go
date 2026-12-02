@@ -11,21 +11,21 @@ import (
 
 func TestBaselineCacheReusesRenderingWithoutChangingDifferences(t *testing.T) {
 	a, b, c := testOFD(t, "Amount 100"), testOFD(t, "Amount 200"), testOFD(t, "Amount 300")
-	r, err := CompareFiles(t.Context(), []string{a, b, c}, Options{Visual: true, MaxTotalPixels: 15000})
+	r, err := Files(t.Context(), []string{a, b, c}, Options{Visual: true, MaxTotalPixels: 15000})
 	if err != nil {
 		t.Fatal("应只渲染一次基准页", err)
 	}
-	if _, err := CompareFiles(t.Context(), []string{a, b, c}, Options{Visual: true, MaxTotalPixels: 15000, BaselineCacheBytes: -1}); err == nil || !strings.Contains(err.Error(), "像素预算") {
+	if _, err := Files(t.Context(), []string{a, b, c}, Options{Visual: true, MaxTotalPixels: 15000, BaselineCacheBytes: -1}); err == nil || !strings.Contains(err.Error(), "像素预算") {
 		t.Fatal("禁用缓存后预算未计入重复渲染", err)
 	}
-	uncached, err := CompareFiles(t.Context(), []string{a, b, c}, Options{Visual: true, BaselineCacheBytes: -1})
+	uncached, err := Files(t.Context(), []string{a, b, c}, Options{Visual: true, BaselineCacheBytes: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(r.Comparisons, uncached.Comparisons) {
 		t.Fatal("缓存改变了页面差异或 PNG")
 	}
-	if _, err := CompareFiles(t.Context(), []string{a, b, c}, Options{Visual: true, MaxTotalPixels: 15000, BaselineCacheBytes: 1}); err == nil {
+	if _, err := Files(t.Context(), []string{a, b, c}, Options{Visual: true, MaxTotalPixels: 15000, BaselineCacheBytes: 1}); err == nil {
 		t.Fatal("超出缓存容量的页面仍被保留")
 	}
 }

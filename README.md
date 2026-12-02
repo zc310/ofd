@@ -74,10 +74,15 @@ ofd-analyzer --format json input.ofd
 
 # 多份文档与第一份比较，生成可离线查看的图文差异报告
 ofd-compare -o comparison.html original.ofd revised.ofd final.ofd
+
+# PDF 审阅；回归模式可加 --profile regression，有差异时退出码为 1
+mkdir -p /tmp/ofd/pdf-compare
+pdf-compare -o /tmp/ofd/pdf-compare/review.html original.pdf revised.pdf
+pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.html baseline.pdf actual.pdf
 ```
 
 创建清单见 [creator 示例](cmd/ofd-creator/examples)，对比报告选项见
-[文档对比说明](cmd/ofd-compare/README.md)。
+[OFD 对比说明](cmd/ofd-compare/README.md)和 [PDF 对比说明](cmd/pdf-compare/README.md)。
 
 ### 加密与解密
 
@@ -99,7 +104,7 @@ GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内�
 | 创建与编辑 | [ofd-creator](cmd/ofd-creator/README.md)：JSON/YAML 清单、数据模板、自动排版与配置导出；合并、拆分、选页重排、页面叠加、水印与条目替换。 |
 | 规范校验 | [ofd-validator](cmd/ofd-validator/README.md)：ZIP、XML、XSD、引用、语义与摘要检查，提供分阶段状态和问题定位。 |
 | 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md)：文档、页面、资源、附件、注解与签名分析，以及静态 URI 审计；不代替规范校验。 |
-| 文档对比 | [ofd-compare](cmd/ofd-compare/README.md)：目录、XML、文字与画面对比，输出 HTML、JSON、文本和 Markdown。 |
+| 文档对比 | [ofd-compare](cmd/ofd-compare/README.md)：OFD 目录、XML、文字与画面对比；[pdf-compare](cmd/pdf-compare/README.md)：PDF 审阅与回归、页面配对、文字位置及视觉区域。均支持 HTML、JSON、文本和 Markdown。 |
 | 档案预检与处理 | [ofd-archive](cmd/ofd-archive/README.md)：归档预检、准备目录、固定性验证，以及长期保存转换与改动计划。 |
 | 发票处理 | [ofd-invoice](cmd/ofd-invoice/README.md)：增值税电子发票、铁路电子客票抽取，JSON/CSV/XLSX 汇总、去重与 PDF 合并打印。 |
 | 电子证照 | [`pkg/certificate`](pkg/certificate/README.md)：标引、基础元数据与标识检查；[`workflow`](pkg/certificate/workflow/README.md) 提供原件锁定与加注件工作流，不代表全面合规。 |
@@ -113,6 +118,12 @@ GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内�
 校验器与分析器均支持文本、Markdown、JSON、OFD、PDF 和 XLSX 报告；未执行的检查不代表通过。
 证照标引的清单写法与校验开关见 [创建示例](cmd/ofd-creator/README.md#电子证照标引入口)，
 元数据格式或数学验签通过不代表证照业务可信，仍需信任、吊销证据与机构角色授权。
+
+PDF 比较需要 Poppler（`pdfinfo`、`pdftotext`、`pdftoppm`），支持离线 HTML 与同次比较的 JSON 输出；
+HTML 可框选并导出忽略区域。`--progress` 向标准错误显示进度，`--timeout 5m` 限制总处理时间。
+关闭视觉比较时，报告在结论旁提示未检查画面及无可比较文字的页面。
+退出码：`0` 成功，`1` 启用差异失败且发现差异，`2` 参数错误，`3` 处理失败；审阅模式默认允许差异，
+回归模式默认有差异返回 `1`。安装与范围见 [PDF 比较工具](cmd/pdf-compare/README.md)。
 
 签名验收应检查完整结论 `Result.FullyValid()`，而非仅检查数学验签结果。
 外部签署协议示例见 [ofd-signer-demo](cmd/ofd-signer-demo/README.md)。

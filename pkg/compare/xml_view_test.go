@@ -246,7 +246,7 @@ func TestXMLViewIntegrationRetainsFieldDiffAndReportsUnavailableXML(t *testing.T
 	}
 	a := withXML(`<Root><Value>100</Value></Root>`)
 	b := withXML(`<Root><Value>120</Value></Root>`)
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{})
+	r, err := Files(t.Context(), []string{a, b}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestXMLViewIntegrationRetainsFieldDiffAndReportsUnavailableXML(t *testing.T
 		}
 	}
 	formatted := withXML("<Root>\n<Value>100</Value>\n</Root>")
-	r, err = CompareFiles(t.Context(), []string{a, formatted}, Options{})
+	r, err = Files(t.Context(), []string{a, formatted}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestXMLViewIntegrationRetainsFieldDiffAndReportsUnavailableXML(t *testing.T
 		t.Fatal("仅格式变化分类错误")
 	}
 	large := withXML("<Root><Value>" + strings.Repeat("a", maxXMLViewSourceBytes) + "</Value></Root>")
-	r, err = CompareFiles(t.Context(), []string{a, large}, Options{})
+	r, err = Files(t.Context(), []string{a, large}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestXMLViewIntegrationRetainsFieldDiffAndReportsUnavailableXML(t *testing.T
 		t.Fatal("大 XML 没有保留字段差异和展示限制提示")
 	}
 	c := withXML("<broken>")
-	r, err = CompareFiles(t.Context(), []string{a, c}, Options{})
+	r, err = Files(t.Context(), []string{a, c}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

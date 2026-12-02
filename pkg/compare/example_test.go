@@ -7,9 +7,9 @@ import (
 	"github.com/zc310/ofd/pkg/compare"
 )
 
-func ExampleCompareFiles() {
+func ExampleFiles() {
 	file := "../../testdata/ofd-creator/helloworld.ofd"
-	report, err := compare.CompareFiles(context.Background(), []string{file, file}, compare.Options{})
+	report, err := compare.Files(context.Background(), []string{file, file}, compare.Options{})
 	if err != nil {
 		panic(err)
 	}
@@ -32,7 +32,7 @@ func ExampleParsePageMap() {
 
 func ExamplePageMatchInfo() {
 	file := "../../testdata/ofd-creator/helloworld.ofd"
-	report, err := compare.CompareFiles(context.Background(), []string{file, file}, compare.Options{})
+	report, err := compare.Files(context.Background(), []string{file, file}, compare.Options{})
 	if err != nil {
 		panic(err)
 	}

@@ -174,7 +174,7 @@ func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 				return filepath.Base(imagesDir) + "/" + name, nil
 			}
 		}
-		report, err := compare.CompareFiles(ctx, paths, options)
+		report, err := compare.Files(ctx, paths, options)
 		if err != nil {
 			return err
 		}

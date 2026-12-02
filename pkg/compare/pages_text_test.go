@@ -30,7 +30,7 @@ func TestPageRangesMergeWithoutExpandingHugeEndpoints(t *testing.T) {
 
 func TestPageSelectionKeepsOriginalNumbersAndSkipsRendering(t *testing.T) {
 	a, b := testOFD(t, "one", "two", "three"), testOFD(t, "changed one", "two", "three")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Pages: "2-3", Visual: true, MaxTotalPixels: 21000})
+	r, err := Files(t.Context(), []string{a, b}, Options{Pages: "2-3", Visual: true, MaxTotalPixels: 21000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +49,14 @@ func TestPageSelectionKeepsOriginalNumbersAndSkipsRendering(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := CompareFiles(t.Context(), []string{a, b}, Options{Pages: "99"}); err == nil {
+	if _, err := Files(t.Context(), []string{a, b}, Options{Pages: "99"}); err == nil {
 		t.Fatal("空选择未报错")
 	}
 }
 
 func TestSelectedAutoPairingUsesOriginalPageNumbers(t *testing.T) {
 	a, b := testOFD(t, "one", "two", "three"), testOFD(t, "one", "insert", "two", "three")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Pages: "2-4"})
+	r, err := Files(t.Context(), []string{a, b}, Options{Pages: "2-4"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestUnselectedPageIsNotParsedAsPageContent(t *testing.T) {
 		}
 		return n, data
 	})
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Pages: "2", Visual: true})
+	r, err := Files(t.Context(), []string{a, b}, Options{Pages: "2", Visual: true})
 	if err != nil {
 		t.Fatal(err)
 	}

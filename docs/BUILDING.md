@@ -196,6 +196,7 @@ Gio 阅读器的 Web 版本使用已有的 <https://zc310.github.io/ofd/fyne/> �
 | EML/SVG → OFD/PDF          | Chrome/Chromium；中文渲染需要可用的本机中文字体。 |
 | XPS → OFD/PDF              | libgxps 的 `xpstopdf`。                           |
 | 图片 → 带 OCR 文字层的 OFD | Tesseract 及对应语言包；未启用 `--ocr` 时不需要。 |
+| PDF 版本审阅与回归比较     | Poppler 的 `pdfinfo`、`pdftotext`、`pdftoppm`；见 [pdf-compare](../cmd/pdf-compare/README.md)。 |
 
 PDF 的 JPX 图片使用纯 Go 解码，无需额外开发库或构建标签，支持范围见
 [PDF 支持清单](PDF-SUPPORT.md)。

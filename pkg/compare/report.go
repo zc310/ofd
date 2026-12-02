@@ -25,6 +25,9 @@ var reportCSS string
 //go:embed templates/report.js
 var reportJS string
 
+//go:embed templates/pdf-ignore.js
+var pdfIgnoreJS string
+
 // WriteReport 以 text、markdown、json 或 html 格式输出报告。
 // HTML 默认内嵌预览图；使用 ImageWriter 生成的报告保留外部图片相对引用。
 func WriteReport(w io.Writer, report *Report, format string) error {
@@ -41,6 +44,19 @@ func WriteReport(w io.Writer, report *Report, format string) error {
 		for _, f := range c.Files {
 			if f.Before == nil && f.After == nil {
 				return errors.New("文件差异没有前后文件信息")
+			}
+		}
+		for _, p := range c.Pages {
+			if p.PDFStructure == nil {
+				continue
+			}
+			if c.PDFStructure == nil {
+				return fmt.Errorf("%w: 缺少结构汇总", errPDFInput)
+			}
+			for _, id := range p.PDFStructure.ResourceChanges {
+				if id < 1 || id > len(c.PDFStructure.ResourceChanges) {
+					return fmt.Errorf("%w: 资源差异编号越界", errPDFInput)
+				}
 			}
 		}
 	}
@@ -88,14 +104,30 @@ func (v reportView) writeText(w io.Writer) error {
 	r := v.report
 	output := &reportTextWriter{w: w}
 	b := reportTextWriter{w: output}
+	title := reportTitle(r)
 	if v.markdown {
-		output.WriteString("# OFD 对比报告\n\n<pre>")
+		fmt.Fprintf(output, "# %s\n\n<pre>", title)
 		b.w = escapedReportWriter{output}
 	} else {
-		b.WriteString("OFD 对比报告\n")
+		fmt.Fprintf(&b, "%s\n", title)
 	}
 	fmt.Fprintf(&b, "基准：%d · %s\n视觉对比：%v；页面匹配：%s\n", r.Baseline, r.Inputs[r.Baseline-1].Name, r.Options.Visual, r.Options.PageMatch)
-	fmt.Fprintf(&b, "页面范围：%s（分别应用于各输入；包内文件仍按整包比较）\n", pageScope(r.Options.Pages))
+	if r.PDF == nil {
+		fmt.Fprintf(&b, "页面范围：%s（分别应用于各输入；包内文件仍按整包比较）\n", pageScope(r.Options.Pages))
+	} else {
+		fmt.Fprintf(&b, "页面范围：%s（分别应用于各输入）\n模式：%s；文字规则：%s；平台：%s\n", pageScope(r.Options.Pages), r.PDF.Profile, r.PDF.TextNormalization, r.PDF.Platform)
+		fmt.Fprintf(&b, "渲染：%g DPI；通道容差：%d\n", r.Options.DPI, r.Options.PixelTolerance)
+		for tool, version := range r.PDF.Tools {
+			fmt.Fprintf(&b, "工具 %s：%s\n", tool, version)
+		}
+		fmt.Fprintf(&b, "字体列表 SHA-256：%s；%s\n", r.PDF.FontCatalogSHA256, r.PDF.FontNote)
+		for _, region := range r.PDF.IgnoreRegions {
+			fmt.Fprintf(&b, "忽略区域：页 %d，位置 (%g,%g)，宽高 %g×%g mm\n", region.Page, region.X, region.Y, region.Width, region.Height)
+		}
+		for _, warning := range r.PDF.Warnings {
+			fmt.Fprintf(&b, "工具诊断：%s\n", warning)
+		}
+	}
 	if r.Options.PageMap != "" {
 		fmt.Fprintf(&b, "手工页映射：%s\n", r.Options.PageMap)
 	}
@@ -105,6 +137,9 @@ func (v reportView) writeText(w io.Writer) error {
 		}
 		fmt.Fprintf(&b, "输入 %d：%s；%d B；%d 个文档体；%d 页\n", i+1, input.Name, input.Size, input.Documents, len(input.Pages))
 		fmt.Fprintf(&b, "  参与比较：%d 页\n", selectedPageCount(input))
+		if input.SHA256 != "" {
+			fmt.Fprintf(&b, "  SHA-256：%s\n", input.SHA256)
+		}
 		for _, meta := range input.Metadata {
 			fmt.Fprintf(&b, "  文档体 %d：标题=%q 作者=%q 主题=%q 生成软件=%q\n", meta.Number, meta.Title, meta.Author, meta.Subject, meta.Creator)
 		}
@@ -113,7 +148,20 @@ func (v reportView) writeText(w io.Writer) error {
 		if output.err != nil {
 			return output.err
 		}
-		fmt.Fprintf(&b, "\n对比：%s\n整体相同：%v\n文件：新增 %d，删除 %d，修改 %d，移动 %d\n页面：新增 %d，删除 %d，修改 %d，页码变化 %d，画面变化 %d\n", r.Inputs[c.Target-1].Name, c.Equal, c.Summary.FilesAdded, c.Summary.FilesRemoved, c.Summary.FilesModified, c.Summary.FilesMoved, c.Summary.PagesAdded, c.Summary.PagesRemoved, c.Summary.PagesModified, c.Summary.PagesMoved, c.Summary.VisualPagesChanged)
+		fmt.Fprintf(&b, "\n对比：%s\n整体相同：%v\n", r.Inputs[c.Target-1].Name, c.Equal)
+		for _, warning := range c.CoverageWarnings {
+			fmt.Fprintf(&b, "比较范围提示：%s\n", warning)
+		}
+		if v := c.PDFStructure; v != nil {
+			fmt.Fprintf(&b, "PDF 结构相同：%v，结构变化 %d 页，文件字节相同：%v，全部检查相同：%v\n", v.Equal, v.ChangedPages, v.FileBytesEqual, c.Equal && v.Equal)
+			if v.DetailsHidden {
+				fmt.Fprintln(&b, "结构按整页比较，可能包含框内差异。已隐藏结构明细。")
+			}
+		}
+		if r.PDF == nil {
+			fmt.Fprintf(&b, "文件：新增 %d，删除 %d，修改 %d，移动 %d\n", c.Summary.FilesAdded, c.Summary.FilesRemoved, c.Summary.FilesModified, c.Summary.FilesMoved)
+		}
+		fmt.Fprintf(&b, "页面：新增 %d，删除 %d，修改 %d，页码变化 %d，画面变化 %d\n", c.Summary.PagesAdded, c.Summary.PagesRemoved, c.Summary.PagesModified, c.Summary.PagesMoved, c.Summary.VisualPagesChanged)
 		fmt.Fprintf(&b, "所选页面相同：%v\n", c.PagesEqual)
 		for _, d := range c.DirectoriesAdded {
 			fmt.Fprintf(&b, "  + 目录 %s/\n", d)
@@ -167,6 +215,37 @@ func (v reportView) writeText(w io.Writer) error {
 					b.WriteString("    按顺序兜底配对，请核对页面对应关系；必要时使用手工页映射。\n")
 				}
 			}
+			if v := p.PDFStructure; v != nil {
+				fmt.Fprintf(&b, "  页 %d → %d PDF 结构相同：%v\n", p.Before, p.After, v.Equal)
+				for _, f := range v.Fields {
+					fmt.Fprintf(&b, "    %s: %s → %s\n", f.Path, quoted(f.Before), quoted(f.After))
+				}
+				for _, id := range v.ResourceChanges {
+					f := c.PDFStructure.ResourceChanges[id-1]
+					fmt.Fprintf(&b, "    %s (%s → %s): %s → %s\n", f.Path, f.BeforeRef, f.AfterRef, quoted(f.Before), quoted(f.After))
+				}
+				for _, prog := range v.Programs {
+					fmt.Fprintf(&b, "    %s\n", prog.Path)
+					for _, block := range prog.Blocks {
+						if !block.Equal {
+							for _, line := range block.Lines {
+								if line.BeforeNumber > 0 {
+									fmt.Fprintf(&b, "      - %s\n", line.Before)
+								}
+								if line.AfterNumber > 0 {
+									fmt.Fprintf(&b, "      + %s\n", line.After)
+								}
+							}
+						}
+					}
+					if prog.Truncated {
+						fmt.Fprintln(&b, "    指令预览已截断")
+					}
+				}
+				if v.Truncated {
+					fmt.Fprintln(&b, "    字段明细已截断")
+				}
+			}
 			if p.Status == "unchanged" && !p.Moved {
 				continue
 			}
@@ -197,6 +276,9 @@ func (v reportView) writeText(w io.Writer) error {
 				if p.Visual.RegionsTruncated {
 					fmt.Fprintf(&b, "    共 %d 个区域，仅展示变化像素最多的 %d 个\n", p.Visual.RegionCount, len(p.Visual.Regions))
 				}
+			}
+			for _, region := range p.TextRegions {
+				fmt.Fprintf(&b, "    文字位置 %s: %v mm\n", region.Side, region.Bounds)
 			}
 		}
 	}
@@ -329,6 +411,23 @@ func fileListRows(base, target Input, comparison Comparison) []fileListRow {
 func (v reportView) writeHTML(w io.Writer) error {
 	r := v.report
 	t, err := template.New("compare").Funcs(template.FuncMap{
+		"title": func() string { return reportTitle(r) },
+		"page": func(input Input, number int) Page {
+			if number < 1 || number > len(input.Pages) {
+				return Page{}
+			}
+			return input.Pages[number-1]
+		},
+		"textRegions": func(change PageChange, side string) []TextRegion {
+			var regions []TextRegion
+			for _, region := range change.TextRegions {
+				if region.Side == side {
+					regions = append(regions, region)
+				}
+			}
+			return regions
+		},
+		"subFloat": func(a, b float64) float64 { return a - b },
 		"input": func(n int) Input {
 			if n <= 0 || n > len(r.Inputs) {
 				return Input{}
@@ -362,8 +461,14 @@ func (v reportView) writeHTML(w io.Writer) error {
 		"inc": func(v int) int { return v + 1 },
 		"sub": func(a, b int) int { return a - b },
 		// 样式与脚本来自随程序嵌入的源码，不包含输入文档中的字符串。
-		"style":   func() template.CSS { return template.CSS(reportCSS) },
-		"script":  func() template.JS { return template.JS(reportJS) },
+		"style": func() template.CSS { return template.CSS(reportCSS) },
+		"script": func() template.JS {
+			script := reportJS
+			if r.PDF != nil {
+				script += "\n" + pdfIgnoreJS
+			}
+			return template.JS(script)
+		},
 		"value":   quoted,
 		"path":    changePath,
 		"percent": func(v float64) string { return fmt.Sprintf("%.3f%%", v*100) },
@@ -398,6 +503,13 @@ func (v reportView) writeHTML(w io.Writer) error {
 		return err
 	}
 	return t.Execute(w, r)
+}
+
+func reportTitle(report *Report) string {
+	if report.PDF != nil {
+		return "PDF 对比报告"
+	}
+	return "OFD 对比报告"
 }
 
 func (v reportView) pageMatchDescription(info PageMatchInfo) string {

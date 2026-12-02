@@ -92,6 +92,8 @@ function focusDifference(target) {
     selectionSequence++;
     const text = page.querySelector('.text-diff');
     if (text) text.open = true;
+    const structure = page.querySelector('.pdf-structure[data-different="true"]');
+    if (structure) structure.open = true;
   }
 }
 

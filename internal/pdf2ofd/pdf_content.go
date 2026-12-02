@@ -9,12 +9,14 @@ import (
 
 type pdfName string
 type pdfString []byte
+type pdfDecimal string
 
 type pdfContentTokenizer struct {
-	data    []byte
-	pos     int
-	depth   int64
-	control *conversionControl
+	data            []byte
+	pos             int
+	depth           int64
+	control         *conversionControl
+	preserveNumbers bool
 }
 
 func newPDFContentTokenizer(data []byte) *pdfContentTokenizer {
@@ -65,6 +67,12 @@ func (t *pdfContentTokenizer) next() (any, bool, error) {
 			// 绘图指令通常以字母开头，不必让 ParseFloat 为它们分配语法
 			// 错误。仍保留其接受的 Inf/NaN 等既有解析行为。
 			first := token[0]
+			if t.preserveNumbers {
+				if first >= '0' && first <= '9' || first == '+' || first == '-' || first == '.' {
+					return normalizedDecimal(token)
+				}
+				return token, true, nil
+			}
 			if first >= '0' && first <= '9' || first == '+' || first == '-' || first == '.' ||
 				first == 'I' || first == 'i' || first == 'N' || first == 'n' {
 				if number, err := strconv.ParseFloat(token, 64); err == nil {

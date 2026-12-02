@@ -19,7 +19,7 @@ func TestUnchangedXMLIsNotStructurallyAnalyzed(t *testing.T) {
 		}
 		return n, data
 	})
-	r, err := CompareFiles(t.Context(), []string{a, a}, Options{})
+	r, err := Files(t.Context(), []string{a, a}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestXMLFieldBudgetStopsExpandedPathsAndRetainsRawDifference(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := testOFD(t, "old"), testOFD(t, "new")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{MaxXMLStructureBytes: 1})
+	r, err := Files(t.Context(), []string{a, b}, Options{MaxXMLStructureBytes: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestXMLFieldBudgetStopsExpandedPathsAndRetainsRawDifference(t *testing.T) {
 
 func TestPreviewBudgetAppliesAcrossImagesAndTargets(t *testing.T) {
 	a, b := testOFD(t, "Amount 100"), testOFD(t, "Amount 200")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true})
+	r, err := Files(t.Context(), []string{a, b}, Options{Visual: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +70,14 @@ func TestPreviewBudgetAppliesAcrossImagesAndTargets(t *testing.T) {
 		total += int64(len(data))
 	}
 	for _, limit := range []int64{1, total - 1} {
-		if _, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true, MaxPreviewBytes: limit}); err == nil || !strings.Contains(err.Error(), "预览图") {
+		if _, err := Files(t.Context(), []string{a, b}, Options{Visual: true, MaxPreviewBytes: limit}); err == nil || !strings.Contains(err.Error(), "预览图") {
 			t.Fatalf("未执行预览预算 %d: %v", limit, err)
 		}
 	}
-	if _, err := CompareFiles(t.Context(), []string{a, b, b}, Options{Visual: true, MaxPreviewBytes: 2*total - 1}); err == nil || !strings.Contains(err.Error(), "预览图") {
+	if _, err := Files(t.Context(), []string{a, b, b}, Options{Visual: true, MaxPreviewBytes: 2*total - 1}); err == nil || !strings.Contains(err.Error(), "预览图") {
 		t.Fatal("预算没有跨目标累计", err)
 	}
-	if _, err := CompareFiles(t.Context(), []string{a, b, b}, Options{Visual: true, MaxPreviewBytes: 2 * total}); err != nil {
+	if _, err := Files(t.Context(), []string{a, b, b}, Options{Visual: true, MaxPreviewBytes: 2 * total}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -85,7 +85,7 @@ func TestPreviewBudgetAppliesAcrossImagesAndTargets(t *testing.T) {
 func TestExternalImagesAvoidBase64AndPropagateWriterFailures(t *testing.T) {
 	a, b := testOFD(t, "Amount 100"), testOFD(t, "Amount 200")
 	images := map[string][]byte{}
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true, ImageWriter: func(data []byte) (string, error) {
+	r, err := Files(t.Context(), []string{a, b}, Options{Visual: true, ImageWriter: func(data []byte) (string, error) {
 		if _, err := png.Decode(bytes.NewReader(data)); err != nil {
 			return "", err
 		}
@@ -109,24 +109,24 @@ func TestExternalImagesAvoidBase64AndPropagateWriterFailures(t *testing.T) {
 		}
 	}
 	failure := errors.New("image write failed")
-	if _, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true, ImageWriter: func([]byte) (string, error) { return "", failure }}); !errors.Is(err, failure) {
+	if _, err := Files(t.Context(), []string{a, b}, Options{Visual: true, ImageWriter: func([]byte) (string, error) { return "", failure }}); !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	if _, err := CompareFiles(ctx, []string{a, b}, Options{Visual: true, ImageWriter: func([]byte) (string, error) { cancel(); return "images/a.png", nil }}); !errors.Is(err, context.Canceled) {
+	if _, err := Files(ctx, []string{a, b}, Options{Visual: true, ImageWriter: func([]byte) (string, error) { cancel(); return "images/a.png", nil }}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true, ImageWriter: func([]byte) (string, error) { return "https://example.com/a.png", nil }}); err == nil {
+	if _, err := Files(t.Context(), []string{a, b}, Options{Visual: true, ImageWriter: func([]byte) (string, error) { return "https://example.com/a.png", nil }}); err == nil {
 		t.Fatal("接受了外部网络图片地址")
 	}
 }
 
 func TestReportDataAndOutputBudgetsAreEnforced(t *testing.T) {
 	a := testOFD(t, "same")
-	if _, err := CompareFiles(t.Context(), []string{a, a}, Options{MaxReportBytes: 100}); err == nil || !strings.Contains(err.Error(), "报告数据") {
+	if _, err := Files(t.Context(), []string{a, a}, Options{MaxReportBytes: 100}); err == nil || !strings.Contains(err.Error(), "报告数据") {
 		t.Fatal(err)
 	}
-	r, err := CompareFiles(t.Context(), []string{a, a}, Options{})
+	r, err := Files(t.Context(), []string{a, a}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

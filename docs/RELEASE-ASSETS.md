@@ -58,6 +58,7 @@ Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 | `ofd-validator` | 校验 OFD 文档结构、引用和语义 |
 | `ofd-analyzer` | 分析页面、资源、字体、签名等文档结构 |
 | `ofd-compare` | 比较文档内容与页面画面，生成差异报告 |
+| `pdf-compare` | PDF 审阅与自动回归比较，运行需要 Poppler |
 | `ofd-archive` | 档案预检、长期保存处理和固定性验证 |
 | `ofd-invoice` | 发票信息提取与汇总 |
 | `ofd-seal` | 电子印章工具 |

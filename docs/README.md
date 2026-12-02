@@ -34,6 +34,7 @@
 | [签署与验证指南](../pkg/sign/README.md)                               | 外部命令签署、SES 印章与签章生成、完整验证与证据配置。      |
 | [OFD 加解密](../pkg/crypt/README.md)                                  | Inspect/Encrypt/Decrypt API、资源预算、保护范围与错误处理。 |
 | [完整性保护](../pkg/integrity/README.md)                              | 清单生成、时间戳、受信签名覆盖、引用闭包与防夹带。          |
+| [OFD 与 PDF 比较 API](../pkg/compare/README.md)                        | 页面配对、文字与画面差异、离线报告及 PDF 审阅／回归。       |
 | [主 README 的 Go API 示例](../README.md#go-api)                       | 依赖安装、OFD 转 PDF 入门示例与各包入口。                   |
 
 ## 开发与维护

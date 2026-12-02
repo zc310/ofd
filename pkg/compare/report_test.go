@@ -12,7 +12,7 @@ import (
 
 func TestReportShowsMultipleTextEditsAndRegionNavigation(t *testing.T) {
 	a, b := testOFD(t, "Price 100; date 20; owner Alice"), testOFD(t, "Price 120; date 25; owner Bob")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{Visual: true})
+	r, err := Files(t.Context(), []string{a, b}, Options{Visual: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 func TestInsertedPageDoesNotStealModifiedPageMatch(t *testing.T) {
 	a := testOFD(t, "Cover", "Contract amount: 100; delivery: October 20", "Signature")
 	b := testOFD(t, "Cover", "An entirely new appendix", "Contract amount: 120; delivery: October 25", "Signature")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{})
+	r, err := Files(t.Context(), []string{a, b}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestInsertedPageDoesNotStealModifiedPageMatch(t *testing.T) {
 	if p[1].Match.Method != "text_similarity" || p[1].Match.TextSimilarity < 0.6 || p[3].Match.Method != "unmatched" {
 		t.Fatalf("插页后配对依据错误：%+v", p)
 	}
-	r, err = CompareFiles(t.Context(), []string{b, a}, Options{})
+	r, err = Files(t.Context(), []string{b, a}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestAnchorWindowsKeepUnrelatedReplacementBetweenItsNeighbors(t *testing.T) 
 
 func TestManualPageMapOverridesAutomaticMatchingAndRequiresSelectedPages(t *testing.T) {
 	a, b := testOFD(t, "one", "two"), testOFD(t, "one", "two")
-	r, err := CompareFiles(t.Context(), []string{a, b}, Options{PageMap: "1:2,2:1"})
+	r, err := Files(t.Context(), []string{a, b}, Options{PageMap: "1:2,2:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestManualPageMapOverridesAutomaticMatchingAndRequiresSelectedPages(t *test
 		t.Fatal(r.Comparisons[0].Pages)
 	}
 	for _, options := range []Options{{PageMap: "1:2", Pages: "2"}, {PageMap: "1:3"}, {PageMap: "1:1", PageMatch: "number"}, {PageMap: "1:1,1:2"}, {PageMap: "0:1"}, {PageMap: "1:1:2"}} {
-		if _, err := CompareFiles(t.Context(), []string{a, b}, options); err == nil {
+		if _, err := Files(t.Context(), []string{a, b}, options); err == nil {
 			t.Fatalf("未拒绝 %+v", options)
 		}
 	}

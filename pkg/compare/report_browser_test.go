@@ -38,7 +38,7 @@ func TestRegionLoadingSurvivesTargetSwitchAndLatestSelectionWins(t *testing.T) {
 					return name, os.WriteFile(filepath.Join(dir, name), data, 0600)
 				}
 			}
-			r, err := CompareFiles(t.Context(), []string{a, b, c}, options)
+			r, err := Files(t.Context(), []string{a, b, c}, options)
 			if err != nil {
 				t.Fatal(err)
 			}

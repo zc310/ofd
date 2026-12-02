@@ -31,7 +31,7 @@ func TestSnapshotDoesNotSilentlyDropUnreadableTemplateText(t *testing.T) {
 	if modified != 2 {
 		t.Fatalf("回归样本未成功注入缺失模板：%d", modified)
 	}
-	if _, err := CompareFiles(t.Context(), []string{valid, broken}, Options{}); err == nil || !strings.Contains(err.Error(), "文字") {
+	if _, err := Files(t.Context(), []string{valid, broken}, Options{}); err == nil || !strings.Contains(err.Error(), "文字") {
 		t.Fatalf("比较快照吞掉了模板文字加载错误：%v", err)
 	}
 }

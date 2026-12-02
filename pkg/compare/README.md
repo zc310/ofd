@@ -1,9 +1,9 @@
-# OFD 对比 API
+# OFD 与 PDF 对比 API
 
-`CompareFiles` 接受两份或多份本地 OFD 路径，每个目标与选定基准比较。输入只读，解析器与渲染字体资源在比较结束后释放；逐个处理目标，最多同时打开基准和一个目标。
+`Files` 接受两份或多份本地 OFD 路径，每个目标与选定基准比较。输入只读，解析器与渲染字体资源在比较结束后释放；逐个处理目标，最多同时打开基准和一个目标。
 
 ```go
-report, err := compare.CompareFiles(ctx,
+report, err := compare.Files(ctx,
     []string{"original.ofd", "revised.ofd", "final.ofd"},
     compare.Options{Baseline: 0, Visual: true, DPI: 72, Pages: "1-3,5"},
 )
@@ -82,7 +82,7 @@ XML 对照另设固定展示上限：每侧源文件 256 KiB、4000 个元素节
 
 `regions` 保存多个区域，每个区域有 `bounds` 和精确的 `changed_pixels`。区域按约 1 毫米网格的八邻域聚合，框覆盖变化网格，可能略大于实际变化像素。`MinRegionPixels` 默认 1，仅过滤区域展示；`ignored_region_pixels` 记录过滤掉的小区域像素，不改变原始差异统计或相同判定。`region_count` 是过滤后的区域总数，最多保留其中变化像素最多的 200 个，再按阅读顺序排列；超过时设置 `regions_truncated`。局部预览由 HTML 从整页图动态裁出，JSON 不重复嵌入局部图片。
 
-`CompareFiles` 原样保留 `context.Canceled` 和 `context.DeadlineExceeded` 的可识别性。取消检查位于包读取、XML 分析、页面循环和像素行循环；单次底层解析／渲染不能在内部被打断。视觉预算超限返回错误；XML 结构分析受限则保留原始摘要并记录 `XMLNote`。
+`Files` 原样保留 `context.Canceled` 和 `context.DeadlineExceeded` 的可识别性。取消检查位于包读取、XML 分析、页面循环和像素行循环；单次底层解析／渲染不能在内部被打断。视觉预算超限返回错误；XML 结构分析受限则保留原始摘要并记录 `XMLNote`。
 
 资源限制的零值使用默认值：`MaxXMLBytes` 为 8 MiB，`MaxXMLStructureBytes` 为每个 XML 字段表估算 32 MiB，`MaxPreviewBytes` 为全部预览图累计编码后的 PNG 64 MiB，`MaxReportBytes` 为报告数据及输出 256 MiB。预览预算包括页面三图和资源预览，多目标共用同一预算，重复展示的 PNG 也计入；外置图片仍受这个限制。报告数据在保留输入及差异条目时按紧凑 JSON 字节数累计检查，输出时再按实际格式的字节数检查。因此数据阶段通过后，HTML 重复展示或 JSON 缩进仍可能触发输出限制。它们约束报告数据与输出体积，不等同于整个进程的内存上限。
 
@@ -104,3 +104,37 @@ options := compare.Options{
 示例需要导入 `crypto/sha256`、`fmt`、`os`、`path/filepath`，并事先在报告旁创建 `images` 目录，将其绝对路径赋给 `imageDir`。`WriteReport` 默认仍输出独立报告；传入外置图片的报告时，HTML 保留这些相对引用。
 
 全部 CLI 选项、资源限制、报告格式和能力范围见 [ofd-compare](../../cmd/ofd-compare/README.md)。
+
+## PDF 比较
+
+`PDFFiles` 接受两份或多份本地 PDF，复用页面配对、Unicode 文字差异、视觉区域和报告引擎。需要 PATH 中的 `pdfinfo`、`pdftotext`，视觉比较还需要 `pdftoppm`。
+
+```go
+report, err := compare.PDFFiles(ctx,
+    []string{"baseline.pdf", "actual.pdf"},
+    compare.PDFOptions{
+        Profile: "regression",
+        Options: compare.Options{Visual: true},
+    },
+)
+if err != nil {
+    return err
+}
+return compare.WriteReport(writer, report, "html")
+```
+
+`PDFOptions` 的零值为 `review` 模式，仅比较文字与页面几何，`Visual: true` 启用画面。审阅默认内容配页、96 DPI、合并段内换行，中日韩文字跨行直接连接；`regression` 默认页序配对、144 DPI、保留提取行边界。两者保留提取出的段落边界。显式 `PageMatch` 和 `DPI` 优先。`NormalizePDFOptions` 可在打开输入前校验并补全规则；实际调用会创建独立预算，不跨比较共享状态。
+
+`PDFOptions.IgnoreRegions` 使用旋转后可见页面左上角的毫米坐标，`Page: 0` 表示全部页。画面区域遮为白色，中心位于区域内的词从文字中移除。`TextRegion` 标记变化词的整个矩形，并非逐字符精确边界；JSON 的 `side` 为 `before`／`after`，`bounds_mm` 为 `[x0,y0,x1,y1)`。
+
+PDF 报告的 `Report.PDF` 非 nil，记录实际模式、Poppler 版本、平台、可获取的 Fontconfig 字体家族／样式列表摘要及规则；`Input.SHA256` 对应实际比较的文件快照。PDF 内部字节和元数据不参与 `equal`，仅所选页的文字、页序、尺寸、旋转及已启用的视觉结果参与判定。`size_changed` 包括旋转变化。PDF 不使用 OFD 包内文件与 XML 比较字段。
+
+未启用画面比较时，`Comparison.CoverageWarnings` 标明未覆盖的画面及当前忽略规则下无可比较文字的选中页，HTML、文本与 Markdown 在结论旁显示，JSON 字段为 `coverage_warnings`。这些说明不改变当前规则下的 `equal`，也不把被忽略的文字误认成缺少文字层。HTML 可在已有页面预览上框选忽略区域、复制或下载完整参数；修改草稿后需重新比较。
+
+输入复制到 `TempDir` 下的新目录，空值使用系统临时目录；始终保留调用方输入，结束或失败后清理快照。默认每份输入 512 MiB、10000 页，每页文字坐标输出 8 MiB；嵌入的 `Options` 提供累计报告、预览与像素预算。多目标顺序处理并可缓存基准页。取消和超时保留标准上下文错误的可识别性。
+
+`PDFOptions.OnProgress` 接收同步的 `PDFProgress` 通知，`Stage` 为 `tools`、`snapshot`、`inspect`、`text`、`compare` 或 `render`；`Path` 保留调用方原始输入路径，`Page` 保留原始页码，`Pages` 是文档总页数，未知时为 0。选页后不将页码重新编号；缓存命中的基准页不再发送渲染事件。回调应快速返回，多次并行比较共用回调时须同步共享状态。API 超时由调用方使用 `context.WithTimeout` 控制。
+
+PDF 文字提取没有 OCR，扫描件依靠画面；加密文档需先解密。工具安装、CLI 模式、忽略规则、JSON 含义与完整限制见 [pdf-compare](../../cmd/pdf-compare/README.md)。
+
+`PDFOptions.Structure: true` 启用对象和绘图指令比较，进度会增加 `structure` 阶段。Go 调用可读取 `Comparison.PDFStructure.Equal` 和 `*Comparison.AllChecksEqual`，后者汇总现有页面结果和结构结果。两个字段仅在启用时提供。`PageChange.PDFStructure` 保存本页的指令和字段差异。流及资源字段明细保存在本次目标比较的 `Sources` 和 `ResourceChanges`，页内引用编号从 1 开始。配置忽略区域时仅提供逐页结构结论。使用示例与预算见 [PDF 指令和资源对照](../../cmd/pdf-compare/README.md#pdf-指令和资源对照)。

@@ -3,17 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OFD 对比报告</title>
+  <title>{{title}}</title>
   <style>{{style}}</style>
 </head>
 <body>
 <header>
-  <h1>OFD 对比报告</h1>
+  <h1>{{title}}</h1>
   <div>基准 {{.Baseline}} · {{(input .Baseline).Name}}</div>
   <small>工具 {{.ToolVersion}} · 页面匹配 {{.Options.PageMatch}} · 页范围 {{scope .Options.Pages}} ·
     {{if .Options.Visual}}视觉对比 {{.Options.DPI}} DPI，通道容差 {{.Options.PixelTolerance}}{{else}}未启用视觉对比{{end}}
   </small>
   {{if .Options.PageMap}}<div>手工页映射：{{.Options.PageMap}}</div>{{end}}
+  {{if .PDF}}<div>模式：{{if eq .PDF.Profile "review"}}审阅 · 合并段内换行{{else}}回归 · 保留段内换行{{end}}</div>{{end}}
 </header>
 <main>
   <nav aria-label="差异导航">
@@ -26,10 +27,18 @@
   <section>
     <h2>输入概况</h2>
     <table>
-      <thead><tr><th>文件</th><th>大小</th><th>文档体</th><th>总页数 / 选中</th><th>包内文件</th></tr></thead>
-      <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Documents}}</td><td>{{len .Pages}} / {{selectedCount .}}</td><td>{{len .Files}}</td></tr>{{end}}</tbody>
+      <thead><tr><th>文件</th><th>大小</th><th>{{if .PDF}}文档数{{else}}文档体{{end}}</th><th>总页数 / 选中</th><th>{{if .PDF}}SHA-256{{else}}包内文件{{end}}</th></tr></thead>
+      <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Documents}}</td><td>{{len .Pages}} / {{selectedCount .}}</td><td>{{if $.PDF}}<code>{{.SHA256}}</code>{{else}}{{len .Files}}{{end}}</td></tr>{{end}}</tbody>
     </table>
-    <p class="muted">页面范围分别应用于各输入，保留原始全局页码。包内文件和 XML 仍按整包比较。文件相同依据解压内容摘要判断，忽略 ZIP 压缩方式、条目时间和打包顺序。XML 结构比较忽略前缀、属性顺序、注释和元素间缩进，保留文字与子元素顺序。</p>
+    {{if .PDF}}<p class="muted">页面范围分别应用于各输入，保留原始页码。结果检查所选页面的文字、尺寸、旋转、页序和已启用的画面。文件摘要用于追溯；PDF 内部字节和元数据变化不参与相同判定。审阅模式合并段内换行，中文跨行直接连接；回归模式保留行边界。两种模式都保留段落边界、数字和标点。红框定位基准变化词，绿框定位目标变化词。</p>
+    <details class="pdf-settings"><summary>比较环境与忽略规则</summary>
+      <p>平台：{{.PDF.Platform}}；{{.PDF.FontNote}}</p><p>字体列表 SHA-256：<code>{{.PDF.FontCatalogSHA256}}</code></p>
+      {{range $tool,$version := .PDF.Tools}}<p>{{$tool}}：{{$version}}</p>{{end}}
+      {{range .PDF.IgnoreRegions}}<p>忽略区域：原始页码 {{.Page}}（0 为全部页），左上角 {{.X}}, {{.Y}} mm，宽高 {{.Width}} × {{.Height}} mm。</p>{{else}}<p>没有忽略区域。</p>{{end}}
+      <p class="muted">区域内画面按白色遮盖，中心落在区域内的词不参与文字比较。</p>
+      {{range .PDF.Warnings}}<pre class="match-review">{{.}}</pre>{{end}}
+    </details>
+    {{else}}<p class="muted">页面范围分别应用于各输入，保留原始全局页码。包内文件和 XML 仍按整包比较。文件相同依据解压内容摘要判断，忽略 ZIP 压缩方式、条目时间和打包顺序。XML 结构比较忽略前缀、属性顺序、注释和元素间缩进，保留文字与子元素顺序。</p>{{end}}
   </section>
   <section>
     <details><summary>文档元数据</summary>
@@ -44,17 +53,23 @@
   <div class="comparison" id="target-{{.Target}}">
     <section>
       <h2>{{$target.Name}}</h2>
-      <p>{{if .Equal}}包内容和已比较页面相同{{else}}检测到差异{{end}} · 所选页面：{{if .PagesEqual}}相同{{else}}有变化{{end}}</p>
+      <p>{{if .Equal}}{{if $.PDF}}所选页面在当前比较规则下相同{{else}}包内容和已比较页面相同{{end}}{{else}}检测到差异{{end}} · 所选页面：{{if .PagesEqual}}相同{{else}}有变化{{end}}</p>
+      {{range .CoverageWarnings}}<p class="coverage-warning" role="note">{{.}}</p>{{end}}
+      {{$structure := .PDFStructure}}{{if .PDFStructure}}<p>全部检查{{if and .Equal .PDFStructure.Equal}}相同{{else}}有变化{{end}}</p>{{end}}
+      {{with .PDFStructure}}<p>文件字节{{if .FileBytesEqual}}相同{{else}}不同{{end}} · PDF 结构{{if .Equal}}相同{{else}}不同{{end}} · 结构变化 {{.ChangedPages}} 页</p>
+      {{if .DetailsHidden}}<p>结构按整页比较，可能包含框内差异。已隐藏结构明细。</p>{{end}}{{end}}
       <div class="metrics">
+        {{if not $.PDF}}
         <div><strong>{{.Summary.FilesModified}}</strong>修改文件</div>
         <div><strong>{{.Summary.FilesAdded}} / {{.Summary.FilesRemoved}}</strong>新增 / 删除文件</div>
         <div><strong>{{.Summary.FilesMoved}}</strong>移动文件</div>
+        {{end}}
         <div><strong>{{.Summary.PagesModified}}</strong>变化页面</div>
         <div><strong>{{.Summary.PagesAdded}} / {{.Summary.PagesRemoved}}</strong>新增 / 删除页面</div>
         <div><strong>{{.Summary.VisualPagesChanged}}</strong>画面变化页面</div>
       </div>
     </section>
-    <section>
+    {{if not $.PDF}}<section>
       <h3>目录结构</h3>
       <div class="columns">
         <div><b>基准目录</b><pre>{{range $base.Directories}}{{.}}/
@@ -123,8 +138,8 @@
         <p class="file-empty hidden" role="status">没有符合筛选条件的文件，可调整条件或重置筛选。</p>
       </details>
     </section>
-    <h2>页面对比</h2>
-    <p class="muted">自动配对优先使用手工映射、相同页面内容和唯一的相同非空文字，再结合相邻匹配页与文字相似度关联修改页，其余页面在定位范围内按顺序配对。删除文字用红色标记，新增文字用绿色标记。点击差异图中的方框或下方区域按钮，可查看局部放大；“上一处 / 下一处差异”依次浏览各区域。</p>
+    {{end}}<h2>页面对比</h2>
+    <p class="muted">自动配对优先使用手工映射、{{if not $.PDF}}相同页面内容和{{end}}唯一的相同非空文字，再结合相邻匹配页与文字相似度关联修改页，其余页面在定位范围内按顺序配对。删除文字用红色标记，新增文字用绿色标记。点击差异图中的方框或下方区域按钮，可查看局部放大；“上一处 / 下一处差异”依次浏览各区域。</p>
     <section>
       <details class="page-map-editor" data-target="{{$targetNumber}}" data-target-pages="{{selectedNumbers $target}}" data-pages="{{$.Options.Pages}}">
         <summary>调整页配对并导出 --page-map</summary>
@@ -146,20 +161,50 @@
         <p class="page-map-errors hidden" id="page-map-errors-{{$targetNumber}}" role="alert"></p>
         <label class="page-map-output-label">导出参数<textarea class="page-map-output" rows="3" readonly spellcheck="false" aria-label="导出的页映射参数" placeholder="展开编辑器后生成参数"></textarea></label>
         <div class="page-map-actions"><button class="page-map-copy" type="button" disabled>复制参数</button><button class="page-map-download" type="button" disabled>下载参数 .txt</button><span class="page-map-message muted" role="status" aria-live="polite"></span></div>
-        <p class="muted">导出时启用 auto 匹配；本报告有选页范围时一并包含 --pages。可将参数追加到命令中，例如 ofd-compare [导出参数] -o remapped.html 基准.ofd 目标.ofd。草稿仅保留在当前打开的报告中，刷新页面会恢复原配对。</p>
+        <p class="muted">导出时启用 auto 匹配；本报告有选页范围时一并包含 --pages。可将参数追加到原比较命令中，例如 {{if $.PDF}}pdf-compare --profile {{$.PDF.Profile}} [导出参数] -o remapped.html 基准.pdf 目标.pdf{{else}}ofd-compare [导出参数] -o remapped.html 基准.ofd 目标.ofd{{end}}。保留原命令中的容差、忽略区域等其他规则。草稿仅保留在当前打开的报告中，刷新页面会恢复原配对。</p>
       </details>
     </section>
+    {{if $.PDF}}
+    <section>
+      <details class="ignore-editor" data-target="{{$targetNumber}}">
+        <summary>框选忽略区域并导出 --ignore-region</summary>
+        <p>开启框选后，在下方的基准或当前页面预览上拖动矩形；也可触摸拖动。Esc 取消本次框选。坐标以可见页面左上角为原点，单位毫米。</p>
+        <div class="ignore-controls">
+          <label><input class="ignore-enable" type="checkbox">开启框选</label>
+          <label>新区域适用范围 <select class="ignore-scope"><option value="page">图中原始页码</option><option value="all">全部页面</option></select></label>
+          <button class="ignore-reset" type="button">恢复报告原规则</button>
+        </div>
+        <p class="muted">同一原始页码的规则对所有输入生效；配对页码不同时，可分别框选或选择全部页。矩形只保存为草稿，当前比较结果不随框选改变。报告中已有的忽略区域会一起导出。</p>
+        <ul class="ignore-rules" aria-label="忽略区域草稿">
+          {{range $.PDF.IgnoreRegions}}<li data-page="{{.Page}}" data-x="{{.X}}" data-y="{{.Y}}" data-width="{{.Width}}" data-height="{{.Height}}"></li>{{end}}
+        </ul>
+        <p class="ignore-empty muted">尚未设置忽略区域。</p>
+        <label class="page-map-output-label">导出参数<textarea class="ignore-output page-map-output" rows="3" readonly spellcheck="false" aria-label="导出的忽略区域参数"></textarea></label>
+        <div class="ignore-controls"><button class="ignore-copy" type="button" disabled>复制参数</button><button class="ignore-download" type="button" disabled>下载参数 .txt</button><span class="ignore-message muted" role="status" aria-live="polite"></span></div>
+        <p class="muted">使用导出参数替换原命令中的全部 --ignore-region，再重新运行 pdf-compare。保留原模式、选页、页映射和容差等其他参数；草稿仅保留在当前打开的报告中。</p>
+      </details>
+    </section>
+    {{end}}
     {{range .Pages}}
-    <article class="page" data-changed="{{if or (ne .Status "unchanged") .Moved}}true{{else}}false{{end}}">
+    {{$page := .}}
+    <article class="page" data-changed="{{if or (ne .Status "unchanged") .Moved (and .PDFStructure (not .PDFStructure.Equal))}}true{{else}}false{{end}}">
       <h3>基准页 {{if .Before}}{{.Before}}{{else}}—{{end}} → 当前页 {{if .After}}{{.After}}{{else}}—{{end}}
         <span class="badge {{.Status}}">{{status .Status}}</span>{{if .Moved}}<span class="badge moved">页码变化</span>{{end}}
       </h3>
-      <p>文字变化：{{.TextChanged}} · 尺寸变化：{{.SizeChanged}}</p>
+      {{if $.PDF}}<p>文字变化：{{if .TextChanged}}有{{else}}无{{end}} · 尺寸或旋转变化：{{if .SizeChanged}}有{{else}}无{{end}}</p>{{else}}<p>文字变化：{{.TextChanged}} · 尺寸变化：{{.SizeChanged}}</p>{{end}}
       {{if .Match.Method}}<p class="page-match" data-match-method="{{.Match.Method}}">配对依据：{{matchDescription .Match}}</p>
         {{if eq .Match.Method "sequence"}}<p class="match-review">按顺序兜底配对，请核对页面对应关系；必要时使用手工页映射调整。</p>{{end}}
         {{if eq .Match.Method "text_similarity"}}<p class="muted">文字特征相似度仅用于页面配对，不代表页面内容或画面相同。</p>{{end}}
       {{end}}
       {{$before := text $base .Before}}{{$after := text $target .After}}
+      {{with .PDFStructure}}<details class="pdf-structure" data-different="{{not .Equal}}"><summary>PDF 结构 · {{if .Equal}}相同{{else}}有变化{{end}}</summary>
+      {{if .Bindings}}<details><summary>指令引用的资源</summary><table><thead><tr><th>指令中的编号</th><th>基准</th><th>当前</th></tr></thead><tbody>{{range .Bindings}}<tr><td>{{.Slot}}</td><td>{{.Before}}</td><td>{{.After}}</td></tr>{{end}}</tbody></table></details>{{end}}
+      {{range .Fields}}<p><code>{{.Path}}</code>　{{value .Before}} → {{value .After}}</p>{{end}}
+      {{if .Truncated}}<p>字段明细已截断</p>{{end}}
+      {{range .Programs}}<h4>{{.Path}}</h4>{{range .Blocks}}{{if .Equal}}<details {{if not .Folded}}open{{end}}><summary>相同 {{len .Lines}} 行</summary>{{template "xmlRows" .}}</details>{{else}}{{template "xmlRows" .}}{{end}}{{end}}{{if .Truncated}}<p>指令预览已截断</p>{{end}}{{end}}
+      {{range .ResourceChanges}}{{with index $structure.ResourceChanges (sub . 1)}}<p><code>{{.Path}}</code> ({{.BeforeRef}} → {{.AfterRef}})　{{value .Before}} → {{value .After}}，引用页 {{range .Pages}}{{.Before}}→{{.After}} {{end}}</p>{{end}}{{end}}
+      <div class="columns"><div>{{range .BeforeSources}}<div>{{.Path}}</div>{{template "pdfSource" (index $structure.Sources (sub .ID 1))}}{{end}}</div><div>{{range .AfterSources}}<div>{{.Path}}</div>{{template "pdfSource" (index $structure.Sources (sub .ID 1))}}{{end}}</div></div>
+      </details>{{end}}
       <details class="text-diff" {{if .TextDiff}}open{{end}}>
         <summary>页面文字</summary>
         {{if .TextDiffCoarse}}<p class="muted">文字修改较多，已回退为完整变化段落对照。</p>{{end}}
@@ -174,8 +219,8 @@
       {{if .RegionsTruncated}}<p class="muted">区域较多，仅展示变化像素最多的 {{len .Regions}} 处，其余仍计入变化统计。</p>{{end}}
       {{if .DiffPNG}}
       <div class="visuals">
-        <div>基准{{if .BeforePNG}}<img data-image="before" loading="lazy" alt="基准页面" src="{{imageURL .BeforePNG}}">{{end}}</div>
-        <div>当前{{if .AfterPNG}}<img data-image="after" loading="lazy" alt="当前页面" src="{{imageURL .AfterPNG}}">{{end}}</div>
+          <div>基准{{if .BeforePNG}}<div class="diff-map" {{if $.PDF}}{{$source := page $base $page.Before}}data-pdf-page="{{$page.Before}}" data-width-mm="{{$source.Width}}" data-height-mm="{{$source.Height}}"{{end}}><img data-image="before" loading="lazy" alt="基准页面" src="{{imageURL .BeforePNG}}">{{if $.PDF}}{{$source := page $base $page.Before}}<svg class="text-region-map before" viewBox="0 0 {{$source.Width}} {{$source.Height}}" aria-label="基准文字变化位置">{{range textRegions $page "before"}}<rect x="{{index .Bounds 0}}" y="{{index .Bounds 1}}" width="{{subFloat (index .Bounds 2) (index .Bounds 0)}}" height="{{subFloat (index .Bounds 3) (index .Bounds 1)}}"></rect>{{end}}</svg>{{end}}</div>{{end}}</div>
+          <div>当前{{if .AfterPNG}}<div class="diff-map" {{if $.PDF}}{{$source := page $target $page.After}}data-pdf-page="{{$page.After}}" data-width-mm="{{$source.Width}}" data-height-mm="{{$source.Height}}"{{end}}><img data-image="after" loading="lazy" alt="当前页面" src="{{imageURL .AfterPNG}}">{{if $.PDF}}{{$source := page $target $page.After}}<svg class="text-region-map after" viewBox="0 0 {{$source.Width}} {{$source.Height}}" aria-label="目标文字变化位置">{{range textRegions $page "after"}}<rect x="{{index .Bounds 0}}" y="{{index .Bounds 1}}" width="{{subFloat (index .Bounds 2) (index .Bounds 0)}}" height="{{subFloat (index .Bounds 3) (index .Bounds 1)}}"></rect>{{end}}</svg>{{end}}</div>{{end}}</div>
         <div>差异<div class="diff-map">
           <img data-image="diff" loading="lazy" alt="页面差异" src="{{imageURL .DiffPNG}}">
           <svg class="region-map" viewBox="0 0 {{.Width}} {{.Height}}" role="group" aria-label="可放大的差异区域">
@@ -212,7 +257,7 @@
     {{end}}
   </div>
   {{end}}
-  <footer>页面文字包含正文与可用模板文字；图像文字需要 OCR。字体资源按文件内容比较。签章、附件和历史版本文件出现在包内差异中，签名有效性请使用校验或签章验证工具。视觉结果采用本机渲染环境。</footer>
+  <footer>{{if .PDF}}文字按 PDF 文字层提取，变化位置标记整个词；未提取到文字的页面主要依靠画面比较，本版不执行 OCR。文字顺序与分栏依赖 Poppler 的提取结果。视觉比较包含 Poppler 支持的批注外观；书签、附件、签名有效性和批注语义不在本版比较范围。{{else}}页面文字包含正文与可用模板文字；图像文字需要 OCR。字体资源按文件内容比较。签章、附件和历史版本文件出现在包内差异中，签名有效性请使用校验或签章验证工具。视觉结果采用本机渲染环境。{{end}}</footer>
 </main>
 <script>{{script}}</script>
 </body>
@@ -225,3 +270,4 @@
   </tr>{{end}}
 </tbody></table>
 {{end}}
+{{define "pdfSource"}}<details><summary>{{.Path}} {{.Reference}}</summary><p>{{.Filters}} · 存储 {{.StoredBytes}} B · 载荷 {{.PayloadBytes}} B · SHA-256 {{.StoredSHA256}}</p>{{if .Preview}}<pre>{{.Preview}}</pre>{{end}}{{if .Truncated}}<p>原文预览已截断</p>{{end}}</details>{{end}}

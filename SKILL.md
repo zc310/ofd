@@ -1,9 +1,9 @@
 ---
 name: ofd-cli
-description: 用户需要通过命令行处理 .ofd 文件时使用。支持将 PDF、图片、Office 或 Markdown 转为 OFD，将 OFD 导出为 PDF、图片或可编辑文档，以及创建、合并、拆分、校验、分析、版本对比、发票提取、归档、加解密、签名和制章。
+description: 用户需要通过命令行处理 .ofd 文件，或比较 PDF 合同、报告与生成结果时使用。支持将 PDF、图片、Office 或 Markdown 转为 OFD，将 OFD 导出为 PDF、图片或可编辑文档，以及创建、合并、拆分、校验、分析、OFD/PDF 版本对比、发票提取、归档、加解密、签名和制章。
 ---
 
-# OFD 命令行工具
+# OFD 与 PDF 命令行工具
 
 ## 执行流程
 
@@ -23,7 +23,8 @@ description: 用户需要通过命令行处理 .ofd 文件时使用。支持将 
 | JSON/YAML 创建、合并、拆分、选页、水印、签名 | `ofd-creator` | [创建与编辑](cmd/ofd-creator/README.md) |
 | ZIP/XML/XSD、引用与语义校验 | `ofd-validator` | [校验工具](cmd/ofd-validator/README.md) |
 | 页面、资源、附件、签名等结构分析 | `ofd-analyzer` | [分析工具](cmd/ofd-analyzer/README.md) |
-| 两份或多份 OFD 的文字、XML、视觉差异 | `ofd-compare` | [对比工具](cmd/ofd-compare/README.md) |
+| 两份或多份 OFD 的文字、XML、视觉差异 | `ofd-compare` | [OFD 对比工具](cmd/ofd-compare/README.md) |
+| 两份或多份 PDF 的合同审阅、文字与画面回归比较 | `pdf-compare` | [PDF 对比工具](cmd/pdf-compare/README.md) |
 | 发票提取、汇总、合并打印 | `ofd-invoice` | [发票工具](cmd/ofd-invoice/README.md) |
 | 归档预检、固定性验证、长期保存处理 | `ofd-archive` | [归档工具](cmd/ofd-archive/README.md) |
 | 加密信息检查、加解密、完整性保护 | `ofd-crypt` | [密码工具](cmd/ofd-crypt/README.md) |
@@ -56,6 +57,7 @@ go install ./cmd/ofd-converter
 - 在本仓库根目录也可用 `go run ./cmd/ofd-converter --help` 等方式运行源码。需要准确区分退出码时应使用编译后的程序，`go run` 不会原样保留被运行程序的非零退出码。可执行 `mkdir -p /tmp/ofd/cli/bin`，再用 `go build -o /tmp/ofd/cli/bin/ofd-converter ./cmd/ofd-converter` 构建并通过绝对路径调用。
 - 安装或构建失败时，根据诊断处理网络、权限或 Go 版本问题；无法解决时说明阻碍，不无条件重试。安装系统软件或修改全局配置需要用户授权。
 - 常规 OFD 导出 PDF/图片，以及 PDF、CSV/TSV 导入使用 Go 实现；Office 需要 LibreOffice，HTML/MHTML/EML/SVG 需要 Chrome/Chromium，XPS 需要 `xpstopdf`，图片 OCR 需要 Tesseract 和对应语言包。
+- PDF 版本比较依赖 Poppler 的 `pdfinfo`、`pdftotext`；默认视觉比较另需 `pdftoppm`，发布包不捆绑。缺少工具时说明依赖，不自动切换后端。回归比较需固定 Poppler 版本、字体环境和比较参数。
 - 外部依赖、字体与构建细节见 [构建指南](docs/BUILDING.md)。遇到缺失依赖，说明具体缺项，不通过反复重试掩盖问题。
 
 ## 常用命令
@@ -109,6 +111,32 @@ ofd-compare --visual=false --fail-on-difference -o diff.json original.ofd revise
 
 校验失败时仍可能生成有效的问题报告，不能只因非零退出码就丢弃报告。分析完成不代表文档符合标准，校验通过也不代表内容真实、签名可信或具有法律效力。
 
+### PDF 审阅与回归
+
+```bash
+mkdir -p /tmp/ofd/pdf-compare
+
+# 合同或报告审阅：默认按内容配页，进度写 stderr，总处理时间限制为 5 分钟
+pdf-compare --progress --timeout 5m \
+  -o /tmp/ofd/pdf-compare/review.html original.pdf revised.pdf
+
+# 自动回归：默认按页序配对，同一次比较生成 HTML 与 JSON，有差异时返回 1
+pdf-compare --profile regression --timeout 5m \
+  -o /tmp/ofd/pdf-compare/regression.html \
+  --json-output /tmp/ofd/pdf-compare/regression.json baseline.pdf actual.pdf
+
+# 忽略全部页面顶部 15 mm 的日期区，宽 210 mm
+pdf-compare --ignore-region "0:0,0,210,15" \
+  -o /tmp/ofd/pdf-compare/ignore-header.html original.pdf revised.pdf
+```
+
+- 至少两份输入，第一份为默认基准；`--baseline 2` 选择第二份，各目标分别与基准比较。`--pages "1-3,5"` 分别应用于每份输入并保留原始页码。自动配页需人工复核时，可使用 `--page-map "2:3,3:2"`；回归模式默认按页序配对，使用手工映射时另加 `--page-match auto`。
+- `review` 默认合并段内换行、96 DPI、允许差异；`regression` 默认保留行边界、144 DPI、有差异返回 1。两种模式默认都比较文字和画面，显式参数覆盖模式默认值。
+- “相同”仅指所选页面在当前规则下文字、可见尺寸、旋转、页序及已启用的画面相同；PDF 字节、压缩、对象编号和元数据不参与判定。像素容差不掩盖文字变化，`--min-region-pixels` 只过滤区域展示。
+- 忽略区域格式为 `页码:x,y,宽,高`，单位毫米，原点为旋转后可见页面的左上角。页码 0 表示全部页，其他页码对所有输入的同页码生效，同时忽略文字和画面。HTML 可在已有页面预览中框选区域，或编辑页映射，复制或下载参数后重新运行；忽略区域导出参数应替换原命令中的全部 `--ignore-region`，当前报告不会即时重算。
+- 本版不执行 OCR。`--visual=false` 无法比较扫描内容、图片和图形；报告的 `coverage_warnings` 提示未检查画面及当前忽略规则下无可比较文字的页面，不能据此认定整份 PDF 内容相同或确认是扫描件。加密 PDF 先解密，书签、附件、签名有效性和批注语义不在比较范围。
+- `--progress` 显式开启后只写 stderr；`--timeout` 覆盖比较和报告写入，0 不限制。超时或取消返回 3，不能当作发现差异。额外 JSON 先于主报告独立写入，主报告失败时已完成的 JSON 可能保留；结合退出码核对所有目标产物。
+
 ### 创建、合并与拆分
 
 ```bash
@@ -139,7 +167,8 @@ ofd-crypt decrypt --password-file password.txt -o plain.ofd encrypted.ofd
 | converter | `0` 成功；`1` 转换失败（批量至少一个失败）；`2` 用法/配置错误；`130` 用户取消 |
 | validator | `0` 无错误（默认允许警告）；`1` 校验错误、未完成验签等，或启用警告失败策略；`2` 用法/输入/输出/字体配置无效 |
 | analyzer | `0` 分析完成；`1` 无法完成分析或触发警告失败策略；`2` 用法/输入/输出无效 |
-| compare | `0` 成功，默认允许差异；`1` 启用 `--fail-on-difference` 且发现差异；`2` 用法错误；`3` 读取/解析/渲染/写入等失败 |
+| ofd-compare | `0` 成功，默认允许差异；`1` 启用 `--fail-on-difference` 且发现差异；`2` 用法错误；`3` 读取/解析/渲染/写入等失败 |
+| pdf-compare | `0` 成功，审阅默认允许差异；`1` 报告已生成且启用差异失败并发现差异，回归默认启用；`2` 参数/格式/路径冲突；`3` 工具/处理/预算/取消/超时/写入失败 |
 | invoice | `0` 成功；`1` 提取/输出/合并失败；`2` 用法/输入输出配置错误 |
 | crypt | `0` 成功；`1` 文档/凭据/处理失败；`2` 用法/路径/覆盖冲突；`130` 取消或超时 |
 
@@ -148,6 +177,7 @@ creator、archive、seal 的退出码按对应 README 和子命令解释，不�
 ## 安全边界与失败处理
 
 - 不覆盖输入、已有产物或凭据文件；不要把输出重定向到输入路径。失败转换可能留下部分文件，不能当作成功产物交付，也不要删除原有文件。
+- PDF 比较报告不得覆盖任何输入或其软／硬链接，主报告与额外 JSON 不得经不同路径指向同一文件。报告可能包含原文和页面图像，分享前确认内容可公开；忽略区域用于控制比较范围，不作为完整脱敏保证。
 - 默认不启用 `--allow-remote`、`--chrome-no-sandbox`，不放宽解压/像素/处理预算。确有需要时先说明风险并取得授权。
 - 不绕过文档权限声明；权限拒绝时报告原因，不切换工具规避限制。
 - 未解锁文档的分析/校验可能只有 `partial` 报告，不能把未分析的零值说成“没有页面/签名”。需要内容时，在授权后先解密到受控的新路径。
