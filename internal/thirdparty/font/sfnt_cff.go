@@ -1592,6 +1592,12 @@ func parseTopDICT(b []byte, stringINDEX *cffINDEX) (*cffTopDICT, error) {
 func (t *cffTopDICT) Write(strings *cffINDEX) ([]byte, error) {
 	// TODO: some values have no default and may need to be written always
 	w := parse.NewBinaryWriter([]byte{})
+	if t.IsCID {
+		// Adobe 5176 section 18 requires ROS first so parsers recognize a CIDFont.
+		if err := writeDICTEntry(w, 256+30, strings.AddSID([]byte(t.ROS1)), strings.AddSID([]byte(t.ROS2)), t.ROS3); err != nil {
+			return nil, err
+		}
+	}
 	if t.Version != "" {
 		writeDICTEntry(w, 0, strings.AddSID([]byte(t.Version)))
 	}
@@ -1670,7 +1676,6 @@ func (t *cffTopDICT) Write(strings *cffINDEX) ([]byte, error) {
 		writeDICTEntry(w, 256+23, t.BaseFontBlend)
 	}
 	if t.IsCID {
-		writeDICTEntry(w, 256+30, strings.AddSID([]byte(t.ROS1)), strings.AddSID([]byte(t.ROS2)), t.ROS3)
 		if t.CIDFontVersion != 0 {
 			writeDICTEntry(w, 256+31, t.CIDFontVersion)
 		}
