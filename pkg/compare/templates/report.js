@@ -17,6 +17,10 @@ function activeDifferences() {
 
 function update() {
   selectionSequence++;
+  document.querySelectorAll('.page-jump').forEach(label => {
+    label.classList.toggle('hidden', label.dataset.target !== selector.value);
+    label.querySelector('select').value = '';
+  });
   document.querySelectorAll('.comparison').forEach(el => {
     el.classList.toggle('hidden', el.id !== selector.value);
     el.querySelectorAll('.page').forEach(page => {
@@ -28,6 +32,68 @@ function update() {
   document.getElementById('position').textContent = '';
 }
 
+function showPageView(page, name) {
+  for (const [view, selector] of Object.entries({visual: '.visual-panel', text: '.text-diff', structure: '.pdf-structure'})) {
+    const panel = page.querySelector(selector);
+    if (!panel) continue;
+    panel.hidden = name !== view;
+    if (!panel.hidden && panel.tagName === 'DETAILS') panel.open = true;
+  }
+  page.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === name)));
+}
+
+document.querySelectorAll('.page-views button').forEach(button => button.addEventListener('click', () => {
+  showPageView(button.closest('.page'), button.dataset.view);
+}));
+function jumpToPage(page, select, index) {
+  if (page.classList.contains('hidden')) {
+    only.checked = false;
+    update();
+  }
+  select.value = String(index);
+  current = -1;
+  selectionSequence++;
+  document.getElementById('position').textContent = '';
+  document.querySelectorAll('.page.active').forEach(el => el.classList.remove('active'));
+  page.classList.add('active');
+  page.scrollIntoView({block: 'start'});
+}
+
+document.querySelectorAll('.page-jump select').forEach(select => select.addEventListener('change', () => {
+  if (!select.value) return;
+  const index = Number(select.value);
+  jumpToPage(document.getElementById(selector.value).querySelectorAll('.page')[index], select, index);
+}));
+
+// 桌面端重新比较前读取当前可见的页对。仅保存页码和视图，不保留文档文字。
+function pdfReviewPosition() {
+  const section = document.getElementById(selector.value);
+  const top = document.querySelector('nav').getBoundingClientRect().bottom;
+  const visible = page => {
+    const r = page.getBoundingClientRect();
+    return r.height > 0 && r.bottom > top && r.top < innerHeight;
+  };
+  const pages = Array.from(section.querySelectorAll('.page[data-pair]:not(.hidden)'));
+  const page = pages.find(p => p.classList.contains('active') && visible(p)) || pages.find(visible);
+  if (!page) return '';
+  const view = page.querySelector('[data-view][aria-pressed="true"]');
+  return page.dataset.pair + '/' + (view?.dataset.view || 'all') + '/' + (only.checked ? 'changed' : 'all');
+}
+
+function restorePDFReviewPosition(position) {
+  if (!position) return;
+  const [pair, view, filter] = position.split('/');
+  const pages = Array.from(document.getElementById(selector.value).querySelectorAll('.page[data-pair]'));
+  const index = pages.findIndex(page => page.dataset.pair === pair);
+  if (index < 0) return;
+  const page = pages[index];
+  only.checked = filter === 'changed';
+  update();
+  if (Array.from(page.querySelectorAll('[data-view]')).some(button => button.dataset.view === view)) {
+    showPageView(page, view);
+  }
+  jumpToPage(page, document.querySelector('.page-jump:not(.hidden) select'), index);
+}
 function applyZoom(view) {
   const zoom = Number(view.querySelector('.region-zoom').value);
   view.querySelector('output').textContent = zoom + '×';
@@ -82,10 +148,13 @@ async function selectRegion(button) {
 
 function focusDifference(target) {
   const page = target.closest('.page');
+  const jump = document.querySelector('.page-jump:not(.hidden) select');
+  if (jump) jump.value = String(Array.from(page.closest('.comparison').querySelectorAll('.page')).indexOf(page));
   document.querySelectorAll('.page.active').forEach(el => el.classList.remove('active'));
   page.classList.add('active');
   page.scrollIntoView({behavior: 'smooth', block: 'center'});
   if (target.classList.contains('region-button')) {
+    if (page.querySelector('.page-views')) showPageView(page, 'visual');
     selectRegion(target);
   } else {
     // 没有视觉区域时仍可浏览文字变化、移页和已过滤的小区域页面。
@@ -93,6 +162,7 @@ function focusDifference(target) {
     const text = page.querySelector('.text-diff');
     if (text) text.open = true;
     const structure = page.querySelector('.pdf-structure[data-different="true"]');
+    if (page.querySelector('.page-views')) showPageView(page, structure ? 'structure' : 'text');
     if (structure) structure.open = true;
   }
 }
@@ -103,7 +173,16 @@ function step(direction) {
     document.getElementById('position').textContent = '没有页面差异';
     return;
   }
-  current = current < 0 ? (direction < 0 ? differences.length - 1 : 0) : (current + direction + differences.length) % differences.length;
+  if (current < 0) {
+    const page = document.querySelector('.comparison:not(.hidden) .page.active');
+    const forward = direction > 0;
+    const order = forward ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const ordered = forward ? differences : differences.slice().reverse();
+    const next = page && ordered.find(target => page.contains(target) || (page.compareDocumentPosition(target) & order));
+    current = differences.indexOf(next || ordered[0]);
+  } else {
+    current = (current + direction + differences.length) % differences.length;
+  }
   focusDifference(differences[current]);
   document.getElementById('position').textContent = (current + 1) + ' / ' + differences.length;
 }
@@ -365,3 +444,4 @@ document.querySelectorAll('.file-list').forEach(list => {
   filterFiles();
 });
 update();
+restorePDFReviewPosition(new URLSearchParams(location.search).get('position'));

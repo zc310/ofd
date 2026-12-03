@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"sort"
-	"strings"
 	"time"
 )
 
@@ -37,20 +35,7 @@ func discoverPDFTools(ctx context.Context, visual bool, settings *PDFSettings) (
 		if err != nil {
 			return tools, err
 		}
-		settings.Tools[tool.name] = strings.SplitN(strings.TrimSpace(string(data)+"\n"+log), "\n", 2)[0]
-	}
-	settings.FontNote = "未获取系统字体目录；复现比较时请固定字体环境"
-	if fontList, err := exec.LookPath("fc-list"); err == nil {
-		data, _, err := runPDFTool(ctx, fontList, 8<<20, "--format", "%{family}\t%{style}\n")
-		if ctx.Err() != nil {
-			return tools, ctx.Err()
-		}
-		if err == nil {
-			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-			sort.Strings(lines)
-			settings.FontCatalogSHA256 = digest([]byte(strings.Join(lines, "\n")))
-			settings.FontNote = "字体摘要覆盖 Fontconfig 的字体家族与样式列表，不包含字体文件字节"
-		}
+		settings.Tools[tool.name] = firstToolVersion(data, log)
 	}
 	return tools, ctx.Err()
 }

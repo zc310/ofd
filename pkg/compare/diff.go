@@ -2,6 +2,7 @@ package compare
 
 import (
 	"context"
+	"math"
 	"sort"
 )
 
@@ -97,7 +98,7 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 		if target.pdf != nil {
 			if p.After > 0 {
 				target.pdf.progress("compare", p.After)
-			} else {
+			} else if base.pdf != nil {
 				base.pdf.progress("compare", p.Before)
 			}
 		}
@@ -113,7 +114,11 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			p.Moved = p.Before != p.After
 			p.TextChanged = a.Text != b.Text
 			p.SizeChanged = a.Width != b.Width || a.Height != b.Height || a.Rotation != b.Rotation
-			if a.ContentSHA256 != b.ContentSHA256 || p.TextChanged || p.SizeChanged {
+			if options.pagesOnly {
+				// PDF 点与毫米互换会引入舍入差异，跨格式比较可见尺寸到 0.001 mm。
+				p.SizeChanged = math.Abs(a.Width-b.Width) > 0.001 || math.Abs(a.Height-b.Height) > 0.001
+			}
+			if (!options.pagesOnly && a.ContentSHA256 != b.ContentSHA256) || p.TextChanged || p.SizeChanged {
 				p.Status = "modified"
 			}
 			if p.Moved {
@@ -128,14 +133,14 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			if err != nil {
 				return c, err
 			}
-			if base.pdf != nil {
+			if base.pdf != nil && target.pdf != nil {
 				p.TextRegions = pdfTextRegions(base, target, p)
 			}
 		}
 		if options.Visual {
 			var err error
 			visualOptions := options
-			visualOptions.previews = base.pdf != nil && p.TextChanged
+			visualOptions.previews = (base.pdf != nil || options.previewUnchanged) && p.TextChanged
 			p.Visual, err = compareVisual(ctx, base, target, p.Before, p.After, visualOptions, remaining)
 			if err != nil {
 				return c, err
@@ -165,7 +170,7 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 		}
 		c.Pages = append(c.Pages, p)
 	}
-	if len(c.Files) > 0 || len(c.DirectoriesAdded) > 0 || len(c.DirectoriesRemoved) > 0 || base.input.Documents != target.input.Documents {
+	if len(c.Files) > 0 || len(c.DirectoriesAdded) > 0 || len(c.DirectoriesRemoved) > 0 || (!options.pagesOnly && base.input.Documents != target.input.Documents) {
 		c.Equal = false
 	}
 	if c.PDFStructure != nil {

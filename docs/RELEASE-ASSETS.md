@@ -59,6 +59,7 @@ Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 | `ofd-analyzer` | 分析页面、资源、字体、签名等文档结构 |
 | `ofd-compare` | 比较文档内容与页面画面，生成差异报告 |
 | `pdf-compare` | PDF 审阅与自动回归比较，运行需要 Poppler |
+| `pagediff` | 桌面的 OFD / PDF 文档对比工具，提供 Windows ZIP/安装器、macOS ZIP/DMG 和 Linux DEB/RPM |
 | `ofd-archive` | 档案预检、长期保存处理和固定性验证 |
 | `ofd-invoice` | 发票信息提取与汇总 |
 | `ofd-seal` | 电子印章工具 |
@@ -69,10 +70,13 @@ Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 
 Office、HTML、OCR 等部分转换功能需要额外程序，见[运行依赖](https://github.com/zc310/ofd/blob/main/docs/BUILDING.md#运行依赖)。
 
+PageDiff 的 Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`。Windows 需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
+
 ## Linux 的 DEB 和 RPM 怎么选
 
 DEB 适用于 Debian、Ubuntu 等使用 APT 的发行版；RPM 适用于 Fedora 等使用 RPM/DNF 的发行版。
 阅读器安装包包含桌面入口、图标和 OFD 文件类型定义；缩略图安装包用于文件管理器的 OFD/ZIP 缩略图。
+PageDiff 安装包包含中文菜单入口、窗口和任务栏图标，以及 GTK、WebKitGTK、Zenity、Poppler 等运行依赖声明。
 
 下表中的 `<版本>` 对应本次 Release 的版本号，去掉开头的 `v`；`-1` 是安装包的发行号。
 
@@ -86,6 +90,10 @@ DEB 适用于 Debian、Ubuntu 等使用 APT 的发行版；RPM 适用于 Fedora 
 | `zc310-ofd-thumbnailer_<版本>-1_arm64.deb` | Debian/Ubuntu，ARM64，缩略图工具 |
 | `zc310-ofd-thumbnailer-<版本>-1.x86_64.rpm` | RPM 发行版，Intel/AMD 64 位，缩略图工具 |
 | `zc310-ofd-thumbnailer-<版本>-1.aarch64.rpm` | RPM 发行版，ARM64，缩略图工具 |
+| `pagediff_<版本>-1_amd64.deb` | Debian/Ubuntu，Intel/AMD 64 位，文档对比 |
+| `pagediff_<版本>-1_arm64.deb` | Debian/Ubuntu，ARM64，文档对比 |
+| `pagediff-<版本>-1.x86_64.rpm` | RPM 发行版，Intel/AMD 64 位，文档对比 |
+| `pagediff-<版本>-1.aarch64.rpm` | RPM 发行版，ARM64，文档对比 |
 
 在下载目录中安装，文件名替换为实际下载的名称：
 

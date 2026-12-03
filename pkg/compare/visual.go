@@ -10,6 +10,7 @@ import (
 
 	"github.com/zc310/ofd/internal/render"
 	"github.com/zc310/ofd/internal/render/geom"
+	"golang.org/x/image/draw"
 )
 
 func renderPage(ctx context.Context, s *snapshot, number int, options Options, remaining *int64) (*image.RGBA, error) {
@@ -38,6 +39,9 @@ func renderPage(ctx context.Context, s *snapshot, number int, options Options, r
 		return img, nil
 	}
 	ref := s.pages[number-1]
+	if options.progress != nil {
+		options.progress(PDFProgress{Stage: "render", Path: s.input.Name, Page: number, Pages: len(s.pages)})
+	}
 	img, err := s.renderers[ref.doc].RasterizePage(ref.page, render.BackendCanvas, geom.DPI(options.DPI), nil)
 	if err != nil {
 		return nil, fmt.Errorf("渲染第 %d 页: %w", number, err)
@@ -58,7 +62,18 @@ func compareVisual(ctx context.Context, a, b *snapshot, ai, bi int, options Opti
 	if err != nil {
 		return nil, err
 	}
-	return compareImages(ctx, before, after, options)
+	result, err := compareImages(ctx, before, after, options)
+	if err != nil {
+		return nil, err
+	}
+	if (options.previewUnchanged || (a.pdf != nil && a.pdf.options.PreviewUnchanged)) && result.BeforePNG == "" && before != nil && after != nil {
+		w, h := before.Bounds().Dx(), before.Bounds().Dy()
+		long := max(w, h, 640)
+		thumb := image.NewRGBA(image.Rect(0, 0, max(1, w*640/long), max(1, h*640/long)))
+		draw.ApproxBiLinear.Scale(thumb, thumb.Bounds(), before, before.Bounds(), draw.Src, nil)
+		result.BeforePNG, err = encodePreview(ctx, thumb, options)
+	}
+	return result, err
 }
 
 func compareImages(ctx context.Context, before, after *image.RGBA, options Options) (*VisualChange, error) {

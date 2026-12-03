@@ -298,6 +298,18 @@ func TestPDFCLIRejectsReportsSharingNewDestinationThroughSymlinkedDirectory(t *t
 
 func TestPDFCLIReportWriteFailureKeepsExistingReportAndRemovesTemporaryFile(t *testing.T) {
 	a, b := pdfInput(t, "before"), pdfInput(t, "after")
+	// 这个测试只验证报告替换；字体目录大小不应使它提前耗尽数据预算。
+	tools := t.TempDir()
+	for _, name := range []string{"pdfinfo", "pdftotext"} {
+		program, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(program, filepath.Join(tools, filepath.Base(program))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", tools)
 	dir := t.TempDir()
 	filename := filepath.Join(dir, "report.html")
 	original := []byte("existing report")

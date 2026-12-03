@@ -82,6 +82,14 @@ pdf-compare -o /tmp/ofd/pdf-compare/review.html original.pdf revised.pdf
 pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.html baseline.pdf actual.pdf
 ```
 
+PageDiff 支持 Linux、Windows 和 macOS 桌面，可进行 OFD 对 OFD、PDF 对 PDF，以及双向 OFD / PDF 跨格式对比。运行 `go run ./cmd/pagediff -- baseline.ofd actual.pdf` 可按页审阅文字和画面，并导出可离线分享的 HTML 报告。[PageDiff 使用说明](cmd/pagediff/README.md)
+
+`make package-pagediff-linux` 生成带启动菜单、任务栏图标和运行依赖声明的 DEB / RPM，支持 Linux amd64 和 arm64。[PageDiff 安装与打包](cmd/pagediff/README.md#制作和安装-deb--rpm)
+
+OFD 与 PDF 比较均先复制输入快照；文字、结构和画面读取同一份副本，复制完成后的源文件更新不影响已复制的输入，结束后清理快照。
+
+各类报告均记录渲染器与工具版本、平台、可获取的构建信息，以及可用的 Fontconfig 字体清单和摘要，便于复现比较环境。HTML 中可展开“渲染环境”查看。
+
 创建清单见 [creator 示例](cmd/ofd-creator/examples)，对比报告选项见
 [OFD 对比说明](cmd/ofd-compare/README.md)和 [PDF 对比说明](cmd/pdf-compare/README.md)。
 

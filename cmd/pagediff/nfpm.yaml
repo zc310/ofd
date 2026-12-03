@@ -1,0 +1,100 @@
+# 从仓库根目录调用，版本、架构和 CGO_ENABLED=0 构建的程序路径由 Makefile 提供。
+name: pagediff
+arch: ${PAGEDIFF_ARCH}
+platform: linux
+version: ${PAGEDIFF_VERSION}
+release: "1"
+section: utils
+priority: optional
+maintainer: zc310 <93672020@qq.com>
+homepage: https://github.com/zc310/ofd
+license: Apache-2.0
+description: |
+  Desktop comparison for OFD and PDF documents.
+  Compare text and rendered pages and export standalone offline HTML reports.
+
+contents:
+  - src: ${PAGEDIFF_BINARY}
+    dst: /usr/bin/pagediff
+    expand: true
+    file_info:
+      mode: 0755
+  - src: cmd/pagediff/share/io.github.zc310.pagediff.desktop
+    dst: /usr/share/applications/io.github.zc310.pagediff.desktop
+    file_info:
+      mode: 0644
+  - src: cmd/pagediff/share/io.github.zc310.pagediff.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.zc310.pagediff.svg
+    file_info:
+      mode: 0644
+  - src: cmd/pagediff/README.md
+    dst: /usr/share/doc/pagediff/README.md
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/pagediff/LICENSE
+    file_info:
+      mode: 0644
+  - src: NOTICE
+    dst: /usr/share/doc/pagediff/NOTICE
+    file_info:
+      mode: 0644
+  - src: THIRD-PARTY-LICENSES
+    dst: /usr/share/doc/pagediff/THIRD-PARTY-LICENSES
+    file_info:
+      mode: 0644
+  - src: internal/cidmap/NOTICE
+    dst: /usr/share/doc/pagediff/ADOBE-GB1-NOTICE
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    depends:
+      - libc6
+      - libgtk-3-0 | libgtk-3-0t64
+      - libwebkit2gtk-4.1-0
+      - libgl1
+      - libegl1
+      - libepoxy0
+      - zenity
+      - poppler-utils
+      - fontconfig
+      - xdg-utils
+      - desktop-file-utils
+      - hicolor-icon-theme
+    recommends:
+      - fonts-noto-cjk
+    scripts:
+      postinstall: cmd/pagediff/update-caches.sh
+      postremove: cmd/pagediff/update-caches.sh
+  rpm:
+    depends:
+      - /bin/sh
+      - ${PAGEDIFF_DYNAMIC_LOADER}()(64bit)
+      - libc.so.6()(64bit)
+      - libdl.so.2()(64bit)
+      - libpthread.so.0()(64bit)
+      - libgtk-3.so.0()(64bit)
+      - libgdk-3.so.0()(64bit)
+      - libwebkit2gtk-4.1.so.0()(64bit)
+      - libGL.so.1()(64bit)
+      - libEGL.so.1()(64bit)
+      - libepoxy.so.0()(64bit)
+      - zenity
+      - poppler-utils
+      - fontconfig
+      - xdg-utils
+      - desktop-file-utils
+      - hicolor-icon-theme
+    recommends:
+      - google-noto-sans-cjk-vf-fonts
+    scripts:
+      postremove: cmd/pagediff/update-caches.sh
+
+deb:
+  compression: gzip
+rpm:
+  compression: gzip:9
+  scripts:
+    posttrans: cmd/pagediff/update-caches.sh

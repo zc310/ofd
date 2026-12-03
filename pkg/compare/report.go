@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -112,20 +114,48 @@ func (v reportView) writeText(w io.Writer) error {
 		fmt.Fprintf(&b, "%s\n", title)
 	}
 	fmt.Fprintf(&b, "基准：%d · %s\n视觉对比：%v；页面匹配：%s\n", r.Baseline, r.Inputs[r.Baseline-1].Name, r.Options.Visual, r.Options.PageMatch)
-	if r.PDF == nil {
+	switch {
+	case r.CrossFormat:
+		fmt.Fprintf(&b, "跨格式按页序比较文字、可见尺寸和 %g DPI 画面。\n", r.Options.DPI)
+	case r.PDF == nil:
 		fmt.Fprintf(&b, "页面范围：%s（分别应用于各输入；包内文件仍按整包比较）\n", pageScope(r.Options.Pages))
-	} else {
+	default:
 		fmt.Fprintf(&b, "页面范围：%s（分别应用于各输入）\n模式：%s；文字规则：%s；平台：%s\n", pageScope(r.Options.Pages), r.PDF.Profile, r.PDF.TextNormalization, r.PDF.Platform)
 		fmt.Fprintf(&b, "渲染：%g DPI；通道容差：%d\n", r.Options.DPI, r.Options.PixelTolerance)
-		for tool, version := range r.PDF.Tools {
-			fmt.Fprintf(&b, "工具 %s：%s\n", tool, version)
+		if r.Environment == nil {
+			for _, tool := range slices.Sorted(maps.Keys(r.PDF.Tools)) {
+				fmt.Fprintf(&b, "工具 %s：%s\n", tool, r.PDF.Tools[tool])
+			}
+			fmt.Fprintf(&b, "字体列表 SHA-256：%s；%s\n", r.PDF.FontCatalogSHA256, r.PDF.FontNote)
 		}
-		fmt.Fprintf(&b, "字体列表 SHA-256：%s；%s\n", r.PDF.FontCatalogSHA256, r.PDF.FontNote)
 		for _, region := range r.PDF.IgnoreRegions {
 			fmt.Fprintf(&b, "忽略区域：页 %d，位置 (%g,%g)，宽高 %g×%g mm\n", region.Page, region.X, region.Y, region.Width, region.Height)
 		}
 		for _, warning := range r.PDF.Warnings {
 			fmt.Fprintf(&b, "工具诊断：%s\n", warning)
+		}
+	}
+	if env := r.Environment; env != nil {
+		fmt.Fprintf(&b, "\n渲染环境\n平台：%s；Go：%s\n", env.Platform, env.GoVersion)
+		if env.BuildRevision != "" {
+			fmt.Fprintf(&b, "程序构建提交：%s\n", env.BuildRevision)
+		}
+		if env.BuildModified != nil {
+			fmt.Fprintf(&b, "程序构建含未提交修改：%v\n", *env.BuildModified)
+		}
+		for _, format := range slices.Sorted(maps.Keys(env.Renderers)) {
+			fmt.Fprintf(&b, "%s 渲染器：%s\n", format, env.Renderers[format])
+		}
+		if !r.Options.Visual {
+			fmt.Fprintln(&b, "未启用画面渲染。")
+		}
+		for _, tool := range slices.Sorted(maps.Keys(env.Tools)) {
+			fmt.Fprintf(&b, "工具 %s：%s\n", tool, env.Tools[tool])
+		}
+		fmt.Fprintf(&b, "字体来源：%s；状态：%s；可用字体：%d\n", env.Fonts.Source, env.Fonts.Status, len(env.Fonts.Catalog))
+		fmt.Fprintf(&b, "字体列表 SHA-256：%s\n%s\n", env.Fonts.CatalogSHA256, env.Fonts.Note)
+		for _, face := range env.Fonts.Catalog {
+			fmt.Fprintf(&b, "  %s\t%s\n", face.Family, face.Style)
 		}
 	}
 	if r.Options.PageMap != "" {
@@ -154,11 +184,14 @@ func (v reportView) writeText(w io.Writer) error {
 		}
 		if v := c.PDFStructure; v != nil {
 			fmt.Fprintf(&b, "PDF 结构相同：%v，结构变化 %d 页，文件字节相同：%v，全部检查相同：%v\n", v.Equal, v.ChangedPages, v.FileBytesEqual, c.Equal && v.Equal)
+			if f := v.CreationDateOnly; f != nil {
+				fmt.Fprintf(&b, "仅创建时间变化 %s　%s → %s\n", f.Path, quoted(f.Before), quoted(f.After))
+			}
 			if v.DetailsHidden {
 				fmt.Fprintln(&b, "结构按整页比较，可能包含框内差异。已隐藏结构明细。")
 			}
 		}
-		if r.PDF == nil {
+		if r.PDF == nil && !r.CrossFormat {
 			fmt.Fprintf(&b, "文件：新增 %d，删除 %d，修改 %d，移动 %d\n", c.Summary.FilesAdded, c.Summary.FilesRemoved, c.Summary.FilesModified, c.Summary.FilesMoved)
 		}
 		fmt.Fprintf(&b, "页面：新增 %d，删除 %d，修改 %d，页码变化 %d，画面变化 %d\n", c.Summary.PagesAdded, c.Summary.PagesRemoved, c.Summary.PagesModified, c.Summary.PagesMoved, c.Summary.VisualPagesChanged)
@@ -411,7 +444,8 @@ func fileListRows(base, target Input, comparison Comparison) []fileListRow {
 func (v reportView) writeHTML(w io.Writer) error {
 	r := v.report
 	t, err := template.New("compare").Funcs(template.FuncMap{
-		"title": func() string { return reportTitle(r) },
+		"title":     func() string { return reportTitle(r) },
+		"boolValue": func(value *bool) bool { return value != nil && *value },
 		"page": func(input Input, number int) Page {
 			if number < 1 || number > len(input.Pages) {
 				return Page{}
@@ -506,6 +540,9 @@ func (v reportView) writeHTML(w io.Writer) error {
 }
 
 func reportTitle(report *Report) string {
+	if report.CrossFormat {
+		return "OFD / PDF 跨格式对比报告"
+	}
 	if report.PDF != nil {
 		return "PDF 对比报告"
 	}

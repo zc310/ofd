@@ -65,6 +65,8 @@ pdf-compare --visual=false --format markdown original.pdf revised.pdf
 
 - HTML 是无网络依赖的单文件，支持变化页过滤、逐处导航、左右对照、局部放大与同步滚动、透明叠加，以及页映射编辑。删除文字标红，新增文字标绿；图上的红框／绿框定位变化词的完整边界，不代表逐字精确几何边界。
 - JSON 复用 `pkg/compare` 的 `schema_version: "1"`，顶层 `pdf` 记录模式、文字归一化规则、工具版本、平台、字体目录摘要、资源限制和忽略规则。`inputs[].sha256` 标识实际比较的只读快照，`pages[].rotation` 为页面旋转角度，`text_regions[].bounds_mm` 为文字变化位置，单位毫米。`comparisons[].coverage_warnings` 说明未比较的画面及无可比较文字的选中页，不改变当前规则下的 `equal`。
+
+四种报告格式还保存统一的 `environment`：平台、Go 版本、可用的程序构建提交、Poppler 工具版本及实际渲染器。系统可运行 `fc-list` 时记录 Fontconfig 版本、完整字体家族／样式清单与 SHA-256；原 `pdf` 环境字段保持语义，字体摘要与新字段一致。HTML 展开“渲染环境”及“可用字体清单”即可离线查看。字体清单不可用时会注明原因并继续比较；清单不是实际使用记录，摘要不包含字体文件字节或匹配配置。复现时还需固定输入、字体文件、构建和参数；环境清单计入报告预算。
 - `equal` 和 `pages_equal` 表示所选页面在当前规则下文字、可见页面尺寸、旋转、页序及已启用的画面相同。`size_changed` 同时涵盖旋转变化。PDF 文件字节、压缩、对象编号、元数据与时间戳不参与此判定；元数据仅展示供审阅。
 - 使用 CropBox 和页面旋转确定可见范围。像素坐标以渲染后的页面左上角为原点，区域使用半开区间 `[x0,y0,x1,y1)`；文字及忽略区域坐标使用同一原点，单位毫米。字体目录摘要仅覆盖 Fontconfig 的家族和样式列表，不校验字体文件字节；未安装 Fontconfig 时明确标记未获取。
 - `--ignore-region "页码:x,y,宽,高"` 可重复。页码 0 应用于所有页面，其他值是各输入的原始页码。区域内画面遮为白色，中心落在区域内的整个词从文字比较中移除。忽略区域会改变相同判定，报告保留规则；图像预览也使用遮盖后的页面。
@@ -74,6 +76,8 @@ pdf-compare --visual=false --format markdown original.pdf revised.pdf
 没有文字层的页面仍可通过画面比较。`--visual=false` 时结论仅覆盖提取到的文字和页面几何，不能检查扫描内容、图片或其他图形。HTML、文本和 Markdown 在比较结论旁标明“未检查画面”，列出当前忽略规则下无可比较文字的原始页码；这也可能由忽略区域移除了全部文字造成，不代表已确认是扫描件。本版不执行 OCR；文字顺序与分栏依赖 Poppler 的提取结果。视觉比较包含 Poppler 支持的批注外观，书签、附件、签名有效性和批注语义尚不比较。加密 PDF 须先解密。
 
 ## PDF 指令和资源对照
+
+Linux 桌面也可使用 [PageDiff](../pagediff/README.md)。启用结构比较后，如果能定位活动 Info 字典中的直接创建时间串并确认其余文件字节完全一致，报告会显示 `/Info/CreationDate` 的前后值。JSON 字段为 `pdf_structure.creation_date_only`。该信息不影响回归退出码。
 
 ```bash
 mkdir -p /tmp/ofd/pdf-compare

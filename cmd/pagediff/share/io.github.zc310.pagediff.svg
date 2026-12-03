@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>PageDiff 文档对比</title>
+  <defs>
+    <linearGradient id="tile" x2="0.8" y2="1">
+      <stop stop-color="#335b78"/>
+      <stop offset="1" stop-color="#142d47"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="6" width="120" height="116" rx="26" fill="#11263b"/>
+  <rect x="4" y="4" width="120" height="114" rx="26" fill="url(#tile)"/>
+  <path fill="#dbe8ef" d="M25 29h27l8 8v62H25a5 5 0 0 1-5-5V34a5 5 0 0 1 5-5Z"/>
+  <path fill="#fff" d="M68 29h27l13 13v52a5 5 0 0 1-5 5H68Z"/>
+  <path fill="#a5becd" d="M95 29v10a3 3 0 0 0 3 3h10Z"/>
+  <path fill="none" stroke="#71899a" stroke-width="5" stroke-linecap="round"
+        d="M30 46h13m33 0h9M30 84h17m29 0h17"/>
+  <rect x="15" y="54" width="45" height="20" rx="5" fill="#f3a277"/>
+  <rect x="68" y="54" width="45" height="20" rx="5" fill="#66dbbd"/>
+  <path fill="none" stroke="#253749" stroke-width="4" stroke-linecap="round"
+        d="M23 64h10m44 0h10m-5-5v10"/>
+</svg>

@@ -24,6 +24,8 @@ type PDFOptions struct {
 	Options
 	// Structure 检查所选页面的绘图指令及其使用的资源。
 	Structure bool
+	// PreviewUnchanged 在画面一致的配对页保存一张宽高均不超过 640 像素的基准预览。
+	PreviewUnchanged bool
 
 	// Profile 为 review（默认）或 regression，分别默认按内容或页序配对。
 	// 显式指定的 PageMatch 和 DPI 优先于模式默认值。
@@ -166,6 +168,14 @@ func PDFFiles(ctx context.Context, paths []string, options PDFOptions) (*Report,
 	if err != nil {
 		return nil, err
 	}
+	env, err := collectEnvironment(ctx, options.Visual, false, settings.Tools)
+	if err != nil {
+		return nil, err
+	}
+	if err := reserveData(options.Options, env); err != nil {
+		return nil, err
+	}
+	applyPDFEnvironment(settings, env)
 	base, err := openPDFSnapshot(ctx, paths[options.Baseline], options, tools, settings)
 	if err != nil {
 		return nil, fmt.Errorf("基准文件: %w", err)
@@ -175,6 +185,7 @@ func PDFFiles(ctx context.Context, paths []string, options PDFOptions) (*Report,
 		base.cache = newPageCache(options.BaselineCacheBytes)
 	}
 	report := newReport(paths, options.Options)
+	report.Environment = env
 	report.PDF = settings
 	report.Inputs[options.Baseline] = base.input
 	remaining := options.MaxTotalPixels
@@ -239,6 +250,9 @@ func comparePDFTarget(ctx context.Context, base *snapshot, filename string, opti
 	}
 	defer target.close()
 	comparison, err := compareSnapshots(ctx, base, target, options.Options, remaining)
+	if err == nil && comparison.PDFStructure != nil && !comparison.PDFStructure.FileBytesEqual {
+		comparison.PDFStructure.CreationDateOnly, err = onlyCreationDate(ctx, base, target)
+	}
 	return comparison, target.input, err
 }
 

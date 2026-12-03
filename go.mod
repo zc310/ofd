@@ -1,6 +1,6 @@
 module github.com/zc310/ofd
 
-go 1.27.2
+go 1.27.3
 
 require (
 	gioui.org v0.10.4-0.20261119190453-13b373adddb7
@@ -16,6 +16,8 @@ require (
 	github.com/chromedp/cdproto v0.160.12
 	github.com/chromedp/chromedp v0.24.0
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
+	github.com/ebitengine/purego v0.11.3
+	github.com/egoist/mygo v0.11.1
 	github.com/emmansun/gmsm v0.45.4
 	github.com/go-text/typesetting v0.3.5
 	github.com/goccy/go-json v0.12.0
@@ -49,6 +51,7 @@ require (
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/woozymasta/png v1.2.0
 	github.com/xuri/excelize/v2 v2.11.1
+	github.com/yldm-tech/mygo-kubai-icons v0.5.0
 	github.com/yuin/goldmark/v2 v2.1.16
 	go.etcd.io/bbolt v1.5.0
 	go.yaml.in/yaml/v4 v4.0.0
@@ -75,7 +78,6 @@ require (
 	github.com/dchest/jsmin v1.0.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.13.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect

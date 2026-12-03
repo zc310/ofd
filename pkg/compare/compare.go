@@ -58,21 +58,27 @@ type Options struct {
 	// ImageWriter 可将每张 PNG 写入外部存储并返回相对图片 URL。
 	// 返回地址必须为安全的相对路径；零值将图片以 base64 内嵌。
 	// 外部图片的创建和失败清理由调用方负责，写入错误会终止比较。
-	ImageWriter func([]byte) (string, error) `json:"-"`
-	images      *imageStore
-	dataBudget  *byteBudget
-	previews    bool
+	ImageWriter      func([]byte) (string, error) `json:"-"`
+	images           *imageStore
+	dataBudget       *byteBudget
+	previews         bool
+	previewUnchanged bool
+	pagesOnly        bool
+	progress         func(PDFProgress)
 }
 
 // Report 记录各目标相对 Inputs[Baseline-1] 的差异。报告中的输入和页面序号
 // 从 1 开始；页面或文件在一侧不存在时，省略对应字段。
 type Report struct {
+	CrossFormat   bool         `json:"cross_format,omitempty"`
 	SchemaVersion string       `json:"schema_version"`
 	ToolVersion   string       `json:"tool_version"`
 	Baseline      int          `json:"baseline"`
 	Options       Options      `json:"options"`
 	Inputs        []Input      `json:"inputs"`
 	Comparisons   []Comparison `json:"comparisons"`
+	// Environment 记录 OFD、PDF 和跨格式比较实际使用的环境。
+	Environment *Environment `json:"environment,omitempty"`
 	// PDF 仅在 PDFFiles 生成的报告中存在，记录模式和实际比较环境。
 	PDF *PDFSettings `json:"pdf,omitempty"`
 }
@@ -252,6 +258,7 @@ type VisualRegion struct {
 }
 
 // Files 对比两份或多份本地 OFD 文件，源文件只读。
+// 每份输入先复制为独立临时快照，解析、包内摘要、XML 和渲染均读取该快照。
 // 输入、解析、渲染或取消失败均返回错误；选中页面不会因失败而被静默跳过。
 func Files(ctx context.Context, paths []string, options Options) (*Report, error) {
 	if err := ctx.Err(); err != nil {
@@ -268,6 +275,13 @@ func Files(ctx context.Context, paths []string, options Options) (*Report, error
 	if err != nil {
 		return nil, err
 	}
+	env, err := collectEnvironment(ctx, options.Visual, true, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := reserveData(options, env); err != nil {
+		return nil, err
+	}
 	base, err := openSnapshot(ctx, paths[options.Baseline], options)
 	if err != nil {
 		return nil, fmt.Errorf("基准文件: %w", err)
@@ -277,6 +291,7 @@ func Files(ctx context.Context, paths []string, options Options) (*Report, error
 		base.cache = newPageCache(options.BaselineCacheBytes)
 	}
 	report := newReport(paths, options)
+	report.Environment = env
 	report.Inputs[options.Baseline] = base.input
 	remainingPixels := options.MaxTotalPixels
 	for i, path := range paths {
@@ -371,6 +386,7 @@ func normalizeOptions(options Options) (Options, error) {
 func newReport(paths []string, options Options) *Report {
 	reportOptions := options
 	reportOptions.images, reportOptions.dataBudget, reportOptions.ImageWriter = nil, nil, nil
+	reportOptions.progress = nil
 	return &Report{SchemaVersion: SchemaVersion, ToolVersion: version.Version, Baseline: options.Baseline + 1, Options: reportOptions, Inputs: make([]Input, len(paths)), Comparisons: make([]Comparison, 0, len(paths)-1)}
 }
 

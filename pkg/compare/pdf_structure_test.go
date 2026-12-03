@@ -6,9 +6,39 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestCreationDateOnlyRequiresAllOtherBytesToMatch(t *testing.T) {
+	requirePoppler(t)
+	makeInput := func(date, producer string) string {
+		path := writeStructureObjects(t, []string{"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 90] /Resources << >> >>", fmt.Sprintf("<< /CreationDate (%s) /Producer (%s) >>", date, producer)})
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = bytes.Replace(data, []byte("/Root 1 0 R"), []byte("/Root 1 0 R /Info 4 0 R"), 1)
+		path = filepath.Join(t.TempDir(), "info.pdf")
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	before := makeInput("D:20261202151053+0800", "A")
+	for _, producer := range []string{"A", "B"} {
+		r, err := PDFFiles(t.Context(), []string{before, makeInput("D:20261202153212+0800", producer)}, PDFOptions{Structure: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := r.Comparisons[0].PDFStructure.CreationDateOnly
+		if (f != nil) != (producer == "A") {
+			t.Fatalf("生成软件 %s，创建时间归因 %+v", producer, f)
+		}
+	}
+}
 
 func structureStream(content, dict string) string {
 	return fmt.Sprintf("<< /Length %d %s >>\nstream\n%s\nendstream", len(content), dict, content)

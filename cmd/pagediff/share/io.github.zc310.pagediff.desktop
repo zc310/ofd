@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=PageDiff
+Name[zh_CN]=OFD / PDF 文档对比
+GenericName=Document Comparison
+GenericName[zh_CN]=文档对比
+Comment=Compare OFD and PDF documents and share offline reports
+Comment[zh_CN]=比较 OFD 和 PDF 文档，导出离线差异报告
+Exec=pagediff
+TryExec=pagediff
+Icon=io.github.zc310.pagediff
+Terminal=false
+Categories=Office;
+Keywords=OFD;PDF;diff;compare;document;
+Keywords[zh_CN]=OFD;PDF;对比;差异;文档;
+StartupNotify=true
+StartupWMClass=io.github.zc310.pagediff

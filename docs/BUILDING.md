@@ -61,6 +61,19 @@ DEB/RPM 默认写入 `/tmp/ofd/dist`，发布工作流会在两个 Linux 任务�
 安装包包含桌面入口、图标、OFD MIME 定义和运行依赖。
 完整用法见 [阅读器打包说明](../cmd/ofd-viewer/README.md)。
 
+PageDiff 使用 `make package-pagediff-linux` 同时生成 DEB 和 RPM，也可分别运行
+`make package-pagediff-deb`、`make package-pagediff-rpm`。需要 nFPM，支持
+`GOOS=linux GOARCH=amd64` 和 `GOOS=linux GOARCH=arm64`；使用独立的
+`CGO_ENABLED=0` 构建，运行时由系统提供 GTK 3、WebKitGTK 4.1、OpenGL、Zenity、
+Poppler 和 Fontconfig。包内包含启动菜单、图标、许可及 README；两个 Linux Release
+任务会测试并上传。安装方式见 [PageDiff 说明](../cmd/pagediff/README.md#制作和安装-deb--rpm)。
+
+Windows 使用 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer`
+（ARM64 将架构改为 `arm64`），安装器需要 NSIS。macOS 在原生系统运行
+`make GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 package-pagediff-dmg`
+（Intel 将架构改为 `amd64`），同时生成 ZIP 和 DMG；详细依赖及签名状态见
+[PageDiff 说明](../cmd/pagediff/README.md#windows-和-macos)。
+
 ## 平台依赖与交叉编译
 
 | 目标                                                    | 要求与范围                                                                                    |

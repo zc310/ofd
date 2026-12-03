@@ -19,14 +19,16 @@ import (
 
 // PDFStructureResult 描述选中页面的结构比较与整份文件的字节比较。
 type PDFStructureResult struct {
-	Sources         []PDFStreamSource `json:"sources,omitempty"`
-	sourceIDs       map[string]int
-	ResourceChanges []PDFResourceChange `json:"resource_changes,omitempty"`
-	changeIDs       map[resourceChangeKey]int
-	Equal           bool `json:"equal"`
-	FileBytesEqual  bool `json:"file_bytes_equal"`
-	ChangedPages    int  `json:"changed_pages"`
-	DetailsHidden   bool `json:"details_hidden,omitempty"`
+	// CreationDateOnly 仅在核实文件其余字节完全相同时提供。
+	CreationDateOnly *ValueChange      `json:"creation_date_only,omitempty"`
+	Sources          []PDFStreamSource `json:"sources,omitempty"`
+	sourceIDs        map[string]int
+	ResourceChanges  []PDFResourceChange `json:"resource_changes,omitempty"`
+	changeIDs        map[resourceChangeKey]int
+	Equal            bool `json:"equal"`
+	FileBytesEqual   bool `json:"file_bytes_equal"`
+	ChangedPages     int  `json:"changed_pages"`
+	DetailsHidden    bool `json:"details_hidden,omitempty"`
 }
 
 // PDFStructurePage 的字段路径以页或 Form 的有效资源作用域为起点。
@@ -143,6 +145,9 @@ func readPDFStructure(ctx context.Context, s *snapshot) (map[int]*structurePage,
 	}
 	if doc.PageCount != s.pdf.pageCount {
 		return nil, fmt.Errorf("%w: PDF 解析器与 Poppler 的页数不一致", errPDFInput)
+	}
+	if len(s.pdf.options.IgnoreRegions) == 0 {
+		s.pdf.creationDate = locateCreationDate(file, doc)
 	}
 	r := structureReader{ctx: ctx, doc: doc, active: map[types.IndirectRef]bool{}, payloads: map[types.IndirectRef]structurePayload{}, hide: len(s.pdf.options.IgnoreRegions) > 0, budget: byteBudget{remaining: 512 << 20, label: "PDF 结构分析"}}
 	pages := map[int]*structurePage{}

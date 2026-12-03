@@ -69,6 +69,7 @@ PACKAGE_DIR := $(BUILD_DIR)/packages/$(PLATFORM)
 
 VIEWER := $(BIN_DIR)/ofd-viewer$(BIN_SUFFIX)
 VIEWER_NATIVE := $(BIN_DIR)/native/ofd-viewer
+PAGEDIFF_NATIVE := $(BIN_DIR)/native/pagediff
 CONVERTER := $(BIN_DIR)/ofd-converter$(BIN_SUFFIX)
 THUMBNAILER := $(BIN_DIR)/ofd-thumbnailer$(BIN_SUFFIX)
 # 系统安装包使用独立的静态程序，避免与启用 CGO 的 ZIP 构建共用产物。
@@ -149,6 +150,7 @@ DARWIN_PACKAGE_TARGET := $(if $(filter linux,$(GOHOSTOS)),package-tools,package)
 .PHONY: all build build-tools build-wasm build-viewer-web test-wasm-web fixtures build-arm64 build-darwin-arm64 build-darwin-amd64 build-windows-amd64 build-windows-arm64 package package-desktop package-tools package-arm64 package-darwin-arm64 package-darwin-amd64 package-windows-amd64 package-windows-arm64 package-wasm-web package-viewer package-viewer-android package-viewer-android-zip package-converter package-thumbnailer package-thumbnailer-deb package-thumbnailer-rpm package-thumbnailer-linux check-thumbnailer-packaging install-nfpm package-validator package-analyzer package-compare package-archive package-creator package-signer-demo package-crypt package-invoice package-server clean help FORCE
 .PHONY: package-viewer-deb package-viewer-rpm package-viewer-linux check-viewer-packaging
 .PHONY: package-pdf-compare
+.PHONY: build-pagediff package-pagediff-zip package-pagediff-dmg package-pagediff-installer package-pagediff-icon package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging
 
 all: package $(DEFAULT_THUMBNAILER_PACKAGE_TARGETS)
 ifneq ($(and $(filter linux,$(GOHOSTOS)),$(filter linux,$(GOOS)),$(filter linux,$(ARM64_GOOS))),)
@@ -157,10 +159,40 @@ ifneq ($(GOARCH),arm64)
 endif
 endif
 
+build-pagediff:
+	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff 不支持 $(GOOS)" >&2; exit 1;; esac
+	@mkdir -p "$(BIN_DIR)"
+	CC=$(CC) CGO_ENABLED=$(CGO_ENABLED) GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build $(VIEWER_BUILD_FLAGS) -o "$(BIN_DIR)/pagediff$(BIN_SUFFIX)" ./cmd/pagediff
+
+package-pagediff-icon:
+	@mkdir -p "$(PACKAGE_DIR)/pagediff-icons"
+	GOOS=$(GOHOSTOS) GOARCH=$(shell $(GO) env GOHOSTARCH) CGO_ENABLED=0 $(GO) run ./cmd/pagediff/packaging/icon cmd/pagediff/share/io.github.zc310.pagediff.svg "$(PACKAGE_DIR)/pagediff-icons/icon.png" "$(PACKAGE_DIR)/pagediff-icons/icon.ico"
+
+package-pagediff-zip: build-pagediff package-pagediff-icon
+	@case "$(GOOS)" in windows|darwin) ;; *) echo "PageDiff ZIP 支持 Windows 和 macOS。" >&2; exit 1;; esac
+	@if [ "$(GOOS)" = darwin ] && [ "$(GOHOSTOS)" != darwin ]; then echo "macOS 应用包需要在 macOS 上制作。" >&2; exit 1; fi
+	python3 cmd/pagediff/packaging/package.py --platform "$(GOOS)" --binary "$(abspath $(BIN_DIR)/pagediff$(BIN_SUFFIX))" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --version "$(VERSION)"
+
+package-pagediff-dmg: build-pagediff package-pagediff-icon
+	@test "$(GOOS)" = darwin && [ "$(GOHOSTOS)" = darwin ] || { echo "PageDiff DMG 需要 macOS。" >&2; exit 1; }
+	python3 cmd/pagediff/packaging/package.py --platform darwin --binary "$(abspath $(BIN_DIR)/pagediff)" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --dmg "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).dmg)" --version "$(VERSION)"
+
+package-pagediff-installer: build-pagediff package-pagediff-icon
+	@test "$(GOOS)" = windows || { echo "PageDiff 安装包需要 GOOS=windows。" >&2; exit 1; }
+	@mkdir -p "$(DIST_DIR)"
+	$(MAKENSIS) -DVERSION="$(VERSION)" -DROOT="$(CURDIR)" -DICON="$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.ico)" -DBINARY="$(abspath $(BIN_DIR)/pagediff.exe)" -DOUTPUT="$(abspath $(DIST_DIR)/pagediff-$(PLATFORM)-setup.exe)" cmd/pagediff/packaging/windows.nsi
+
 help:
 	@printf '%s\n' \
 		'make build                    Build all command programs' \
 		'make build-wails              Build the experimental native Wails reader' \
+		'make build-pagediff           Build the desktop OFD/PDF comparison tool' \
+		'make package-pagediff-zip     Build the Windows or macOS ZIP package' \
+		'make package-pagediff-dmg     Build the macOS DMG and ZIP packages' \
+		'make package-pagediff-installer Build the Windows installer (requires NSIS)' \
+		'make package-pagediff-linux   Build PageDiff DEB and RPM packages (requires nfpm)' \
+		'make package-pagediff-deb     Build the PageDiff DEB package' \
+		'make package-pagediff-rpm     Build the PageDiff RPM package' \
 		'make package-wails            Package the Wails reader (ZIP / macOS app)' \
 		'make package-wails-linux      Package the Wails reader as DEB and RPM' \
 		'make package-wails-installer  Package the Windows Wails installer (requires NSIS)' \
@@ -587,6 +619,23 @@ $(CONVERTER_PACKAGE): $(CONVERTER) cmd/ofd-converter/README.md
 
 ifeq ($(GOOS),linux)
 
+check-pagediff-packaging:
+	@case "$(GOARCH)" in amd64|arm64) ;; *) echo "错误: PageDiff DEB/RPM 仅支持 amd64 和 arm64。" >&2; exit 1 ;; esac
+	@if ! command -v "$(NFPM)" >/dev/null 2>&1; then echo "错误: 找不到 nFPM，请执行 make install-nfpm 并将 Go bin 目录加入 PATH，或设置 NFPM。" >&2; exit 1; fi
+
+# purego 在运行时加载 GTK/WebKit；关闭 CGO 仍需安装包声明运行库。
+$(PAGEDIFF_NATIVE): FORCE | check-pagediff-packaging
+	@mkdir -p "$(dir $@)"
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) $(GO) build $(GO_BUILD_FLAGS) -o "$@" ./cmd/pagediff
+
+package-pagediff-linux: package-pagediff-deb package-pagediff-rpm
+
+package-pagediff-deb package-pagediff-rpm: $(PAGEDIFF_NATIVE) cmd/pagediff/nfpm.yaml
+	@mkdir -p "$(DIST_DIR)"
+	@case "$(GOARCH)" in amd64) dynamic_loader=ld-linux-x86-64.so.2 ;; arm64) dynamic_loader=ld-linux-aarch64.so.1 ;; esac; \
+	PAGEDIFF_DYNAMIC_LOADER="$$dynamic_loader" PAGEDIFF_VERSION="$(VERSION)" PAGEDIFF_ARCH="$(GOARCH)" PAGEDIFF_BINARY="$(abspath $(PAGEDIFF_NATIVE))" \
+		"$(NFPM)" package --config cmd/pagediff/nfpm.yaml --packager $(patsubst package-pagediff-%,%,$@) --target "$(abspath $(DIST_DIR))/"
+
 check-viewer-packaging:
 	@case "$(GOARCH)" in amd64|arm64) ;; *) echo "错误: viewer DEB/RPM 仅支持 amd64 和 arm64。" >&2; exit 1 ;; esac
 	@if ! command -v "$(NFPM)" >/dev/null 2>&1; then echo "错误: 找不到 nFPM，请执行 make install-nfpm 并将 Go bin 目录加入 PATH，或设置 NFPM。" >&2; exit 1; fi
@@ -637,6 +686,10 @@ $(THUMBNAILER_PACKAGE): $(THUMBNAILER) cmd/ofd-thumbnailer/README.md cmd/ofd-thu
 	@chmod 755 "$(PACKAGE_DIR)/ofd-thumbnailer/install.sh"
 	@cd "$(PACKAGE_DIR)" && "$(ZIP)" -qr "$(abspath $@)" "ofd-thumbnailer"
 else
+
+package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging:
+	@echo "错误: PageDiff DEB/RPM 仅支持 GOOS=linux。" >&2
+	@exit 1
 
 package-viewer-deb package-viewer-rpm package-viewer-linux check-viewer-packaging:
 	@echo "错误: viewer DEB/RPM 仅支持 GOOS=linux。" >&2

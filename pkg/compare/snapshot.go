@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -20,8 +21,11 @@ import (
 	_ "github.com/zc310/ofd/internal/render/backends/canvas"
 )
 
+const maxOFDInputBytes = 512 << 20
+
 type snapshot struct {
 	input     Input
+	dir       string
 	ofd       *parser.OFD
 	files     map[string]*File
 	pages     []pageRef
@@ -42,14 +46,20 @@ func (s *snapshot) close() {
 	if s.ofd != nil {
 		_ = s.ofd.Close()
 	}
-	if s.pdf != nil {
-		_ = os.RemoveAll(s.pdf.dir)
+	if s.dir != "" {
+		_ = os.RemoveAll(s.dir)
 	}
 }
 
 func openSnapshot(ctx context.Context, filename string, options Options) (_ *snapshot, err error) {
 	ranges, err := ParsePageRanges(options.Pages)
 	if err != nil {
+		return nil, err
+	}
+	if options.progress != nil {
+		options.progress(PDFProgress{Stage: "snapshot", Path: filename})
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	info, err := os.Stat(filename)
@@ -59,16 +69,35 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("输入不是普通文件: %s", filename)
 	}
-	ofd, err := parser.NewOFD(filename)
+	if info.Size() > maxOFDInputBytes {
+		return nil, fmt.Errorf("%w: OFD 文件超过大小限制 %d MiB", parser.ErrInputTooLarge, maxOFDInputBytes>>20)
+	}
+	input, err := os.Open(filename)
 	if err != nil {
 		return nil, err
 	}
-	s := &snapshot{ofd: ofd, files: map[string]*File{}, renderers: map[int]*render.Document{}, input: Input{Name: filename, Size: info.Size(), Documents: len(ofd.Documents), Files: []File{}, Directories: []string{}, Pages: []Page{}}}
+	defer input.Close()
+	dir, err := os.MkdirTemp("", "ofd-compare-")
+	if err != nil {
+		return nil, err
+	}
+	s := &snapshot{dir: dir, files: map[string]*File{}, renderers: map[int]*render.Document{}, input: Input{Name: filename, Files: []File{}, Directories: []string{}, Pages: []Page{}}}
 	defer func() {
 		if err != nil {
 			s.close()
 		}
 	}()
+	snapshotPath := filepath.Join(dir, "input.ofd")
+	s.input.Size, s.input.SHA256, err = copySnapshotInput(ctx, input, snapshotPath, maxOFDInputBytes, parser.ErrInputTooLarge)
+	if err != nil {
+		return nil, err
+	}
+	s.ofd, err = parser.NewOFD(snapshotPath, parser.Options{MaxInputBytes: maxOFDInputBytes}) //nolint:contextcheck // 解析器不接收上下文；复制和后续循环分别检查取消。
+	if err != nil {
+		return nil, err
+	}
+	ofd := s.ofd
+	s.input.Documents = len(ofd.Documents)
 	if err := reserveData(options, filename); err != nil {
 		return nil, err
 	}
@@ -87,6 +116,9 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 			return nil, fmt.Errorf("包内累计解压大小超过 1 GiB")
 		}
 		totalBytes += entry.UncompressedSize
+	}
+	if options.pagesOnly {
+		entries = nil
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -148,6 +180,9 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 				return nil, err
 			}
 			number := len(s.pages) + 1
+			if options.progress != nil {
+				options.progress(PDFProgress{Stage: "inspect", Path: filename, Page: pi + 1, Pages: len(doc.Pages)})
+			}
 			if !pageSelected(ranges, number) {
 				s.input.Pages = append(s.input.Pages, Page{Number: number, Document: di + 1, PageInDocument: pi + 1})
 				if err := reserveData(options, s.input.Pages[len(s.input.Pages)-1]); err != nil {
@@ -156,15 +191,18 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 				s.pages = append(s.pages, pageRef{doc: di, page: page})
 				continue
 			}
-			lease, err := page.AcquireLease()
-			if err != nil {
-				return nil, fmt.Errorf("第 %d 文档体第 %d 页: %w", di+1, pi+1, err)
-			}
-			content := lease.Content()
-			encoded, marshalErr := json.Marshal(content, json.Deterministic(true))
-			lease.Release()
-			if marshalErr != nil {
-				return nil, marshalErr
+			var contentHash string
+			if !options.pagesOnly {
+				lease, err := page.AcquireLease()
+				if err != nil {
+					return nil, fmt.Errorf("第 %d 文档体第 %d 页: %w", di+1, pi+1, err)
+				}
+				encoded, marshalErr := json.Marshal(lease.Content(), json.Deterministic(true))
+				lease.Release()
+				if marshalErr != nil {
+					return nil, marshalErr
+				}
+				contentHash = digest(encoded)
 			}
 			box, err := page.PhysicalBox()
 			if err != nil {
@@ -174,7 +212,7 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 			if err != nil {
 				return nil, fmt.Errorf("第 %d 文档体第 %d 页文字: %w", di+1, pi+1, err)
 			}
-			s.input.Pages = append(s.input.Pages, Page{Number: number, Document: di + 1, PageInDocument: pi + 1, Width: box.Width, Height: box.Height, Text: strings.Join(values, "\n"), ContentSHA256: digest(encoded), Selected: true})
+			s.input.Pages = append(s.input.Pages, Page{Number: number, Document: di + 1, PageInDocument: pi + 1, Width: box.Width, Height: box.Height, Text: strings.Join(values, "\n"), ContentSHA256: contentHash, Selected: true})
 			if err := reserveData(options, s.input.Pages[len(s.input.Pages)-1]); err != nil {
 				return nil, err
 			}

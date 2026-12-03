@@ -83,6 +83,14 @@ Source: https://github.com/chromedp/chromedp
 License: Apache-2.0
 Source: https://github.com/dkrisman/gobig2
 
+### github.com/ebitengine/purego v0.11.3
+License: Apache-2.0
+Source: https://github.com/ebitengine/purego
+
+### github.com/egoist/mygo v0.11.1
+License: MIT
+Source: https://github.com/egoist/mygo
+
 ### github.com/emmansun/gmsm v0.45.4
 License: MIT
 Source: https://github.com/emmansun/gmsm
@@ -211,6 +219,10 @@ Source: https://github.com/woozymasta/png
 License: BSD-3-Clause
 Source: https://github.com/xuri/excelize
 
+### github.com/yldm-tech/mygo-kubai-icons v0.5.0
+License: MIT（库与 Kubai 图标）；Go 字体轮廓使用 BSD-3-Clause
+Source: https://github.com/yldm-tech/mygo-kubai-icons
+
 ### github.com/yuin/goldmark/v2 v2.1.16
 License: MIT
 Source: https://github.com/yuin/goldmark
@@ -304,10 +316,6 @@ Source: https://github.com/dlclark/regexp2
 ### github.com/dustin/go-humanize v1.1.0
 License: MIT
 Source: https://github.com/dustin/go-humanize
-
-### github.com/ebitengine/purego v0.11.3
-License: Apache-2.0
-Source: https://github.com/ebitengine/purego
 
 ### github.com/go-json-experiment/json v1.27.2
 License: BSD-3-Clause

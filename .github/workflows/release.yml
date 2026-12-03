@@ -67,6 +67,11 @@ jobs:
           make package-viewer-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
           make package-wails-linux GOOS=linux GOARCH=amd64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
 
+      - name: Test and build Linux amd64 PageDiff DEB and RPM
+        run: |
+          go test ./cmd/pagediff -run '^TestPageDiff' -count=1
+          make package-pagediff-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
+
       - uses: actions/upload-artifact@v7
         with:
           name: linux-amd64
@@ -122,6 +127,11 @@ jobs:
           make package-viewer-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
           make package-wails-linux GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
 
+      - name: Test and build Linux arm64 PageDiff DEB and RPM
+        run: |
+          go test ./cmd/pagediff -run '^TestPageDiff' -count=1
+          make package-pagediff-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
+
       - uses: actions/upload-artifact@v7
         with:
           name: linux-arm64
@@ -175,6 +185,7 @@ jobs:
           bash .github/ci/run.sh bash -e -o pipefail -c '
             make package-windows-amd64 VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
+            make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer VERSION="${RELEASE_TAG#v}"
           '
 
       - uses: actions/upload-artifact@v7
@@ -203,6 +214,7 @@ jobs:
           bash .github/ci/run.sh bash -e -o pipefail -c '
             make package-windows-arm64 VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
+            make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer VERSION="${RELEASE_TAG#v}"
           '
 
       - uses: actions/upload-artifact@v7
@@ -242,8 +254,10 @@ jobs:
 
       - name: Build macOS viewer ZIP and app bundle
         run: |
+          go test ./cmd/pagediff -run '^TestHistory' -count=1
           make package-viewer GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
           make package-wails GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
+          make package-pagediff-dmg GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
           gogio -target macos -arch ${{ matrix.arch }} -appid io.github.zc310.ofd \
             -icon cmd/ofd-viewer/appicon.png -ldflags "-X github.com/zc310/ofd/internal/version.Version=${RELEASE_TAG#v}" \
             -o "cmd/ofd-viewer/OFD Viewer.app" ./cmd/ofd-viewer

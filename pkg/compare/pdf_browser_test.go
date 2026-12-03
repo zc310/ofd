@@ -19,7 +19,11 @@ func TestPDFReportNavigatesToStructureOnlyChanges(t *testing.T) {
 	}
 	requirePoppler(t)
 	makeInput := func(extra string) string {
-		return writePDFTest(t, pdfTestPage{content: pdfTextContent("First")}, pdfTestPage{content: pdfTextContent("Second") + extra})
+		return writePDFTest(t,
+			pdfTestPage{content: pdfTextContent("First")},
+			pdfTestPage{content: pdfTextContent("Second") + extra},
+			pdfTestPage{content: pdfTextContent("Third")},
+			pdfTestPage{content: pdfTextContent("Fourth") + extra})
 	}
 	r, err := PDFFiles(t.Context(), []string{makeInput(""), makeInput(" q Q")}, PDFOptions{Structure: true})
 	if err != nil {
@@ -40,6 +44,51 @@ func TestPDFReportNavigatesToStructureOnlyChanges(t *testing.T) {
 	ok, err := chromedp.Run(ctx, chromedp.Poll[bool](`document.querySelector('.page.hidden')!==null && document.querySelector('.page.active .pdf-structure').open && document.querySelector('.page.active .xml-insert').textContent==='q'`))
 	if err != nil || !ok {
 		t.Fatalf("未打开结构差异页: %v", err)
+	}
+	// 文件离线打开后，跳至未改动的第一页，再切换视图，应保持该页对。
+	ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`(()=>{
+	  const jump = document.querySelector('.page-jump select');
+	  jump.value='0'; jump.dispatchEvent(new Event('change'));
+	  const first=document.querySelector('.page');
+	  first.querySelector('[data-view="text"]').click();
+	  const text=first.querySelector('.text-diff');
+	  if (!text.open || text.hidden || !text.textContent.includes('First')) return false;
+	  first.querySelector('[data-view="structure"]').click();
+	  return first.classList.contains('active') && !first.classList.contains('hidden') &&
+	    first.querySelector('.pdf-structure').open && text.hidden;
+	})()`))
+	if err != nil || !ok {
+		t.Fatalf("离线页跳转或视图切换失败: %v", err)
+	}
+	position, err := chromedp.Run(ctx, chromedp.Evaluate[string](`pdfReviewPosition()`))
+	if err != nil || position != "1-1/structure/all" {
+		t.Fatalf("读取复查位置 %q: %v", position, err)
+	}
+	next := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"position": {position}}.Encode()}
+	if _, err := chromedp.Run(ctx, chromedp.Navigate(next.String())); err != nil {
+		t.Fatal(err)
+	}
+	ok, err = chromedp.Run(ctx, chromedp.Poll[bool](`document.querySelector('.page.active')?.dataset.pair==='1-1' &&
+	  document.querySelector('.page.active [data-view="structure"]').getAttribute('aria-pressed')==='true' &&
+	  !document.querySelector('#changed-only').checked`))
+	if err != nil || !ok {
+		t.Fatalf("重比未恢复结构视图：%v", err)
+	}
+	ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`(()=>{
+	  const jump = document.querySelector('.page-jump select');
+	  function fromThird(button, expectedPair, counter) {
+	    jump.value = '2';
+	    jump.dispatchEvent(new Event('change'));
+	    if (document.querySelector('#position').textContent) return false;
+	    document.querySelector(button).click();
+	    return document.querySelector('.page.active').dataset.pair === expectedPair &&
+	      jump.selectedIndex === Number(expectedPair[0]) &&
+	      document.querySelector('#position').textContent === counter;
+	  }
+	  return fromThird('#next', '4-4', '2 / 2') && fromThird('#previous', '2-2', '1 / 2');
+	})()`))
+	if err != nil || !ok {
+		t.Fatalf("从相同页跳转到相邻差异或更新页码失败：%v", err)
 	}
 }
 

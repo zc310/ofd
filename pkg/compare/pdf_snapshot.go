@@ -3,13 +3,10 @@ package compare
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,15 +20,16 @@ type pdfWord struct {
 }
 
 type pdfSnapshot struct {
-	structure     map[int]*structurePage
-	dir, filename string
-	name          string
-	pageCount     int
-	options       PDFOptions
-	tools         pdfTools
-	settings      *PDFSettings
-	words         map[int][]pdfWord
-	rotations     map[int]int
+	creationDate dateLocation
+	structure    map[int]*structurePage
+	filename     string
+	name         string
+	pageCount    int
+	options      PDFOptions
+	tools        pdfTools
+	settings     *PDFSettings
+	words        map[int][]pdfWord
+	rotations    map[int]int
 }
 
 func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, tools pdfTools, settings *PDFSettings) (_ *snapshot, err error) {
@@ -59,15 +57,16 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 		return nil, err
 	}
 	s := &snapshot{
+		dir:   dir,
 		input: Input{Name: filename, Documents: 1, Files: []File{}, Directories: []string{}, Pages: []Page{}},
-		pdf:   &pdfSnapshot{dir: dir, filename: filepath.Join(dir, "input.pdf"), name: filename, options: options, tools: tools, settings: settings, words: map[int][]pdfWord{}, rotations: map[int]int{}},
+		pdf:   &pdfSnapshot{filename: filepath.Join(dir, "input.pdf"), name: filename, options: options, tools: tools, settings: settings, words: map[int][]pdfWord{}, rotations: map[int]int{}},
 	}
 	defer func() {
 		if err != nil {
 			s.close()
 		}
 	}()
-	s.input.Size, s.input.SHA256, err = copyPDFInput(ctx, input, s.pdf.filename, options.MaxInputBytes)
+	s.input.Size, s.input.SHA256, err = copySnapshotInput(ctx, input, s.pdf.filename, options.MaxInputBytes, errPDFLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -148,26 +147,6 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 		}
 	}
 	return s, ctx.Err()
-}
-
-func copyPDFInput(ctx context.Context, input io.Reader, filename string, limit int64) (int64, string, error) {
-	output, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return 0, "", err
-	}
-	defer output.Close()
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(output, hash), io.LimitReader(contextReader{Reader: input, err: ctx.Err}, limit+1))
-	if err != nil {
-		return 0, "", err
-	}
-	if n > limit {
-		return 0, "", fmt.Errorf("%w: 超过输入字节限制", errPDFLimit)
-	}
-	if err := output.Close(); err != nil {
-		return 0, "", err
-	}
-	return n, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func pdfInfoFields(data string) map[string]string {
