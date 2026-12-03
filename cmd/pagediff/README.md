@@ -33,7 +33,7 @@ Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，�
 
 macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。当前 Go 1.27 构建要求 macOS 13 或以上。界面使用 MyGo 原生绘制，不创建 WKWebView。比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包采用本地 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证，下载后的首次启动仍可能受到 Gatekeeper 限制。
 
-Windows ZIP 和安装器可直接在 Linux 上交叉编译和打包，需要 Go、Python 3；安装器还需要 NSIS。`make package-tools` 统一包含 PageDiff ZIP，`package-desktop`、`package-arm64` 和两个 `package-windows-*` 入口复用它；从 Linux 交叉打包 macOS 命令行工具时自动跳过 PageDiff 应用包。Windows 整体入口仍需 MinGW；PageDiff 在整体打包时单独以 `CGO_ENABLED=0` 构建，无需 MinGW。macOS 的 ZIP 和 DMG 需要在 macOS 上制作，并使用系统 `sips`、`iconutil`、`codesign`、`plutil`、`lipo` 和 `hdiutil`：
+Windows ZIP 和安装器可直接在 Linux 上交叉编译和打包，需要 Go、Python 3；安装器还需要 NSIS。`make package-tools` 统一包含 PageDiff ZIP，`package-desktop`、`package-arm64` 和两个 `package-windows-*` 入口复用它；从 Linux 交叉打包 macOS 命令行工具时自动跳过 PageDiff 应用包。Windows 整体入口仍需 MinGW；PageDiff 在整体打包时单独以 `CGO_ENABLED=0` 构建，无需 MinGW。macOS 的 ZIP 和 DMG 需要在 macOS 上制作，Makefile 通过 `go run github.com/egoist/mygo/cmd/mygo@<版本> build` 构建、签名和制作 DMG，CLI 版本自动读取 `go.mod` 的 MyGo 依赖，无需另行安装。校验和 ZIP 归档使用系统 `codesign`、`plutil`、`lipo`、`hdiutil` 和 `ditto`：
 
 ```sh
 make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer
@@ -42,7 +42,7 @@ make GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 package-pagediff-dmg
 make GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 package-pagediff-dmg
 ```
 
-macOS 打包在所有应用文件就绪后签名，校验 plist、Mach-O 架构和完整 bundle 签名，再制作 ZIP；DMG 还会校验镜像、只读挂载并再次验证应用签名及 Applications 入口。打包回归测试在 Release 对应的打包任务中执行，本地也可运行 `python3 cmd/pagediff/packaging/package_test.py`。本地可在 macOS 检查解压 ZIP 的签名、版本及 GUI 启动，`RELEASE_TAG` 使用该包对应的发布标签：
+macOS 打包将临时 MyGo 配置和 workspace 写入输出目录下的临时目录，版本由 Makefile 的 `VERSION` 注入程序，同时写入应用元数据。MyGo 负责图标、完整应用签名和带 Applications 拖拽入口的 DMG；README 和许可文件位于 `PageDiff.app/Contents/Resources/Documentation`，随应用一起安装。ZIP 用 `ditto` 归档同一个已签名应用，保留权限及资源信息；应用包内的程序入口由 MyGo 命名为 `Contents/MacOS/PageDiff`。打包后校验 plist、Mach-O 架构和完整 bundle 签名；DMG 还会校验镜像、只读挂载并再次验证应用签名及 Applications 入口。打包回归测试在 Release 和手工 DMG 工作流中执行，本地也可运行 `python3 -B cmd/pagediff/packaging/package_test.py`。本地可在 macOS 检查解压 ZIP 的签名、版本及 GUI 启动，`RELEASE_TAG` 使用该包对应的发布标签：
 
 ```sh
 python3 cmd/pagediff/packaging/verify_macos.py \

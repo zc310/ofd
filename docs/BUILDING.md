@@ -78,7 +78,9 @@ Fontconfig，不依赖 WebKitGTK。包内包含启动菜单、图标、许可及
 Windows 使用 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer`
 （ARM64 将架构改为 `arm64`），安装器需要 NSIS。macOS 在原生系统运行
 `make GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 package-pagediff-dmg`
-（Intel 将架构改为 `amd64`），同时生成 ZIP 和 DMG；详细依赖及签名状态见
+（Intel 将架构改为 `amd64`），通过 MyGo CLI 同时生成 ZIP 和 DMG；
+CLI 版本读取 `go.mod` 的 MyGo 依赖，自动通过 `go run` 调用，版本仍由 Makefile 注入。
+README 和许可文件随应用放入 `Contents/Resources/Documentation`。详细依赖及签名状态见
 [PageDiff 说明](../cmd/pagediff/README.md#windows-和-macos)。
 
 ## 平台依赖与交叉编译

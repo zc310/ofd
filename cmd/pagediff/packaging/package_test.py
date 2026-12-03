@@ -1,5 +1,6 @@
-"""验证免安装 ZIP 的程序、执行权限和随包文档。"""
+"""验证免安装 ZIP、MyGo macOS 打包接入及随包文档。"""
 
+import json
 from pathlib import Path
 import plistlib
 import shutil
@@ -11,7 +12,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-from package import package
+from package import DOCUMENTS, ROOT, package
 from verify_macos import verify_zip
 
 
@@ -23,9 +24,20 @@ class PackageTest(unittest.TestCase):
                      patch("verify_macos.verify_mac_app"), \
                      patch("verify_macos.subprocess.run") as run, \
                      patch("verify_macos.subprocess.Popen") as popen:
-                    run.return_value = subprocess.CompletedProcess(
-                        [], 0, stdout="PageDiff v1.2.3\n",
-                    )
+                    def tool(command, **kwargs):
+                        if command[0] == "ditto":
+                            contents = Path(command[-1]) / "PageDiff.app/Contents"
+                            contents.mkdir(parents=True)
+                            (contents / "Info.plist").write_bytes(plistlib.dumps({
+                                "CFBundleExecutable": "PageDiff",
+                            }))
+                        else:
+                            self.assertEqual(Path(command[0]).name, "PageDiff")
+                        return subprocess.CompletedProcess(
+                            command, 0, stdout="PageDiff v1.2.3\n",
+                        )
+
+                    run.side_effect = tool
                     process = popen.return_value.__enter__.return_value
                     process.returncode = 1
                     process.communicate.side_effect = (
@@ -82,35 +94,64 @@ class PackageTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertFalse((work / "dist").exists())
 
-    def test_macos_archives_include_signed_bundle_and_verify_mounted_dmg(self):
+    def test_macos_mygo_build_keeps_version_documents_signature_and_verifies_dmg(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            binary = work / "binary"
-            binary.write_bytes(b"test Mach-O")
             for arch, native in (("amd64", "x86_64"), ("arm64", "arm64")):
                 with self.subTest(arch=arch):
                     output = work / f"{arch}.zip"
                     dmg = work / f"{arch}.dmg"
-                    stage = None
+                    app = None
 
                     def tool(command, **kwargs):
-                        nonlocal stage
-                        if command[0] == "iconutil":
-                            Path(command[-1]).write_bytes(b"icns")
-                        elif command[:2] == ["codesign", "--force"]:
-                            app = Path(command[-1])
-                            # 将签名放入归档，检查打包发生在完整 bundle 签名之后。
+                        nonlocal app
+                        if command[1:3] == ["work", "init"]:
+                            self.assertEqual(command[3], str(ROOT))
+                            self.assertEqual(kwargs["env"]["GOWORK"], "off")
+                        elif command[1] == "run":
+                            config_dir = Path(command[-1])
+                            config = json.loads((config_dir / "mygo.json").read_text())
+                            module = command[2]
+                            dependency = next(line.split()[1] for line in
+                                              (ROOT / "go.mod").read_text().splitlines()
+                                              if line.strip().startswith("github.com/egoist/mygo "))
+                            self.assertEqual(module, f"github.com/egoist/mygo/cmd/mygo@{dependency}")
+                            self.assertEqual(command[3:8],
+                                             ["build", "-platform", f"darwin/{arch}", "-sign", "-"])
+                            self.assertEqual(config["main"], str(ROOT / "cmd/pagediff"))
+                            self.assertEqual(config["identifier"], "io.github.zc310.pagediff")
+                            self.assertEqual(config["macos"]["minimumSystemVersion"], "13.0")
+                            self.assertEqual(config["macos"]["infoPlist"]["LSArchitecturePriority"],
+                                             [native])
+                            self.assertEqual(kwargs["env"]["GOWORK"], str(config_dir / "go.work"))
+                            self.assertEqual(kwargs["env"]["CGO_ENABLED"], "0")
+                            self.assertIn(
+                                "-X github.com/zc310/ofd/internal/version.Version=1.2.3-rc.1",
+                                kwargs["env"]["MYGO_LDFLAGS"],
+                            )
+                            built = Path(command[command.index("-o") + 1]) / f"darwin-{arch}"
+                            app = built / "PageDiff.app"
+                            executable = app / "Contents/MacOS/PageDiff"
+                            executable.parent.mkdir(parents=True)
+                            executable.write_bytes(b"test Mach-O")
+                            executable.chmod(0o755)
+                            shutil.copytree(config_dir / "resources", app / "Contents/Resources")
+                            info = {**config["macos"]["infoPlist"], "CFBundleExecutable": "PageDiff"}
+                            (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+                            # 模拟 MyGo 返回的完整签名，后续归档不得修改应用文件。
                             signature = app / "Contents/_CodeSignature"
                             signature.mkdir()
                             (signature / "CodeResources").write_bytes(b"signed resources")
-                            self.assertTrue((app / "Contents/MacOS/pagediff").is_file())
-                            self.assertTrue((app / "Contents/Resources/PageDiff.icns").is_file())
-                        elif command[:2] == ["hdiutil", "create"]:
-                            stage = Path(command[command.index("-srcfolder") + 1])
-                            Path(command[-1]).write_bytes(b"test DMG")
+                            (built / f"pagediff-1.2.3-rc.1-{arch}.dmg").write_bytes(b"MyGo DMG")
+                        elif command[0] == "ditto":
+                            with zipfile.ZipFile(command[-1], "w") as archive:
+                                for path in app.rglob("*"):
+                                    if path.is_file():
+                                        archive.write(path, path.relative_to(app.parent))
                         elif command[:2] == ["hdiutil", "attach"]:
                             mount = Path(command[command.index("-mountpoint") + 1])
-                            shutil.copytree(stage, mount, dirs_exist_ok=True, symlinks=True)
+                            shutil.copytree(app, mount / "PageDiff.app")
+                            (mount / "Applications").symlink_to("/Applications")
                         elif command[0] == "lipo":
                             # -verify_arch 后的参数均按架构解析，输入文件必须放在前面。
                             self.assertEqual(command[2:], ["-verify_arch", native])
@@ -118,28 +159,32 @@ class PackageTest(unittest.TestCase):
                         return subprocess.CompletedProcess(command, 0)
 
                     with patch("package.subprocess.run", side_effect=tool) as run:
-                        package("darwin", binary, work / "icon.png", output,
+                        package("darwin", None, work / "icon.png", output,
                                 "1.2.3-rc.1", arch, dmg)
+                    self.assertEqual(dmg.read_bytes(), b"MyGo DMG")
                     with zipfile.ZipFile(output) as archive:
                         info = plistlib.loads(archive.read("PageDiff.app/Contents/Info.plist"))
-                        self.assertEqual(info["CFBundleExecutable"], "pagediff")
-                        self.assertEqual(info["NSPrincipalClass"], "NSApplication")
-                        self.assertEqual(info["LSMinimumSystemVersion"], "13.0")
+                        self.assertEqual(info["CFBundleExecutable"], "PageDiff")
                         self.assertEqual(info["CFBundleSupportedPlatforms"], ["MacOSX"])
                         self.assertEqual(info["LSArchitecturePriority"], [native])
                         self.assertEqual(info["CFBundleVersion"], "1.2.3")
                         self.assertEqual(info["CFBundleShortVersionString"], "1.2.3")
-                        self.assertEqual(archive.read("PageDiff.app/Contents/PkgInfo"), b"APPL????")
+                        for source, name in DOCUMENTS:
+                            self.assertEqual(
+                                archive.read("PageDiff.app/Contents/Resources/Documentation/" + name),
+                                (ROOT / source).read_bytes(),
+                            )
                         self.assertEqual(
                             archive.read("PageDiff.app/Contents/_CodeSignature/CodeResources"),
                             b"signed resources",
                         )
                         self.assertEqual(
-                            archive.getinfo("PageDiff.app/Contents/MacOS/pagediff").external_attr >> 16 & 0o777,
+                            archive.getinfo("PageDiff.app/Contents/MacOS/PageDiff").external_attr >> 16 & 0o777,
                             0o755,
                         )
                     commands = [call.args[0] for call in run.call_args_list]
-                    self.assertIn(["hdiutil", "verify", str(dmg)], commands)
+                    self.assertTrue(any(command[:2] == ["hdiutil", "verify"] for command in commands))
+                    self.assertFalse(any(command[:2] == ["hdiutil", "create"] for command in commands))
                     mounted_checks = [
                         command for command in commands
                         if command[:2] == ["codesign", "--verify"]
@@ -148,25 +193,24 @@ class PackageTest(unittest.TestCase):
                     self.assertEqual(len(mounted_checks), 1)
                     self.assertEqual(commands[-1][:2], ["hdiutil", "detach"])
 
-    def test_macos_signature_failure_preserves_existing_zip(self):
+    def test_macos_mygo_build_failure_preserves_existing_archives(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            binary = work / "binary"
-            binary.write_bytes(b"test Mach-O")
             output = work / "package.zip"
             output.write_bytes(b"previous archive")
+            dmg = work / "package.dmg"
+            dmg.write_bytes(b"previous DMG")
 
             def tool(command, **kwargs):
-                if command[0] == "iconutil":
-                    Path(command[-1]).write_bytes(b"icns")
-                if command[:2] == ["codesign", "--verify"]:
+                if command[1] == "run":
                     raise subprocess.CalledProcessError(1, command)
                 return subprocess.CompletedProcess(command, 0)
 
             with patch("package.subprocess.run", side_effect=tool):
                 with self.assertRaises(subprocess.CalledProcessError):
-                    package("darwin", binary, work / "icon.png", output, "1.2.3", "arm64")
+                    package("darwin", None, work / "icon.png", output, "1.2.3", "arm64", dmg)
             self.assertEqual(output.read_bytes(), b"previous archive")
+            self.assertEqual(dmg.read_bytes(), b"previous DMG")
 
     def test_linux_and_windows_zips_include_executable_and_documentation(self):
         script = Path(__file__).with_name("package.py").resolve()

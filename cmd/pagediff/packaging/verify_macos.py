@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,8 @@ def verify_zip(archive, arch, version):
         subprocess.run(["ditto", "-x", "-k", str(archive), str(work)], check=True)
         app = work / "PageDiff.app"
         verify_mac_app(app, arch)
-        binary = app / "Contents/MacOS/pagediff"
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        binary = app / "Contents/MacOS" / info["CFBundleExecutable"]
         result = subprocess.run([str(binary), "--version"], check=True,
                                 capture_output=True, text=True, timeout=30)
         if result.stdout.strip() != "PageDiff v" + version:

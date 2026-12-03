@@ -174,14 +174,19 @@ package-pagediff-icon:
 	@mkdir -p "$(PACKAGE_DIR)/pagediff-icons"
 	GOOS=$(GOHOSTOS) GOARCH=$(shell $(GO) env GOHOSTARCH) CGO_ENABLED=0 $(GO) run ./cmd/pagediff/packaging/icon cmd/pagediff/share/io.github.zc310.pagediff.svg "$(PACKAGE_DIR)/pagediff-icons/icon.png" "$(PACKAGE_DIR)/pagediff-icons/icon.ico"
 
+ifeq ($(GOOS),darwin)
+package-pagediff-zip: package-pagediff-icon
+	@test "$(GOHOSTOS)" = darwin || { echo "macOS 应用包需要在 macOS 上制作。" >&2; exit 1; }
+	python3 cmd/pagediff/packaging/package.py --platform darwin --arch "$(GOARCH)" --go "$(GO)" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --version "$(VERSION)"
+else
 package-pagediff-zip: build-pagediff package-pagediff-icon
 	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff ZIP 支持 Linux、Windows 和 macOS。" >&2; exit 1;; esac
-	@if [ "$(GOOS)" = darwin ] && [ "$(GOHOSTOS)" != darwin ]; then echo "macOS 应用包需要在 macOS 上制作。" >&2; exit 1; fi
 	python3 cmd/pagediff/packaging/package.py --platform "$(GOOS)" --arch "$(GOARCH)" --binary "$(abspath $(BIN_DIR)/pagediff$(BIN_SUFFIX))" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --version "$(VERSION)"
+endif
 
-package-pagediff-dmg: build-pagediff package-pagediff-icon
+package-pagediff-dmg: package-pagediff-icon
 	@test "$(GOOS)" = darwin && [ "$(GOHOSTOS)" = darwin ] || { echo "PageDiff DMG 需要 macOS。" >&2; exit 1; }
-	python3 cmd/pagediff/packaging/package.py --platform darwin --arch "$(GOARCH)" --binary "$(abspath $(BIN_DIR)/pagediff)" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --dmg "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).dmg)" --version "$(VERSION)"
+	python3 cmd/pagediff/packaging/package.py --platform darwin --arch "$(GOARCH)" --go "$(GO)" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --dmg "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).dmg)" --version "$(VERSION)"
 
 package-pagediff-installer: build-pagediff package-pagediff-icon
 	@test "$(GOOS)" = windows || { echo "PageDiff 安装包需要 GOOS=windows。" >&2; exit 1; }

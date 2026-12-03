@@ -248,14 +248,19 @@ jobs:
           go install gioui.org/cmd/gogio@v0.10.3
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
+      - name: Check PageDiff macOS packaging
+        run: python3 -B cmd/pagediff/packaging/package_test.py
+
       - name: Build macOS viewer ZIP and app bundle
         run: |
           make package-viewer GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
           make package-wails GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
-          make package-pagediff-dmg GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
           gogio -target macos -arch ${{ matrix.arch }} -appid io.github.zc310.ofd \
             -icon cmd/ofd-viewer/appicon.png -ldflags "-X github.com/zc310/ofd/internal/version.Version=${RELEASE_TAG#v}" \
             -o "cmd/ofd-viewer/OFD Viewer.app" ./cmd/ofd-viewer
+
+      - name: Build and verify PageDiff DMG with MyGo
+        run: make package-pagediff-dmg GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
 
       - name: Create macOS DMG
         run: |
