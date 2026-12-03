@@ -462,9 +462,9 @@ $(VIEWER_PACKAGE): $(VIEWER) cmd/ofd-viewer/README.md
 
 package-viewer-android: $(ANDROID_VIEWER_PACKAGE)
 
-$(ANDROID_VIEWER_PACKAGE): $(ANDROID_VIEWER_SOURCES) cmd/ofd-viewer/android-icon.png
+$(ANDROID_VIEWER_PACKAGE): $(ANDROID_VIEWER_SOURCES) cmd/ofd-viewer/android-icon.png Makefile
 	@mkdir -p "$(DIST_DIR)"
-	"$(GOGIO)" -target android -name "$(ANDROID_VIEWER_NAME)" -appid "$(ANDROID_VIEWER_APP_ID)" -version "$(VIEWER_VERSION).1" -icon cmd/ofd-viewer/android-icon.png -ldflags "$(VERSION_LDFLAG)" -o "$@" ./cmd/ofd-viewer
+	"$(GOGIO)" -target android -arch arm64,amd64 -name "$(ANDROID_VIEWER_NAME)" -appid "$(ANDROID_VIEWER_APP_ID)" -version "$(VIEWER_VERSION).1" -icon cmd/ofd-viewer/android-icon.png -ldflags "$(VERSION_LDFLAG)" -o "$@" ./cmd/ofd-viewer
 
 package-viewer-android-zip: $(ANDROID_VIEWER_ZIP)
 

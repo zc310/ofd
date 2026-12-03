@@ -233,7 +233,7 @@ Wails 使用独立构建入口；Wails Android 暂不支持原生打印。
 | Windows | Windows 10/11，需要 OpenGL 图形驱动，不依赖 WebView2 | Windows 10/11，需要 WebView2 Runtime；安装包不捆绑该运行时 |
 | macOS | 最低系统版本取决于实际构建使用的 Go 工具链 | 同样受 Go 工具链限制，另需系统 WKWebView 支持界面所用的网页功能 |
 | Linux | X11/Wayland、OpenGL 及相应运行库，不依赖 GTK/WebKit | 默认 GTK4、WebKitGTK 6.0 及桌面图形环境，以 Ubuntu 24.04+ 为发行适配目标 |
-| Android | 实际要求以 Gio 构建的 APK 为准 | Android 7.0 / API 24 及以上，ARM64 / x86_64，需现代系统 WebView |
+| Android | ARM64 / x86_64，仅支持 64 位系统；最低系统版本以 Gio 构建的 APK 为准 | Android 7.0 / API 24 及以上，ARM64 / x86_64，需现代系统 WebView |
 
 正式 Windows 构建均不支持 Windows 7/8/8.1；Linux 还受构建机 glibc 和图形库版本约束。
 详细依赖与平台差异见 [Gio 阅读器说明](cmd/ofd-viewer/README.md)、

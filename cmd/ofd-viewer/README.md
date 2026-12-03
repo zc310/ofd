@@ -153,7 +153,7 @@ Linux/macOS 需要 CGO，Windows 可用 `CGO_ENABLED=0` 交叉编译。
 | `make package-viewer-linux` | DEB 和 RPM；需要 nFPM、目标平台图形开发库，可分别用 `package-viewer-deb` / `package-viewer-rpm` |
 | `make package-viewer-android` | APK；需要 gogio、Android SDK、NDK 和 JDK |
 
-32 位 Android 暂不支持 WebP 编码，WebP 图片仍可读取。
+Android APK 仅包含 ARM64 / x86_64，不支持 32 位 Android 系统。
 Android 显示名默认 `OFD Viewer`，可用
 `make -B package-viewer-android ANDROID_VIEWER_NAME="OFD 阅读器"` 更改。
 浏览器版用 `gogio -target js -o /tmp/ofd/viewer/web ./cmd/ofd-viewer` 打包，
