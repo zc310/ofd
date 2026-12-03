@@ -299,7 +299,7 @@ func LoadFontCollection(filename string, index int, style FontStyle) (*Font, err
 	return LoadFont(b, index, style)
 }
 
-var nonameFonts = 0
+var nonameFonts atomic.Uint64 //nolint:gochecknoglobals // A process-wide sequence keeps unnamed fonts unique across concurrent loads.
 
 // LoadFont loads a font from memory.
 func LoadFont(b []byte, index int, style FontStyle) (*Font, error) {
@@ -322,8 +322,7 @@ NameLoop:
 		}
 	}
 	if name == "" {
-		name = fmt.Sprintf("f%d", nonameFonts)
-		nonameFonts++
+		name = fmt.Sprintf("f%d", nonameFonts.Add(1)-1)
 	}
 
 	font := &Font{

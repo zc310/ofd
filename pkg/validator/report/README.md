@@ -1,6 +1,6 @@
 # 校验报告排版
 
-`pkg/validator/report` 使用 `pkg/creator/flow` 的默认 Material 主题将 `validator.Report` 排版为 A4 OFD，
+`pkg/validator/report` 默认使用 `pkg/creator/flow` 的 Fluent 2 主题将 `validator.Report` 排版为 A4 OFD，
 包含摘要、检查结果表格、问题明细表格、页码和章节大纲。PDF 由同一 OFD 通过
 `converter.PDF` 转换，保留可搜索文字与矢量内容；中间 OFD 保存在内存中。
 检查状态用颜色区分：未通过为红色，有警告或未完成为橙色，已通过为绿色，已跳过或未执行为灰色。
@@ -20,12 +20,15 @@ import (
 func writeReport(ctx context.Context, w io.Writer, result validator.Report) error {
     return validatorreport.RenderOFD(ctx, w, result, validatorreport.Options{
         Font: "/path/to/cjk-font.ttf",
+        Theme: "fluent2",
     })
 }
 ```
 
 `RenderPDF` 接收相同参数。`Build(ctx, result, options)` 返回已分页的
 `*creator.Document`，可供预览或进一步处理。上下文取消通过 `errors.Is` 识别。
+`Options.Theme` 支持 `fluent2`（默认）、`material`、`material2`、`material3`、`carbon` 和 `bootstrap5`；
+未知名称在加载字体和排版前返回错误。
 
 `Options.Font` 支持 TTF、OTF 和 TTC；TTC 自动选择包含中文的字体面并提取为独立字体。
 省略时自动查找常见中文系统字体。报告沿用默认主题的字号、行距、间距和配色，并按字体族查找
@@ -36,6 +39,7 @@ TrueType 与 CFF 字体均按实际使用字形子集化，CID CFF 子集保留�
 需要原始诊断字段时使用 JSON 报告。
 
 报告包独立于校验核心，创建器及 flow 的测试可以继续使用 `pkg/validator` 严格校验产物。
+通用排版和输出由公开的 [`pkg/report`](../../report/README.md) 提供，其他业务报告可直接复用。
 
 ```bash
 go test ./pkg/validator/... ./cmd/ofd-validator

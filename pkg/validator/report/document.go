@@ -7,18 +7,20 @@ import (
 	"io"
 	"strings"
 
-	reporting "github.com/zc310/ofd/internal/report"
 	"github.com/zc310/ofd/internal/version"
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/flow"
+	reporting "github.com/zc310/ofd/pkg/report"
 	"github.com/zc310/ofd/pkg/validator"
 )
 
-// Options 配置 OFD 和 PDF 共用的报告字体。
+// Options 配置 OFD 和 PDF 共用的报告字体和主题。
 type Options struct {
 	// Font 是中文 TTF、OTF 或 TTC 文件；为空时查找中文系统字体。
 	// TTC 自动选择含中文的字体面，最终嵌入独立字体。
 	Font string
+	// Theme 选择 fluent2（默认）、material、material2、material3、carbon 或 bootstrap5。
+	Theme string
 }
 
 // RenderOFD 以 flow 排版并写出带嵌入字体、页码和大纲的标准 OFD 报告。
@@ -48,7 +50,7 @@ func RenderPDF(ctx context.Context, w io.Writer, report validator.Report, option
 // Build 构建已分页的报告模型，供 OFD 输出、预览和其他标准格式转换复用。
 func Build(ctx context.Context, report validator.Report, options Options) (*creator.Document, error) {
 	b, err := reporting.New(ctx, creator.Document{ID: "validation-report", Title: "OFD 校验报告", Subject: "OFD 文件包校验",
-		Creator: "ofd-validator", CreatorVersion: version.Version, CreationDate: report.StartedAt}, options.Font)
+		Creator: "ofd-validator", CreatorVersion: version.Version, CreationDate: report.StartedAt}, options.Font, reporting.Options{Theme: options.Theme})
 	if err != nil {
 		return nil, err
 	}

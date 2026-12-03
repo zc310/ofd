@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/zc310/ofd/internal/fileutil"
-	reporting "github.com/zc310/ofd/internal/report"
+	reporting "github.com/zc310/ofd/pkg/report"
 	"github.com/zc310/ofd/pkg/validator"
 	validatorreport "github.com/zc310/ofd/pkg/validator/report"
 )
@@ -22,6 +22,8 @@ const (
 	exitUsage = 2
 )
 
+var errThemeFormat = errors.New("--theme 只能与 --format ofd 或 pdf 一起使用")
+
 type options struct {
 	input               string
 	output              string
@@ -29,6 +31,7 @@ type options struct {
 	formatSet           bool
 	mode                string
 	font                string
+	theme               string
 	maxErrors           int
 	maxInputSize        int64
 	maxFileSize         int64
@@ -158,6 +161,7 @@ func parseArgs(args []string, output io.Writer) (*options, error) {
 	flags.StringVar(&opts.format, "format", opts.format, "报告格式：text、markdown、json、ofd、pdf 或 xlsx")
 	flags.StringVar(&opts.mode, "mode", opts.mode, "校验模式：strict、compat 或 structural")
 	flags.StringVar(&opts.font, "font", "", "OFD/PDF 报告使用的中文字体文件（TTF、OTF 或 TTC）")
+	flags.StringVar(&opts.theme, "theme", "", "OFD/PDF 报告主题：fluent2（默认）、material、material2、material3、carbon 或 bootstrap5")
 	flags.IntVar(&opts.maxErrors, "max-errors", opts.maxErrors, "最多记录的校验错误数")
 	flags.Int64Var(&opts.maxInputSize, "max-input-size", opts.maxInputSize, "ZIP 原始输入数据的最大字节数")
 	flags.Int64Var(&opts.maxFileSize, "max-file-size", opts.maxFileSize, "ZIP 条目解压后的最大字节数")
@@ -216,6 +220,14 @@ func validateOptions(opts *options) error {
 	if opts.font != "" && opts.format != "pdf" && opts.format != "ofd" {
 		return errors.New("--font 只能与 --format ofd 或 pdf 一起使用")
 	}
+	if opts.theme != "" {
+		if opts.format != "pdf" && opts.format != "ofd" {
+			return errThemeFormat
+		}
+		if _, err := reporting.ThemeByName(opts.theme); err != nil {
+			return err
+		}
+	}
 	if _, err := os.Stat(opts.input); err != nil {
 		return fmt.Errorf("输入文件：%w", err)
 	}
@@ -239,9 +251,9 @@ func writeReport(opts *options, report validator.Report, stdout io.Writer) error
 	case "json":
 		err = validator.RenderJSON(output, report, opts.pretty)
 	case "pdf":
-		err = validatorreport.RenderPDF(context.Background(), output, report, validatorreport.Options{Font: opts.font})
+		err = validatorreport.RenderPDF(context.Background(), output, report, validatorreport.Options{Font: opts.font, Theme: opts.theme})
 	case "ofd":
-		err = validatorreport.RenderOFD(context.Background(), output, report, validatorreport.Options{Font: opts.font})
+		err = validatorreport.RenderOFD(context.Background(), output, report, validatorreport.Options{Font: opts.font, Theme: opts.theme})
 	case "xlsx":
 		err = validator.RenderXLSX(output, report)
 	}

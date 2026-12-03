@@ -253,6 +253,24 @@ err := r.SetTextOptions(reader.TextOptions{
 只有结果的 `Complete()` 为真时，才可依据 `Reachable` 删除其他文件。
 该检查不验证对象 ID、摘要或密码学签名，也不代替资源 ID 粒度的裁剪。
 
+## 报告排版与输出
+
+通用业务报告可导入 `github.com/zc310/ofd/pkg/report`，调用 `New(ctx, metadata, fontPath)`，
+添加标题、段落、表格和提示框后，使用 `Build()` 获取已分页的 `*creator.Document`。
+`WriteOFD(ctx, w, doc)` 和 `WritePDF(ctx, w, doc)` 可复用同一模型输出两种格式。
+`New`/`NewWithFonts` 的最后一个可选参数为 `report.Options{Theme: "material"}`；
+省略或空值默认 `fluent2`，另支持 `material2`、`material3`、`carbon` 和 `bootstrap5`。
+字体支持中文 TTF、OTF 和 TTC；空路径自动查找系统中文字体。
+完整代码见[报告库指南](../pkg/report/README.md)和[Go 示例](../pkg/report/examples_test.go)。
+`ParseFonts(regularData, boldData)` 接受内存字体，`LoadFonts(fontPath)` 从文件加载；
+两者返回的字体集可供多次 `NewWithFonts(ctx, metadata, fonts)` 调用共享，适合 `go:embed` 和批量报告。
+
+已有分析结果可调用 `analyzer.RenderOFD/RenderPDF`；校验结果使用
+[`pkg/validator/report`](../pkg/validator/report/README.md) 的 `RenderOFD/RenderPDF`。
+对应的 `analyzer.DocumentOptions.Theme` 和 `validatorreport.Options.Theme` 接受相同的主题名称。
+需要控制分析报告输出的上下文时，先调用 `analyzer.BuildReport(ctx, result, options)`，
+再使用 `report.WriteOFD/WritePDF`。输出写入器由调用方关闭；出错或取消时丢弃部分产物。
+
 ## OFD 加解密
 
 `pkg/crypt` 的 `Inspect/Encrypt/Decrypt/Open` 提供 GM/T 0099—2020 元数据检查、

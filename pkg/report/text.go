@@ -2,7 +2,9 @@ package report
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -12,17 +14,41 @@ import (
 	"golang.org/x/image/font/sfnt"
 )
 
+var (
+	errUninitializedFont = errors.New("报告字体未初始化，请使用 LoadFont 加载字体")
+	errTextDimensions    = errors.New("报告文字字号和可用宽度必须为有限正数")
+)
+
+func positiveFinite(value float64) bool {
+	return value > 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
 // PrepareText 将控制字符、非法 XML 字符和缺字转义为可见文本。
 // 仅当 UAX #14 的不可断片段超过整行时按字素补硬换行，不向文字层插入零宽字符。
+// size 以磅计，width 以毫米计，二者须为有限正数；ctx 和已加载的字体面不得为空。
 func (f Font) PrepareText(ctx context.Context, text string, size, width float64) (string, error) {
+	if ctx == nil {
+		return "", errNilContext
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if f.Face == nil {
+		return "", errUninitializedFont
+	}
+	if !positiveFinite(size) || !positiveFinite(width) {
+		return "", errTextDimensions
+	}
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	var clean strings.Builder
 	var buffer sfnt.Buffer
+	nextCheck := 0
 	for i, r := range text {
-		if i%1024 == 0 {
+		if i >= nextCheck {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
+			nextCheck = i + 1024
 		}
 		if r == '\n' {
 			clean.WriteRune(r)
@@ -48,7 +74,12 @@ func (f Font) PrepareText(ctx context.Context, text string, size, width float64)
 	}
 	measure := func(text []rune) (float64, error) {
 		w := 0.0
-		for _, r := range text {
+		for i, r := range text {
+			if i%1024 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, err
+				}
+			}
 			if r == '\n' {
 				continue
 			}
@@ -89,6 +120,9 @@ func (f Font) PrepareText(ctx context.Context, text string, size, width float64)
 			iterator := graphemes.GraphemeIterator()
 			used, skipTo := 0.0, 0
 			for iterator.Next() {
+				if err := ctx.Err(); err != nil {
+					return "", err
+				}
 				grapheme := iterator.Grapheme()
 				if grapheme.Offset < skipTo {
 					continue

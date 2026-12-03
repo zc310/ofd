@@ -12,6 +12,7 @@
 - PDF 目的地的 XYZ 缩放倍率不做毫米到点的换算（ISO 32000-1 §12.3.2 表151）。
 - 导入路径改为 `github.com/zc310/ofd/internal/thirdparty/canvas`，统一使用 OFD 的模块依赖。
 - 字体解析统一使用相邻的 `internal/thirdparty/font`，不依赖外部 font 模块。
+- 无名字体使用原子计数分配唯一名称，支持多个报告并发生成 PDF。
 - 系统字体匹配保留 TTC/OTC 字体面索引和原生样式；旧版磁盘字体索引自动重建。
   `LoadSystemFont` 返回实际原生样式，`FontFamily.LoadSystemFont` 也按原生样式入槽；
   请求 Bold 而仅匹配到 Regular 时，后续 `Face(..., FontBold)` 会合成粗体，不把正体冒充原生粗体。

@@ -16,6 +16,7 @@ import (
 func calloutTestBuilder(ctx context.Context, t *testing.T) *Builder {
 	t.Helper()
 	opts := flow.DefaultOptions()
+	opts.Theme = flow.Fluent2Theme()
 	opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft = 18, 18, 18, 18
 	opts.GenerateOutlines = true
 	fonts := make(map[string]Font)

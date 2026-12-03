@@ -125,6 +125,11 @@ GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内�
 | Linux 桌面集成 | [ofd-thumbnailer](cmd/ofd-thumbnailer/README.md)：OFD 首页及 ZIP 包内图片缩略图，提供 ZIP、DEB 和 RPM 安装包。 |
 
 校验器与分析器均支持文本、Markdown、JSON、OFD、PDF 和 XLSX 报告；未执行的检查不代表通过。
+Go 项目可调用各自的报告接口；通用业务报告可直接使用 [`pkg/report`](pkg/report/README.md)
+排版并输出 OFD/PDF，默认采用 Fluent 2 主题，复用相同的字体处理、分页、表格和页码。
+可通过 `report.Options.Theme` 或命令行 `--theme` 选择 `material`、`material2`、`material3`、
+`fluent2`、`carbon` 和 `bootstrap5`；分析、校验报告选项也提供 `Theme` 字段。
+支持内存中的嵌入字体；批量报告可通过 `LoadFonts`/`ParseFonts` 和 `NewWithFonts` 复用已加载字体。
 证照标引的清单写法与校验开关见 [创建示例](cmd/ofd-creator/README.md#电子证照标引入口)，
 元数据格式或数学验签通过不代表证照业务可信，仍需信任、吊销证据与机构角色授权。
 
@@ -184,6 +189,8 @@ func main() {
 | 按页渲染、文字、搜索与导航 | [`pkg/reader`](https://pkg.go.dev/github.com/zc310/ofd/pkg/reader)、[接入示例](docs/GO-API.md#接入按页阅读接口) |
 | 创建 OFD 与流式写出 | [`pkg/creator` 库指南](pkg/creator/README.md) |
 | 自动排版、主题与提示框 | [`pkg/creator/flow` 流式创作](pkg/creator/flow/README.md) |
+| 通用业务报告与 OFD/PDF 输出 | [`pkg/report` 库指南](pkg/report/README.md)、[Go 示例](pkg/report/examples_test.go) |
+| 分析与校验报告 | `analyzer.RenderOFD/RenderPDF`、[`pkg/validator/report`](pkg/validator/report/README.md) |
 | 合并、拼页、重排与拆分 | [`pkg/creator/merge`](https://pkg.go.dev/github.com/zc310/ofd/pkg/creator/merge)、[`pkg/creator/split`](pkg/creator/split/README.md)、[合并与选页说明](cmd/ofd-creator/README.md#合并多个-ofd) |
 | 条目编辑与水印 | [`pkg/creator/replace`](https://pkg.go.dev/github.com/zc310/ofd/pkg/creator/replace)、[`pkg/creator/watermark`](https://pkg.go.dev/github.com/zc310/ofd/pkg/creator/watermark) |
 | 签署、生成印章和验证 | [`pkg/sign` 库指南](pkg/sign/README.md) |

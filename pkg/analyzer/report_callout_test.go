@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/zc310/ofd/internal/crypt"
-	reporting "github.com/zc310/ofd/internal/report"
 	"github.com/zc310/ofd/pkg/creator"
+	reporting "github.com/zc310/ofd/pkg/report"
 )
 
 func TestAnalysisReportCalloutDistinguishesExecutionFromFindings(t *testing.T) {

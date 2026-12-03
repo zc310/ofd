@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,11 +14,62 @@ import (
 	"golang.org/x/image/font/sfnt"
 )
 
+var (
+	errNoChineseFont = errors.New("未找到可用于 OFD/PDF 报告的中文字体，请指定 TTF、OTF 或 TTC 字体路径")
+	errNoFontFace    = errors.New("字体集合中没有匹配的中文字体面")
+	errNoChinese     = errors.New("字体不包含可用的中文字符")
+	errFontFamily    = errors.New("字体族不匹配")
+	errNotBold       = errors.New("字体不是实际粗体字体面")
+)
+
 // Font 是排版度量与嵌入共用的字体快照。
 type Font struct {
+	// Data 是可独立嵌入的字体数据。
 	Data []byte
+	// Face 是与 Data 对应、供文字度量使用的字体面。
 	Face *sfnt.Font
 	path string
+}
+
+// Fonts 保存可复用的报告字体。通过 LoadFonts 或 ParseFonts 创建后可供多个报告并发使用。
+// 创建报告后不得修改 Builder.Document.Options.Fonts 中共享的字体数据。
+type Fonts struct {
+	regular Font
+	bold    Font
+}
+
+// LoadFonts 一次加载常规字体及可用的同族实际粗体，供多次 NewWithFonts 调用复用。
+// path 为空时自动查找中文系统字体，粗体选择规则与 New 相同。
+func LoadFonts(path string) (*Fonts, error) {
+	regular, err := LoadFont(path)
+	if err != nil {
+		return nil, err
+	}
+	bold, _ := loadBoldFont(regular)
+	return &Fonts{regular: regular, bold: bold}, nil
+}
+
+// ParseFonts 从内存中的 TTF、OTF 或 TTC 创建可复用的报告字体，并复制输入数据。
+// regular 必须包含中文；bold 为空时标题沿用常规字体，否则须为同族实际粗体。
+// TTC 自动选择匹配的中文字体面。本函数不读取文件或查找系统字体。
+func ParseFonts(regular, bold []byte) (*Fonts, error) {
+	f, err := parseFontFamilyFaceIndex(bytes.Clone(regular), "", false, -1)
+	if err != nil {
+		return nil, fmt.Errorf("解析报告常规字体: %w", err)
+	}
+	fonts := &Fonts{regular: f}
+	if len(bold) == 0 {
+		return fonts, nil
+	}
+	family := fontFamily(f.Face)
+	if family == "" {
+		return nil, errFontFamily
+	}
+	fonts.bold, err = parseFontFamilyFaceIndex(bytes.Clone(bold), family, true, -1)
+	if err != nil {
+		return nil, fmt.Errorf("解析报告粗体字体: %w", err)
+	}
+	return fonts, nil
 }
 
 // LoadFont 加载显式字体或自动查找中文系统字体。
@@ -41,7 +93,7 @@ func LoadFont(explicit string) (Font, error) {
 			return f, nil
 		}
 	}
-	return Font{}, fmt.Errorf("未找到可用于 OFD/PDF 报告的中文字体，请通过 --font 指定 TTF、OTF 或 TTC 文件")
+	return Font{}, errNoChineseFont
 }
 
 func loadFontFile(path string) (Font, error) {
@@ -113,6 +165,15 @@ func loadFontFamilyFaceIndex(path, family string, bold bool, index int) (Font, e
 	if err != nil {
 		return Font{}, err
 	}
+	f, err := parseFontFamilyFaceIndex(data, family, bold, index)
+	if err != nil {
+		return Font{}, err
+	}
+	f.path = path
+	return f, nil
+}
+
+func parseFontFamilyFaceIndex(data []byte, family string, bold bool, index int) (Font, error) {
 	if bytes.HasPrefix(data, []byte("ttcf")) {
 		collection, err := sfnt.ParseCollection(data)
 		if err != nil {
@@ -141,7 +202,7 @@ func loadFontFamilyFaceIndex(path, family string, bold bool, index int) (Font, e
 			}
 		}
 		if !selected {
-			return Font{}, fmt.Errorf("字体集合中没有匹配的中文字体面")
+			return Font{}, errNoFontFace
 		}
 	}
 	face, parseErr := sfnt.Parse(data)
@@ -155,15 +216,15 @@ func loadFontFamilyFaceIndex(path, family string, bold bool, index int) (Font, e
 		return Font{}, parseErr
 	}
 	if !supportsChinese(face) {
-		return Font{}, fmt.Errorf("字体不包含可用的中文字符")
+		return Font{}, errNoChinese
 	}
 	if family != "" && !strings.EqualFold(fontFamily(face), family) {
-		return Font{}, fmt.Errorf("字体族与 %q 不匹配", family)
+		return Font{}, fmt.Errorf("%w: %q", errFontFamily, family)
 	}
 	if bold && !isBoldFont(data) {
-		return Font{}, fmt.Errorf("字体不是实际粗体字体面")
+		return Font{}, errNotBold
 	}
-	return Font{Data: data, Face: face, path: path}, nil
+	return Font{Data: data, Face: face}, nil
 }
 
 func supportsChinese(face *sfnt.Font) bool {

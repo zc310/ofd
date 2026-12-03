@@ -27,8 +27,8 @@ func reportTestChineseFont(t *testing.T, data []byte, weight uint16) []byte {
 		// 避免元数据扫描按 BOLD 位把 600 面提升为 700。
 		be.PutUint16(face.Tables["OS/2"][62:], be.Uint16(face.Tables["OS/2"][62:])&^0x20)
 	}
-	mappings := make([]fontrepair.GlyphMapping, 0, 6)
-	for _, r := range "中文校验报告" {
+	mappings := make([]fontrepair.GlyphMapping, 0, 9)
+	for _, r := range "中文校验报告第页共" {
 		mappings = append(mappings, fontrepair.GlyphMapping{Rune: r, Glyph: face.GlyphIndex('A')})
 	}
 	data, err = fontrepair.RepairWithGlyphs(face.Write(), mappings)

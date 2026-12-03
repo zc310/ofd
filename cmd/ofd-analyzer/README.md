@@ -76,6 +76,7 @@ ofd-analyzer --format text -o report.txt document.ofd
 ofd-analyzer --format markdown -o report.md document.ofd
 ofd-analyzer --format ofd --font /path/to/cjk-font.ttf -o report.ofd document.ofd
 ofd-analyzer --format pdf --font /path/to/font.ttf -o report.pdf document.ofd
+ofd-analyzer --theme material --font /path/to/cjk-font.ttf -o report.pdf document.ofd
 ofd-analyzer --format xlsx -o report.xlsx document.ofd
 
 # 未指定 --format 时，根据输出文件扩展名自动选择格式
@@ -107,6 +108,7 @@ ofd-validator --mode strict document.ofd
 | `-o`, `--output PATH`            | 标准输出 | 报告输出路径，使用 `-` 输出到标准输出                   |
 | `--format FORMAT`                | `text`   | 报告格式：`text`、`markdown`、`json`、`ofd`、`pdf` 或 `xlsx`；未显式指定时可根据输出扩展名自动推断 |
 | `--font PATH`                    | 自动     | OFD/PDF 报告使用的中文 TTF、OTF 或 TTC 字体文件 |
+| `--theme NAME`                   | `fluent2` | OFD/PDF 主题：`fluent2`、`material`、`material2`、`material3`、`carbon` 或 `bootstrap5` |
 | `--signature-uid ID`             | 空       | SM2 签名用户标识；为空时使用默认 UID                    |
 | `--signature-format`             | 自动     | SM2 签名值格式：`auto`、`der` 或 `raw`                  |
 | `--signature-roots`              | 空       | PEM 信任根文件；指定后执行证书链校验                    |
@@ -163,7 +165,7 @@ analyzer 负责结构盘点、资源依赖审计和风险诊断，**不执行 XS
 `package` 完成仅表示入口读取和包统计完成，不能据此宣称 ZIP/OFD 完全合规。
 模板、复合图元、Pattern 内部对象的展开范围仍遵循下文约定；未观测到资源引用不代表可安全删除。
 
-OFD/PDF 使用与校验报告共用的 flow 默认 Material 主题，包含 A4 分页、重复表头、章节大纲和
+OFD/PDF 默认使用与校验报告共用的 flow Fluent 2 主题，包含 A4 分页、重复表头、章节大纲和
 「第 N 页 / 共 M 页」页脚。PDF 从内存中的 OFD 转换，保留可搜索文字与矢量内容。
 分析状态与错误/警告数量在报告前部以带矢量图标和左色条的提示框展示：完成且无诊断错误或警告为信息提示，含警告或分析不完整为橙色，失败或含错误为红色；分析完成不代表文档无问题。
 结论摘要保留编号表格；加密未解锁的范围限制和检查阶段的执行状态说明也使用提示框。
@@ -183,10 +185,15 @@ OFD/PDF 末尾的警告和错误仅补充未被同级结构化诊断覆盖的消
 含中文的字体面。TrueType 和 CFF 均按实际使用字形子集化。长路径自动换行，控制字符、非法 XML
 字符和缺字用可见 Unicode 转义展示。缺少中文字体时，OFD/PDF 输出会报错。
 标题和表头自动选择同族的实际粗体字体面；同族粗体不可用时沿用常规字体。
+可通过 `--theme` 选择其他主题，适用于显式格式或按输出扩展名推断的 OFD/PDF。
+未知主题或在其他报告格式中指定 `--theme` 会在分析前返回参数错误（退出码 `2`）。
 
 Go 调用可使用 `analyzer.RenderOFD(writer, result, analyzer.DocumentOptions{Font: fontPath})`、
 `analyzer.RenderPDF(writer, result, analyzer.PDFOptions{Font: fontPath})`，或用
 `analyzer.BuildReport(ctx, result, options)` 获取已分页的 `creator.Document` 模型。
+`DocumentOptions.Theme` 和 `PDFOptions.Theme` 与 `--theme` 使用相同名称，空值默认 `fluent2`。
+其他业务报告可直接导入 [`pkg/report`](../../pkg/report/README.md)，复用相同的
+标题、段落、表格、提示框、字体处理和 OFD/PDF 输出；无需调用命令行。
 
 签名报告新增 `validation`，包含完整验证状态 `valid`、`invalid` 或 `incomplete`，
 以及逐项 `checks`（`code`、`status`、`message`）；文本、Markdown、OFD、PDF 和 XLSX

@@ -14,8 +14,8 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/zc310/ofd/internal/parser"
-	reporting "github.com/zc310/ofd/internal/report"
 	"github.com/zc310/ofd/pkg/creator"
+	reporting "github.com/zc310/ofd/pkg/report"
 	"github.com/zc310/ofd/pkg/validator"
 	"golang.org/x/image/font/sfnt"
 )

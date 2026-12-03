@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	reporting "github.com/zc310/ofd/internal/report"
 	"github.com/zc310/ofd/pkg/creator"
+	reporting "github.com/zc310/ofd/pkg/report"
 	"github.com/zc310/ofd/pkg/validator"
 )
 

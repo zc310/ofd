@@ -8,15 +8,17 @@ import (
 	"strings"
 	"time"
 
-	reporting "github.com/zc310/ofd/internal/report"
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/flow"
+	reporting "github.com/zc310/ofd/pkg/report"
 )
 
-// DocumentOptions 配置 OFD/PDF 分析报告使用的字体。
+// DocumentOptions 配置 OFD/PDF 分析报告使用的字体和主题。
 type DocumentOptions struct {
 	// Font 是中文 TTF、OTF 或 TTC 文件；为空时自动查找中文系统字体。
 	Font string
+	// Theme 选择 fluent2（默认）、material、material2、material3、carbon 或 bootstrap5。
+	Theme string
 }
 
 // PDFOptions 是 DocumentOptions 的别名，原有 PDF 调用方式保持有效。
@@ -51,7 +53,7 @@ func RenderPDF(writer io.Writer, report Report, options PDFOptions) error {
 // BuildReport 返回已分页的报告模型，供标准文档输出或预览复用。
 func BuildReport(ctx context.Context, report Report, options DocumentOptions) (*creator.Document, error) {
 	b, err := reporting.New(ctx, creator.Document{ID: "analysis-report", Title: "OFD 分析报告", Subject: "OFD 文档结构分析报告",
-		Creator: "ofd-analyzer", CreatorVersion: ToolVersion}, options.Font)
+		Creator: "ofd-analyzer", CreatorVersion: ToolVersion}, options.Font, reporting.Options{Theme: options.Theme})
 	if err != nil {
 		return nil, err
 	}

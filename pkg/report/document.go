@@ -1,4 +1,5 @@
-// Package report 提供报告格式推断、flow 排版、字体加载与标准文档输出。
+// Package report 提供通用报告排版、字体加载与 OFD/PDF 输出。
+// 可用于业务报告，也供 analyzer 和 validator 的报告复用。
 package report
 
 import (
@@ -14,10 +15,24 @@ import (
 	"github.com/zc310/ofd/pkg/creator/flow"
 )
 
+// Width 是默认 A4 报告的版心宽度，单位为毫米。
 const Width = 174.0
 
-var errFontNotRegistered = errors.New("报告字体未注册")
+var (
+	errFontNotRegistered  = errors.New("报告字体未注册")
+	errNilContext         = errors.New("context 不能为空")
+	errHeadingLevel       = errors.New("报告标题级别必须为 1 到 6")
+	errTableWidths        = errors.New("报告表格列宽与表头数量不一致")
+	errTableColumnWidth   = errors.New("报告表格列宽必须为大于 3mm 的有限数")
+	errTableCells         = errors.New("报告表格行与表头列数不一致")
+	errNilWriteArgument   = errors.New("报告上下文、输出和文档不能为空")
+	errNilPDFWriter       = errors.New("PDF 输出写入器为空")
+	errUninitializedFonts = errors.New("报告字体集未初始化，请使用 LoadFonts 或 ParseFonts 创建")
+)
 
+// 默认报告配色，供段落、标题和表格单元格复用。
+//
+//nolint:gochecknoglobals // 公共配色需供调用方在标题、段落和表格间复用。
 var (
 	Ink    = creator.Color{R: 35, G: 48, B: 62}
 	Muted  = creator.Color{R: 91, G: 104, B: 117}
@@ -30,35 +45,65 @@ var (
 // Builder 累积报告内容，Build 统一返回文字准备或分页错误。
 type Builder struct {
 	Document *flow.Document
-	ctx      context.Context
+	ctx      context.Context //nolint:containedctx // Builder 在内容准备和最终分页时共用创建时的上下文。
 	fonts    map[string]Font
 	err      error
 }
 
-// New 基于 flow 默认 Material 主题创建 A4、18mm 页边距、中文页码和章节大纲的报告。
-func New(ctx context.Context, metadata creator.Document, fontPath string) (*Builder, error) {
+// New 创建 A4、18mm 页边距、中文页码和章节大纲的报告，默认使用 Fluent 2。
+// options 可省略或指定一组排版选项。
+func New(ctx context.Context, metadata creator.Document, fontPath string, options ...Options) (*Builder, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("context 不能为空")
+		return nil, errNilContext
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f, err := LoadFont(fontPath)
+	theme, err := configuredTheme(options)
+	if err != nil {
+		return nil, err
+	}
+	fonts, err := LoadFonts(fontPath)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if err != nil {
 		return nil, err
 	}
+	return newWithFonts(ctx, metadata, fonts, theme)
+}
+
+// NewWithFonts 使用已加载的字体创建与 New 相同版式的报告，不再读取或解析字体。
+// fonts 可由多个报告复用，每次调用返回独立的 Builder；ctx 和已初始化的 fonts 不得为空。
+func NewWithFonts(ctx context.Context, metadata creator.Document, fonts *Fonts, options ...Options) (*Builder, error) {
+	if ctx == nil {
+		return nil, errNilContext
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	theme, err := configuredTheme(options)
+	if err != nil {
+		return nil, err
+	}
+	return newWithFonts(ctx, metadata, fonts, theme)
+}
+
+func newWithFonts(ctx context.Context, metadata creator.Document, fonts *Fonts, theme flow.Theme) (*Builder, error) {
+	if fonts == nil || fonts.regular.Face == nil {
+		return nil, errUninitializedFonts
+	}
+	f := fonts.regular
 	opts := flow.DefaultOptions()
+	opts.Theme = theme
 	opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft = 18, 18, 18, 18
 	opts.Fonts = []creator.Font{{Name: "Flow-Regular", Data: f.Data}}
 	opts.BoldFont, opts.ItalicFont, opts.BoldItalicFont = "", "", ""
-	fonts := map[string]Font{"Flow-Regular": f}
-	if bold, ok := loadBoldFont(f); ok {
+	registered := map[string]Font{"Flow-Regular": f}
+	if bold := fonts.bold; bold.Face != nil {
 		opts.Fonts = append(opts.Fonts, creator.Font{Name: "Flow-Bold", Data: bold.Data, Bold: true})
 		opts.BoldFont = "Flow-Bold"
-		fonts["Flow-Bold"] = bold
+		registered["Flow-Bold"] = bold
 	} else {
 		// 没有同族粗体时，沿用实际常规字体；主题的字号、间距和配色保持默认。
 		for i := range opts.Theme.Headings {
@@ -69,7 +114,7 @@ func New(ctx context.Context, metadata creator.Document, fontPath string) (*Buil
 	opts.Footer = "第 {page} 页 / 共 {pages} 页"
 	doc := flow.New(opts)
 	doc.Metadata = metadata
-	return &Builder{Document: doc, ctx: ctx, fonts: fonts}, nil
+	return &Builder{Document: doc, ctx: ctx, fonts: registered}, nil
 }
 
 // Paragraph 添加可跨页的正文段落，color 为空时使用正文颜色。
@@ -133,8 +178,11 @@ func (b *Builder) Callout(variant, title, text string) {
 
 // Heading 添加标题及其大纲，color 为空时使用标题颜色。
 func (b *Builder) Heading(level int, text string, color *creator.Color) {
+	if b.err != nil {
+		return
+	}
 	if level < 1 || level > 6 {
-		b.err = fmt.Errorf("报告标题级别必须为 1 到 6")
+		b.err = errHeadingLevel
 		return
 	}
 	style := b.Document.Options.Theme.Headings[level-1]
@@ -151,7 +199,7 @@ func (b *Builder) Block(kind string, level int, text string, style flow.TextStyl
 	}
 	font, ok := b.fonts[style.Font]
 	if !ok {
-		b.err = fmt.Errorf("报告字体 %q 未注册", style.Font)
+		b.err = fmt.Errorf("%w: %q", errFontNotRegistered, style.Font)
 		return
 	}
 	prepared, err := font.PrepareText(b.ctx, text, style.Size, Width)
@@ -170,16 +218,23 @@ type TableOptions struct {
 	ColumnAlign []string
 }
 
-// Table 添加带重复表头的网格表格；列宽包含单元格四周 1.5mm 的内边距。
+// Table 添加带重复表头的网格表格；列宽包含单元格四周 1.5mm 的内边距，须大于 3mm。
+// 列宽与单元格文字样式在添加时复制，后续复用这些入参不影响已准备的文字。
 func (b *Builder) Table(headers []string, rows [][]flow.TableCell, widths []float64, options ...TableOptions) {
 	if b.err != nil {
 		return
 	}
 	if len(headers) == 0 || len(headers) != len(widths) {
-		b.err = fmt.Errorf("报告表格列宽与表头数量不一致")
+		b.err = errTableWidths
 		return
 	}
-	table := flow.Table{HeaderRows: 1, ColumnWidths: widths}
+	for i, width := range widths {
+		if !positiveFinite(width - 3) {
+			b.err = fmt.Errorf("%w: 第 %d 列为 %gmm", errTableColumnWidth, i+1, width)
+			return
+		}
+	}
+	table := flow.Table{HeaderRows: 1, ColumnWidths: append([]float64(nil), widths...)}
 	if len(options) > 0 {
 		table.SplitRows = options[0].SplitRows
 	}
@@ -190,18 +245,20 @@ func (b *Builder) Table(headers []string, rows [][]flow.TableCell, widths []floa
 	all := append([][]flow.TableCell{header}, rows...)
 	for r, row := range all {
 		if len(row) != len(headers) {
-			b.err = fmt.Errorf("报告表格行与表头列数不一致")
+			b.err = errTableCells
 			return
 		}
 		cells := append([]flow.TableCell(nil), row...)
 		for i := range cells {
-			if len(options) > 0 && i < len(options[0].ColumnAlign) && options[0].ColumnAlign[i] != "" {
-				style := flow.TextStyle{}
-				if cells[i].Style != nil {
-					style = *cells[i].Style
-				}
-				style.Align = options[0].ColumnAlign[i]
+			if cells[i].Style != nil {
+				style := *cells[i].Style
 				cells[i].Style = &style
+			}
+			if len(options) > 0 && i < len(options[0].ColumnAlign) && options[0].ColumnAlign[i] != "" {
+				if cells[i].Style == nil {
+					cells[i].Style = &flow.TextStyle{}
+				}
+				cells[i].Style.Align = options[0].ColumnAlign[i]
 			}
 			size := b.Document.Options.Theme.Table.Size
 			name := b.Document.Options.Theme.Table.Font
@@ -216,7 +273,7 @@ func (b *Builder) Table(headers []string, rows [][]flow.TableCell, widths []floa
 			}
 			font, ok := b.fonts[name]
 			if !ok {
-				b.err = fmt.Errorf("报告字体 %q 未注册", name)
+				b.err = fmt.Errorf("%w: %q", errFontNotRegistered, name)
 				return
 			}
 			prepared, err := font.PrepareText(b.ctx, cells[i].Text, size, widths[i]-3)
@@ -242,7 +299,7 @@ func (b *Builder) Build() (*creator.Document, error) {
 // WriteOFD 将已分页模型写出，按实际使用字形子集化嵌入字体。
 func WriteOFD(ctx context.Context, w io.Writer, document *creator.Document) error {
 	if ctx == nil || w == nil || document == nil {
-		return fmt.Errorf("报告上下文、输出和文档不能为空")
+		return errNilWriteArgument
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -257,7 +314,7 @@ func WriteOFD(ctx context.Context, w io.Writer, document *creator.Document) erro
 // WritePDF 先在内存中生成 OFD，再转换为可搜索的矢量 PDF。
 func WritePDF(ctx context.Context, w io.Writer, document *creator.Document) error {
 	if w == nil {
-		return fmt.Errorf("PDF 输出写入器为空")
+		return errNilPDFWriter
 	}
 	var ofd bytes.Buffer
 	if err := WriteOFD(ctx, &ofd, document); err != nil {

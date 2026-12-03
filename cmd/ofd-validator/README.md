@@ -59,7 +59,7 @@ JSON、OFD、PDF 或 XLSX 报告。它适合文档排查、兼容性检查、问
 - 可扫描未被主引用链直接引用的 OFD 命名空间 XML；外部命名空间 XML 内容不会参与 OFD
   引用和语义检查。
 - 输出中文文本、Markdown、JSON、OFD、PDF 和 XLSX 报告。
-- OFD/PDF 共用 flow 默认 Material 主题，嵌入中文字体，支持章节大纲和跨页表格，每页底部显示页码，例如 `第 1 页 / 共 3 页`。
+- OFD/PDF 默认共用 flow Fluent 2 主题，嵌入中文字体，支持章节大纲和跨页表格，每页底部显示页码，例如 `第 1 页 / 共 3 页`。
 - OFD/PDF 的校验状态使用带矢量图标和左色条的提示框：通过为绿色，含警告或检查不完整为橙色，失败为红色；提示框说明本次检查范围，未执行项不代表通过。
 - OFD/PDF 的问题明细以四列表格展示序号、级别／阶段、文件／XML 路径及问题说明，前两列水平居中；长明细可跨页续排并重复表头，说明包含代码、依据和提示。
 
@@ -125,6 +125,7 @@ ofd-validator -o report.txt document.ofd
 
 # 输出 PDF 报告；字体必须支持中文
 ofd-validator --format pdf --font /path/to/cjk-font.ttf -o report.pdf document.ofd
+ofd-validator --theme material --font /path/to/cjk-font.ttf -o report.pdf document.ofd
 
 # 输出 OFD 报告，也可根据 .ofd 扩展名自动选择格式
 ofd-validator --font /path/to/cjk-font.ttf -o report.ofd document.ofd
@@ -172,6 +173,7 @@ Go 调用方可将 `crypt.Open` 的视图传给新增 `Validator.Validate(ctx, v
 | `--mode strict\|compat\|structural`  | `strict`    | 校验模式                                               |
 | `-o`, `--output PATH`                | 标准输出    | 报告输出路径，使用 `-` 输出到标准输出                  |
 | `--font PATH`                        | 自动查找    | OFD/PDF 使用的中文 TTF、OTF 或 TTC 字体文件 |
+| `--theme NAME`                       | `fluent2`   | OFD/PDF 主题：`fluent2`、`material`、`material2`、`material3`、`carbon` 或 `bootstrap5` |
 | `--pretty`                           | 关闭        | 缩进 JSON 输出                                         |
 | `--skip-xsd`                         | 关闭        | 跳过 XSD 校验                                          |
 | `--no-digest`                        | 关闭        | 跳过签名摘要校验                                       |
@@ -272,6 +274,11 @@ TrueType 和 CFF 字体均按实际使用字形子集化，避免嵌入完整字
 标题和表头自动选择同族的实际粗体字体面；同族粗体不可用时沿用常规字体。
 诊断中的控制字符、非法 XML 字符和缺字用可见 Unicode 转义表示，过长路径和连续字符串自动换行。
 原始诊断字段可从 JSON 报告取得。Go 接口见 [报告排版包](../../pkg/validator/report/README.md)。
+`--theme` 可切换主题，适用于显式格式或按输出扩展名推断的 OFD/PDF。
+未知主题或在其他报告格式中指定 `--theme` 会在校验前返回参数错误（退出码 `2`）。
+Go API 对应 `validatorreport.Options.Theme`，空值默认 `fluent2`。
+其他业务报告可使用公开的 [`pkg/report`](../../pkg/report/README.md)，复用相同的
+排版、字体处理及 OFD/PDF 输出能力。
 
 未显式指定 `--format` 时，输出文件扩展名 `.txt`、`.md`/`.markdown`、`.json`、`.ofd`、`.pdf` 和 `.xlsx`
 分别对应 `text`、`markdown`、`json`、`ofd`、`pdf` 和 `xlsx`；显式指定的格式优先。标准输出、无扩展名或

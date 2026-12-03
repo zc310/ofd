@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/zc310/ofd/internal/fileutil"
-	reporting "github.com/zc310/ofd/internal/report"
 	"github.com/zc310/ofd/pkg/analyzer"
+	reporting "github.com/zc310/ofd/pkg/report"
 )
 
 const (
@@ -21,12 +21,15 @@ const (
 	exitUsage  = 2
 )
 
+var errThemeFormat = errors.New("--theme 只能与 --format ofd 或 pdf 一起使用")
+
 type options struct {
 	input            string
 	output           string
 	format           string
 	formatSet        bool
 	font             string
+	theme            string
 	signatureUID     string
 	signatureFormat  string
 	signatureRoots   string
@@ -153,6 +156,7 @@ func parseArgs(args []string, output io.Writer) (*options, error) {
 	flags.StringVarP(&opts.output, "output", "o", "", "报告输出路径；使用 - 输出到标准输出")
 	flags.StringVar(&opts.format, "format", opts.format, "报告格式：text、markdown、json、ofd、pdf 或 xlsx；默认为 text")
 	flags.StringVar(&opts.font, "font", "", "OFD/PDF 报告使用的中文字体文件（TTF、OTF 或 TTC）")
+	flags.StringVar(&opts.theme, "theme", "", "OFD/PDF 报告主题：fluent2（默认）、material、material2、material3、carbon 或 bootstrap5")
 	flags.StringVar(&opts.signatureUID, "signature-uid", "", "SM2 签名用户标识")
 	flags.StringVar(&opts.signatureFormat, "signature-format", "", "SM2 签名值格式：auto、der 或 raw")
 	flags.StringVar(&opts.signatureRoots, "signature-roots", "", "签名证书链校验使用的 PEM 信任根文件")
@@ -191,6 +195,14 @@ func validateOptions(opts *options) error {
 	}
 	if opts.font != "" && opts.format != "pdf" && opts.format != "ofd" {
 		return errors.New("--font 只能与 --format ofd 或 pdf 一起使用")
+	}
+	if opts.theme != "" {
+		if opts.format != "pdf" && opts.format != "ofd" {
+			return errThemeFormat
+		}
+		if _, err := reporting.ThemeByName(opts.theme); err != nil {
+			return err
+		}
 	}
 	if opts.signatureFormat != "" {
 		switch strings.ToLower(strings.TrimSpace(opts.signatureFormat)) {
@@ -242,9 +254,9 @@ func writeReport(opts *options, report analyzer.Report, stdout io.Writer) error 
 	case "markdown":
 		err = analyzer.RenderMarkdown(&buffer, report)
 	case "pdf":
-		err = analyzer.RenderPDF(&buffer, report, analyzer.PDFOptions{Font: opts.font})
+		err = analyzer.RenderPDF(&buffer, report, analyzer.PDFOptions{Font: opts.font, Theme: opts.theme})
 	case "ofd":
-		err = analyzer.RenderOFD(&buffer, report, analyzer.DocumentOptions{Font: opts.font})
+		err = analyzer.RenderOFD(&buffer, report, analyzer.DocumentOptions{Font: opts.font, Theme: opts.theme})
 	case "xlsx":
 		err = analyzer.RenderXLSX(&buffer, report)
 	default:

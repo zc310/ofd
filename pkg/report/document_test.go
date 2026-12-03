@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
@@ -13,7 +14,7 @@ import (
 )
 
 // 表头须引用实际粗体字体面，不能只给常规字体附上 Bold 标志。
-func TestReportUsesDefaultMaterialThemeAndActualBoldHeader(t *testing.T) {
+func TestReportUsesFluent2ThemeAndActualBoldHeader(t *testing.T) {
 	path := os.Getenv("OFD_REPORT_TEST_FONT")
 	if path == "" {
 		path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
@@ -36,8 +37,8 @@ func TestReportUsesDefaultMaterialThemeAndActualBoldHeader(t *testing.T) {
 				t.Logf("常规字体族=%q 系统粗体候选=%q 加载错误=%v", family, candidate, err)
 				t.Skip("本地没有可匹配的同族中文粗体")
 			}
-			if !reflect.DeepEqual(b.Document.Options.Theme, flow.MaterialTheme()) {
-				t.Fatal("报告覆盖了默认 Material 主题")
+			if !reflect.DeepEqual(b.Document.Options.Theme, flow.Fluent2Theme()) {
+				t.Fatal("报告未使用默认 Fluent 2 主题")
 			}
 			b.Heading(1, "报告标题", nil)
 			b.Paragraph("正文段落", nil)
@@ -71,10 +72,11 @@ func TestReportUsesDefaultMaterialThemeAndActualBoldHeader(t *testing.T) {
 					if !ok {
 						continue
 					}
-					value := ""
+					var content strings.Builder
 					for _, code := range text.TextCodes {
-						value += code.Value
+						content.WriteString(code.Value)
 					}
+					value := content.String()
 					switch value {
 					case "报告标题", "表头":
 						if text.Font != "Flow-Bold" || text.Weight != 700 {
