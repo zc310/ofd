@@ -19,8 +19,8 @@ MACOS_ARCH = {"amd64": "x86_64", "arm64": "arm64"}
 def verify_mac_app(app, arch):
     """验证应用元数据、程序架构及完整 bundle 的签名。"""
     subprocess.run(["plutil", "-lint", str(app / "Contents/Info.plist")], check=True)
-    subprocess.run(["lipo", "-verify_arch", MACOS_ARCH[arch],
-                    str(app / "Contents/MacOS/pagediff")], check=True)
+    subprocess.run(["lipo", str(app / "Contents/MacOS/pagediff"),
+                    "-verify_arch", MACOS_ARCH[arch]], check=True)
     subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", str(app)], check=True)
 
 

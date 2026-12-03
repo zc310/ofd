@@ -112,8 +112,9 @@ class PackageTest(unittest.TestCase):
                             mount = Path(command[command.index("-mountpoint") + 1])
                             shutil.copytree(stage, mount, dirs_exist_ok=True, symlinks=True)
                         elif command[0] == "lipo":
-                            self.assertEqual(command[1:3], ["-verify_arch", native])
-                            self.assertTrue(Path(command[3]).is_file())
+                            # -verify_arch 后的参数均按架构解析，输入文件必须放在前面。
+                            self.assertEqual(command[2:], ["-verify_arch", native])
+                            self.assertTrue(Path(command[1]).is_file())
                         return subprocess.CompletedProcess(command, 0)
 
                     with patch("package.subprocess.run", side_effect=tool) as run:
