@@ -44,6 +44,18 @@ Windows 可在“设置 → 系统 → 关于 → 系统类型”查看；Mac �
 Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 当前自动发布的桌面包均为 64 位版本。
 
+## 手工构建 macOS 测试包
+
+在仓库 **Actions → macOS DMG Test Build → Run workflow** 中选择分支并手工运行。
+该工作流仅支持手工触发，版本号读取所选分支的 Makefile，产物上传到本次运行的
+**Artifacts**，保留 14 天，不创建 Release。
+
+- `macos-dmg-arm64`：Apple Silicon Mac。
+- `macos-dmg-amd64`：Intel Mac。
+
+每个 Artifact 包含 OFD Viewer 和 PageDiff 的 DMG。下载并解压 Artifact 后，
+打开对应 DMG，将应用拖到 Applications，再进行手工测试。
+
 ## 工具名前缀表示什么
 
 下面的命令行工具使用相同的平台后缀。例如 Windows Intel/AMD 电脑使用

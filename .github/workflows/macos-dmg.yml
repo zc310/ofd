@@ -1,0 +1,80 @@
+name: macOS DMG Test Build
+
+# 仅供手工打包、下载测试。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    name: macOS ${{ matrix.arch }} DMG
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-26-intel
+            arch: amd64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Read version from Makefile
+        run: |
+          VERSION="$(awk '$1 == "VERSION" && $2 == "?=" {print $3; exit}' Makefile)"
+          test -n "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Install Gio packaging tool
+        run: |
+          go install gioui.org/cmd/gogio@v0.10.3
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build OFD Viewer app bundle
+        run: |
+          mkdir -p /tmp/ofd/macos-dmg/${{ matrix.arch }}
+          gogio -target macos -arch ${{ matrix.arch }} -appid io.github.zc310.ofd \
+            -icon cmd/ofd-viewer/appicon.png \
+            -ldflags "-X github.com/zc310/ofd/internal/version.Version=$VERSION" \
+            -o "/tmp/ofd/macos-dmg/${{ matrix.arch }}/OFD Viewer.app" ./cmd/ofd-viewer
+
+      - name: Create and verify OFD Viewer DMG
+        run: |
+          APP_PATH="/tmp/ofd/macos-dmg/${{ matrix.arch }}/OFD Viewer.app"
+          test -d "$APP_PATH"
+          STAGING_DIR="/tmp/ofd/macos-dmg/${{ matrix.arch }}/viewer-staging"
+          mkdir -p "$STAGING_DIR" /tmp/ofd/dist
+          cp -R "$APP_PATH" "$STAGING_DIR/"
+          ln -s /Applications "$STAGING_DIR/Applications"
+          hdiutil create \
+            -volname "OFD Viewer" \
+            -srcfolder "$STAGING_DIR" \
+            -ov \
+            -format UDZO \
+            "/tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg"
+          hdiutil verify "/tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg"
+
+      - name: Build and verify PageDiff DMG
+        run: make package-pagediff-dmg GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg-${{ matrix.arch }}
+          path: |
+            /tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg
+            /tmp/ofd/dist/pagediff-darwin-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
