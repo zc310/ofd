@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render/geom"
 	"github.com/zc310/ofd/internal/testutil"
@@ -246,8 +248,42 @@ func TestConcurrentSealsKeepRasterPDFPixelsAndText(t *testing.T) {
 			t.Fatal(err)
 		}
 		text, err := exec.CommandContext(t.Context(), tool, path, "-").CombinedOutput()
-		if err != nil || strings.Count(string(text), "Seal") != 2 {
-			t.Fatalf("两页矢量印章丢失可提取文字：%v %s", err, text)
+		if err != nil || strings.Contains(string(text), "Seal") {
+			t.Fatalf("印章不应混入正文提取：%v %s", err, text)
+		}
+	})
+	t.Run("PDF印章说明", func(t *testing.T) {
+		for _, data := range [][]byte{serialPDF, parallelPDF} {
+			ctx, err := api.ReadContext(t.Context(), bytes.NewReader(data), model.NewStatelessConfiguration())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := api.ValidateContext(t.Context(), ctx); err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i <= 4; i++ {
+				page, _, _, err := ctx.PageDict(t.Context(), i, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i%2 == 0 {
+					if _, ok := page["Annots"]; ok {
+						t.Fatalf("第%d页的裁剪位图印章被错误地改成矢量注释", i)
+					}
+					continue
+				}
+				annots, err := ctx.DereferenceArray(page["Annots"])
+				if err != nil || len(annots) != 1 {
+					t.Fatalf("第%d页矢量印章注释丢失：%v", i, err)
+				}
+				annot, err := ctx.DereferenceDict(annots[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if text, err := ctx.DereferenceText(annot["Contents"]); err != nil || text != "Seal" {
+					t.Fatalf("第%d页印章说明丢失：%q，%v", i, text, err)
+				}
+			}
 		}
 	})
 }

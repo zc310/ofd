@@ -95,6 +95,21 @@ func (b *canvasBackend) DrawSurfaceMultiply(surface drawing.VectorSurface) bool 
 	return true
 }
 
+func (b *canvasBackend) DrawSealSurface(surface drawing.VectorSurface) bool {
+	scene, ok := surface.(canvasVectorSurface)
+	if !ok {
+		return false
+	}
+	recorder, ok := b.ctx.Renderer.(interface {
+		RenderStamp(scene *canvas.Canvas, matrix canvas.Matrix)
+	})
+	if !ok {
+		return false
+	}
+	recorder.RenderStamp(scene.c, b.CurrentMatrix().Translate(0, scene.c.H).Scale(1, -1))
+	return true
+}
+
 func (b *canvasBackend) Push() { b.ctx.Push() }
 func (b *canvasBackend) Pop()  { b.ctx.Pop() }
 

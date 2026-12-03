@@ -124,6 +124,12 @@ type MultiplySurfaceDrawer interface {
 	DrawSurfaceMultiply(surface VectorSurface) bool
 }
 
+// SealSurfaceDrawer 保留印章来源，供 PDF 将其文字与正文的提取布局分开。
+// 表面的坐标与正片叠底绘制相同，不支持时由调用方回退。
+type SealSurfaceDrawer interface {
+	DrawSealSurface(surface VectorSurface) bool
+}
+
 // Backend 是可切换的页面栅格化后端：以 DrawContext 接口接收 OFD 页面
 // 绘制指令，绘制结束后把结果取回为标准 RGBA 图像。
 type Backend interface {

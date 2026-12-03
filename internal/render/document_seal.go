@@ -324,12 +324,16 @@ func (p *Document) drawOFDSealBudget(ctx DrawContext, info *parser.SealInfo, pb 
 	ctx.Translate(box.X, box.Y)
 	ctx.Scale(box.Width/sealBox.Width, box.Height/sealBox.Height)
 	if ink, ok := ctx.(drawing.MultiplySurfaceDrawer); ok {
-		// 与图片印章共用混合策略；OFD 印章继续保留矢量路径和可提取文字。
+		// 与图片印章共用混合策略；PDF 可将其保存为独立印章注释，
+		// 避免章内小字参与正文的列宽与换行推断。
 		surface, err := NewVectorSurface(sealBox.Width, sealBox.Height, func(child DrawContext) {
 			entry.doc.sealPageContent(child, page, parent)
 		})
 		if err != nil {
 			return err
+		}
+		if seal, ok := ctx.(drawing.SealSurfaceDrawer); ok && seal.DrawSealSurface(surface) {
+			return nil
 		}
 		if ink.DrawSurfaceMultiply(surface) {
 			return nil

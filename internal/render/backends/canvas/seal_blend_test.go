@@ -134,8 +134,8 @@ func TestZsbkSealKeepsUnderlyingTextInRasterPDFAndSVG(t *testing.T) {
 }
 
 // 999.ofd 的 OFD 矢量印章与棕色发票标题重叠，背景透明仍不足以保护底字。
-// PDF 和 SVG 必须继续保留可提取的印章文字，不能把整枚印章改成位图。
-func Test999VectorSealKeepsUnderlyingTitleAndSearchableSealText(t *testing.T) {
+// PDF 的章内字形保留矢量外观，原文移到注释说明；SVG 继续保留原生文字。
+func Test999VectorSealKeepsUnderlyingTitleAndVectorSeal(t *testing.T) {
 	testSealKeepsUnderlyingText(t, "999.ofd", [4]float64{90, 8, 120, 16}, []string{"重庆增值税电子普通发票", "国家税务总局"})
 }
 
@@ -262,11 +262,14 @@ func testSealKeepsUnderlyingText(t *testing.T, fixture string, region [4]float64
 		}
 		compact := strings.Join(strings.Fields(string(text)), "")
 		for _, want := range wantText {
+			if want == "国家税务总局" {
+				if strings.Contains(compact, want) {
+					t.Fatalf("章内小字不应混入正文提取：%s", text)
+				}
+				continue
+			}
 			if !strings.Contains(compact, want) {
 				t.Fatalf("正文或印章文字 %q 不可提取：%s", want, text)
-			}
-			if want == "国家税务总局" && strings.Count(compact, want) != 1 {
-				t.Fatalf("两层印章造成重复的可提取文字 %q：%s", want, text)
 			}
 		}
 	})

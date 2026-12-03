@@ -762,6 +762,7 @@ type layer struct {
 	img       image.Image
 	scene     *Canvas
 	multiply  bool       // scene 的图元以正片叠底合成
+	stamp     bool       // 印章来源，PDF 可独立保存为注释外观
 	darken    bool       // scene 的图元以变暗模式合成
 	clip      *Path      // local clip for path, img or text; nil for ordinary layers
 	textPaint *textPaint // optional independent paint coordinates for text
@@ -873,6 +874,17 @@ func (c *Canvas) RenderCanvasMultiply(scene *Canvas, m Matrix) {
 		c.layers = map[int][]layer{}
 	}
 	c.layers[c.zindex] = append(c.layers[c.zindex], layer{scene: scene, m: m, multiply: true})
+}
+
+// RenderStamp 保留印章来源；不支持独立印章的渲染器仍按正片叠底显示。
+func (c *Canvas) RenderStamp(scene *Canvas, m Matrix) {
+	if scene == nil || scene.Empty() {
+		return
+	}
+	if c.layers == nil {
+		c.layers = map[int][]layer{}
+	}
+	c.layers[c.zindex] = append(c.layers[c.zindex], layer{scene: scene, m: m, multiply: true, stamp: true})
 }
 
 // RenderCanvasDarken 记录以变暗模式绘制的共享子场景。
@@ -1085,6 +1097,14 @@ func (c *Canvas) RenderViewTo(r Renderer, view Matrix) {
 					r.RenderImage(ClipImage(l.img, l.clip), m)
 				}
 			} else if l.scene != nil {
+				if l.stamp {
+					if stamps, ok := r.(interface {
+						RenderStamp(scene *Canvas, matrix Matrix)
+					}); ok {
+						stamps.RenderStamp(l.scene, m)
+						continue
+					}
+				}
 				if l.darken {
 					if ink, ok := r.(interface {
 						RenderCanvasDarken(scene *Canvas, matrix Matrix)
@@ -1109,6 +1129,26 @@ func (c *Canvas) RenderViewTo(r Renderer, view Matrix) {
 			}
 		}
 	}
+}
+
+// HasStamps 判断场景及共享子场景是否包含独立印章。
+func (c *Canvas) HasStamps() bool {
+	return c.hasStamps(make(map[*Canvas]bool))
+}
+
+func (c *Canvas) hasStamps(visited map[*Canvas]bool) bool {
+	if visited[c] {
+		return false
+	}
+	visited[c] = true
+	for _, layers := range c.layers {
+		for _, l := range layers {
+			if l.stamp || l.scene != nil && l.scene.hasStamps(visited) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HasMultiplyImages 判断场景及共享子场景是否需要正片叠底或变暗混合。

@@ -2,12 +2,52 @@ package pdf
 
 import (
 	"bytes"
+	"fmt"
 	"testing"
 
 	"golang.org/x/image/font/gofont/goregular"
 
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 )
+
+func TestPDFFontDescriptorUsesTypographicMetricsAndNegativeDescent(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		typoAscent, typoDesc int16
+		wantAscent, wantDesc int16
+	}{
+		{"排版度量", 1255, -386, 1255, -386},
+		{"缺少排版度量", 0, 0, 1705, -615},
+		{"无效排版度量", 1255, 386, 1705, -615},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			family := canvas.NewFontFamily(t.Name())
+			if err := family.LoadFont(goregular.TTF, 0, canvas.FontRegular); err != nil {
+				t.Fatal(err)
+			}
+			font := family.Face(12, canvas.Black).Font
+			font.Hhea.Ascender, font.Hhea.Descender = 1705, -615
+			font.OS2.STypoAscender, font.OS2.STypoDescender = tc.typoAscent, tc.typoDesc
+			var output bytes.Buffer
+			writer := newPDFWriter(&output)
+			writer.NewPage(100, 100)
+			ref := writer.getFont(font, false)
+			writer.fontSubset[font].Get(font.GlyphIndex('A'), "A")
+			writer.writeFont(ref, font, false)
+			if writer.err != nil {
+				t.Fatal(writer.err)
+			}
+			scale := 1000.0 / float64(font.Head.UnitsPerEm)
+			for key, value := range map[string]int{
+				"Ascent": int(scale * float64(tc.wantAscent)), "Descent": int(scale * float64(tc.wantDesc)),
+			} {
+				if !bytes.Contains(output.Bytes(), fmt.Appendf(nil, "/%s %d", key, value)) {
+					t.Fatalf("字体描述符缺少正确的 %s=%d", key, value)
+				}
+			}
+		})
+	}
+}
 
 func TestPDFToUnicodeKeepsSourceTextForSharedGlyphAndLigature(t *testing.T) {
 	family := canvas.NewFontFamily("SourceText")

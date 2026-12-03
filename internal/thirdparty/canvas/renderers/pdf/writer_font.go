@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"hash/crc32"
+	"math"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -101,6 +102,19 @@ func subsetTag(fontProgram []byte) string {
 		checksum >>= 5 // divide by 32, 6 times comes to 2^30, inside the checksum range
 	}
 	return string(tag[:])
+}
+
+// PDF 字体描述符使用排版度量，避免 Windows/hhea 为容纳重音而扩大的行框
+// 干扰相邻文字行的提取。OS/2 缺少有效值时回退 hhea。
+// ISO 32000-1 §9.8.1 表122规定 Descent 为负，Ascent 不含重音字符高度。
+func fontDescriptorMetrics(font *canvas.Font) (int, int) {
+	sfnt := font.SFNT
+	ascent, descent := sfnt.Hhea.Ascender, sfnt.Hhea.Descender
+	if sfnt.OS2 != nil && sfnt.OS2.STypoAscender > 0 && sfnt.OS2.STypoDescender < 0 {
+		ascent, descent = sfnt.OS2.STypoAscender, sfnt.OS2.STypoDescender
+	}
+	scale := 1000.0 / float64(sfnt.Head.UnitsPerEm)
+	return int(scale * float64(ascent)), -int(scale * math.Abs(float64(descent)))
 }
 
 func (w *pdfWriter) writeFont(ref pdfRef, font *canvas.Font, vertical bool) {
@@ -316,6 +330,7 @@ end`)
 
 	// Type0 fonts support two-byte page codes. Their descendant metrics and
 	// CFF charset are indexed by CID; ToUnicode remains indexed by page code.
+	ascent, descent := fontDescriptorMetrics(font)
 	dict := pdfDict{
 		"Type":      pdfName("Font"),
 		"Subtype":   pdfName("Type0"),
@@ -341,8 +356,8 @@ end`)
 					int(f * float64(font.SFNT.Head.YMax)),
 				},
 				"ItalicAngle": float64(font.SFNT.Post.ItalicAngle),
-				"Ascent":      int(f * float64(font.SFNT.Hhea.Ascender)),
-				"Descent":     -int(f * float64(font.SFNT.Hhea.Descender)),
+				"Ascent":      ascent,
+				"Descent":     descent,
 				"CapHeight":   int(f * float64(font.SFNT.OS2.SCapHeight)),
 				"StemV":       80, // taken from Inkscape, should be calculated somehow, maybe use: 10+220*(usWeightClass-50)/900
 				fontfileKey:   fontfileRef,
