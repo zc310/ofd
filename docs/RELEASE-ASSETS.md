@@ -59,7 +59,7 @@ Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 | `ofd-analyzer` | 分析页面、资源、字体、签名等文档结构 |
 | `ofd-compare` | 比较文档内容与页面画面，生成差异报告 |
 | `pdf-compare` | PDF 审阅与自动回归比较，运行需要 Poppler |
-| `pagediff` | 桌面的 OFD / PDF 文档对比工具，提供 Windows ZIP/安装器、macOS ZIP/DMG 和 Linux DEB/RPM |
+| `pagediff` | 桌面的 OFD / PDF 文档对比工具，提供 Linux ZIP/DEB/RPM、Windows ZIP/安装器、macOS ZIP/DMG |
 | `ofd-archive` | 档案预检、长期保存处理和固定性验证 |
 | `ofd-invoice` | 发票信息提取与汇总 |
 | `ofd-seal` | 电子印章工具 |
@@ -70,7 +70,7 @@ Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 
 Office、HTML、OCR 等部分转换功能需要额外程序，见[运行依赖](https://github.com/zc310/ofd/blob/main/docs/BUILDING.md#运行依赖)。
 
-PageDiff 的 Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`。窗口和报告使用 MyGo 原生绘制，不需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
+PageDiff 的 Linux 免安装包为 `pagediff-linux-<架构>.zip`，解压后运行 `./PageDiff/pagediff`。Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`，要求 macOS 13 或以上，应用采用 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证。窗口和报告使用 MyGo 原生绘制，不需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
 
 ## Linux 的 DEB 和 RPM 怎么选
 

@@ -1,6 +1,7 @@
 GO ?= go
 ZIP ?= zip
 GOGIO ?= gogio
+PAGEDIFF_WINRES ?= $(GO) run github.com/tc-hib/go-winres@v0.3.3
 CURL ?= curl
 UNZIP ?= unzip
 NFPM ?= nfpm
@@ -129,6 +130,8 @@ ANDROID_VIEWER_SOURCES := $(filter-out %_test.go,$(wildcard cmd/ofd-viewer/*.go)
 
 TOOL_BUILD_TARGETS := $(CONVERTER) $(VALIDATOR) $(ANALYZER) $(COMPARE) $(PDF_COMPARE) $(ARCHIVE) $(CREATOR) $(SIGNER_DEMO) $(SEAL) $(CRYPT) $(INVOICE) $(SERVER) $(if $(filter linux,$(GOOS)),$(THUMBNAILER))
 TOOL_PACKAGE_TARGETS := package-converter package-validator package-analyzer package-compare package-pdf-compare package-archive package-creator package-crypt $(SIGNER_DEMO_PACKAGE) $(SEAL_PACKAGE) $(INVOICE_PACKAGE) $(SERVER_PACKAGE) $(if $(filter linux,$(GOOS)),package-thumbnailer)
+# macOS 应用包需要在 macOS 上签名，其他平台可直接交叉打包。
+PAGEDIFF_PACKAGE_TARGETS := $(if $(and $(filter darwin,$(GOOS)),$(filter-out darwin,$(GOHOSTOS))),,package-pagediff-zip)
 # 仅默认入口增加缩略图 DEB/RPM，各显式打包目标保持原有范围。
 DEFAULT_THUMBNAILER_PACKAGE_TARGETS := $(if $(and $(filter linux,$(GOOS)),$(filter amd64 arm64,$(GOARCH))),package-thumbnailer-linux)
 VIEWER_BUILD_TARGETS := $(if $(or $(and $(filter linux,$(GOOS)),$(filter arm64,$(GOARCH))),$(and $(filter darwin,$(GOOS)),$(filter linux,$(GOHOSTOS)))),,$(VIEWER))
@@ -163,19 +166,22 @@ build-pagediff:
 	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff 不支持 $(GOOS)" >&2; exit 1;; esac
 	@mkdir -p "$(BIN_DIR)"
 	CC=$(CC) CGO_ENABLED=$(CGO_ENABLED) GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build $(VIEWER_BUILD_FLAGS) -o "$(BIN_DIR)/pagediff$(BIN_SUFFIX)" ./cmd/pagediff
+ifeq ($(GOOS),windows)
+	GOOS=$(GOHOSTOS) GOARCH=$(shell $(GO) env GOHOSTARCH) CGO_ENABLED=0 $(PAGEDIFF_WINRES) patch --in cmd/pagediff/packaging/windows-resources.json --no-backup "$(BIN_DIR)/pagediff.exe"
+endif
 
 package-pagediff-icon:
 	@mkdir -p "$(PACKAGE_DIR)/pagediff-icons"
 	GOOS=$(GOHOSTOS) GOARCH=$(shell $(GO) env GOHOSTARCH) CGO_ENABLED=0 $(GO) run ./cmd/pagediff/packaging/icon cmd/pagediff/share/io.github.zc310.pagediff.svg "$(PACKAGE_DIR)/pagediff-icons/icon.png" "$(PACKAGE_DIR)/pagediff-icons/icon.ico"
 
 package-pagediff-zip: build-pagediff package-pagediff-icon
-	@case "$(GOOS)" in windows|darwin) ;; *) echo "PageDiff ZIP 支持 Windows 和 macOS。" >&2; exit 1;; esac
+	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff ZIP 支持 Linux、Windows 和 macOS。" >&2; exit 1;; esac
 	@if [ "$(GOOS)" = darwin ] && [ "$(GOHOSTOS)" != darwin ]; then echo "macOS 应用包需要在 macOS 上制作。" >&2; exit 1; fi
-	python3 cmd/pagediff/packaging/package.py --platform "$(GOOS)" --binary "$(abspath $(BIN_DIR)/pagediff$(BIN_SUFFIX))" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --version "$(VERSION)"
+	python3 cmd/pagediff/packaging/package.py --platform "$(GOOS)" --arch "$(GOARCH)" --binary "$(abspath $(BIN_DIR)/pagediff$(BIN_SUFFIX))" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --version "$(VERSION)"
 
 package-pagediff-dmg: build-pagediff package-pagediff-icon
 	@test "$(GOOS)" = darwin && [ "$(GOHOSTOS)" = darwin ] || { echo "PageDiff DMG 需要 macOS。" >&2; exit 1; }
-	python3 cmd/pagediff/packaging/package.py --platform darwin --binary "$(abspath $(BIN_DIR)/pagediff)" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --dmg "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).dmg)" --version "$(VERSION)"
+	python3 cmd/pagediff/packaging/package.py --platform darwin --arch "$(GOARCH)" --binary "$(abspath $(BIN_DIR)/pagediff)" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --dmg "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).dmg)" --version "$(VERSION)"
 
 package-pagediff-installer: build-pagediff package-pagediff-icon
 	@test "$(GOOS)" = windows || { echo "PageDiff 安装包需要 GOOS=windows。" >&2; exit 1; }
@@ -187,7 +193,7 @@ help:
 		'make build                    Build all command programs' \
 		'make build-wails              Build the experimental native Wails reader' \
 		'make build-pagediff           Build the desktop OFD/PDF comparison tool' \
-		'make package-pagediff-zip     Build the Windows or macOS ZIP package' \
+		'make package-pagediff-zip     Build the Linux, Windows or macOS ZIP package' \
 		'make package-pagediff-dmg     Build the macOS DMG and ZIP packages' \
 		'make package-pagediff-installer Build the Windows installer (requires NSIS)' \
 		'make package-pagediff-linux   Build PageDiff DEB and RPM packages (requires nfpm)' \
@@ -418,9 +424,12 @@ endif
 
 package: package-desktop package-viewer-android-zip package-wasm-web $(WINDOWS_PACKAGE_TARGETS) $(DARWIN_CROSS_PACKAGE_TARGETS) $(WINDOWS_ARM64_PACKAGE_TARGETS) $(LINUX_ARM64_PACKAGE_TARGETS)
 
-package-desktop: $(VIEWER_PACKAGE_TARGETS) $(TOOL_PACKAGE_TARGETS)
+package-desktop: $(VIEWER_PACKAGE_TARGETS) package-tools
 
 package-tools: $(TOOL_PACKAGE_TARGETS)
+ifneq ($(PAGEDIFF_PACKAGE_TARGETS),)
+	$(MAKE) CGO_ENABLED=0 $(PAGEDIFF_PACKAGE_TARGETS)
+endif
 
 package-wasm-web: $(WASM_WEB_PACKAGE)
 

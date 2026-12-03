@@ -84,7 +84,7 @@ pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.h
 
 PageDiff 支持 Linux、Windows 和 macOS 桌面，可进行 OFD 对 OFD、PDF 对 PDF，以及双向 OFD / PDF 跨格式对比。窗口与报告使用 MyGo 原生界面，不依赖 WebView；涉及 PDF 的比较仍需 Poppler。界面默认自动跟随系统语言，首页欢迎区可选简体中文或英文并记住选择；HTML 导出与原生界面共用翻译，使用导出时的界面语言。界面选好两份文件后点击「开始比较」，更换另一组可点「新一组」。运行 `go run ./cmd/pagediff -- baseline.ofd actual.pdf` 可直接比较并按页审阅文字和画面，导出可离线分享的 HTML 报告。[PageDiff 使用说明](cmd/pagediff/README.md)
 
-`make package-pagediff-linux` 生成带启动菜单、任务栏图标和运行依赖声明的 DEB / RPM，支持 Linux amd64 和 arm64。[PageDiff 安装与打包](cmd/pagediff/README.md#制作和安装-deb--rpm)
+`make package-pagediff-zip` 可生成 Linux、Windows 和 macOS 的 ZIP；Linux 解压后运行 `./PageDiff/pagediff`。`package-tools` 统一包含 PageDiff ZIP，桌面及跨架构入口复用它；Linux 可构建 Linux/Windows 包，交叉打包 macOS 命令行工具时跳过 PageDiff 应用包，macOS 应用包在 macOS 上签名、校验后归档。`make package-pagediff-linux` 生成带启动菜单、任务栏图标和运行依赖声明的 DEB / RPM，支持 Linux amd64 和 arm64。[PageDiff 安装与打包](cmd/pagediff/README.md)
 
 OFD 与 PDF 比较均先复制输入快照；文字、结构和画面读取同一份副本，复制完成后的源文件更新不影响已复制的输入，结束后清理快照。
 
@@ -249,10 +249,10 @@ Go 工具链要求以 [go.mod](go.mod) 为准。在仓库根目录执行，发�
 # 当前平台的命令行工具
 make build-tools
 
-# 当前平台的命令行工具 ZIP 包
+# 当前平台的命令行工具与 PageDiff ZIP 包
 make package-tools
 
-# 当前平台的桌面阅读器与命令行工具包
+# 当前平台的桌面阅读器、命令行工具与 PageDiff 包
 make package-desktop
 ```
 

@@ -18,13 +18,22 @@ go run ./cmd/pagediff -- before.ofd after.pdf
 
 使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 3、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。比较 PDF 还需要 `poppler-utils` 提供的 `pdfinfo`、`pdftotext` 和 `pdftoppm`。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
 
+Linux 免安装 ZIP 使用以下命令制作，需要 Go 和 Python 3：
+
+```sh
+make GOOS=linux GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip
+make GOOS=linux GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip
+```
+
+输出为 `/tmp/ofd/dist/pagediff-linux-<架构>.zip`，包含程序、README 和许可文件。解压后运行 `./PageDiff/pagediff`，仍需准备上述运行依赖；ZIP 不安装系统菜单入口。ZIP 打包回归测试运行 `python3 cmd/pagediff/packaging/package_test.py`。
+
 ## Windows 和 macOS
 
 Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，解压后运行 `PageDiff/pagediff.exe`；也可使用对应的 `-setup.exe` 安装到当前用户目录并添加开始菜单快捷方式。不需要 Microsoft Edge WebView2 Runtime。比较 PDF 时还需安装 Poppler，将包含 `pdfinfo.exe`、`pdftotext.exe` 和 `pdftoppm.exe` 的目录加入 PATH。
 
-macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。界面使用 MyGo 原生绘制，不创建 WKWebView。比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包未进行 Apple 签名或公证，系统可能阻止直接打开；替换报告界面并不能解决签名、公证或系统版本限制导致的启动失败。
+macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。当前 Go 1.27 构建要求 macOS 13 或以上。界面使用 MyGo 原生绘制，不创建 WKWebView。比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包采用本地 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证，下载后的首次启动仍可能受到 Gatekeeper 限制。
 
-构建 ZIP 和 Windows 安装器需要 Go、Python 3；安装器还需要 NSIS。macOS 的 ZIP 和 DMG 需要在 macOS 上制作，并使用系统 `sips`、`iconutil` 和 `hdiutil`：
+Windows ZIP 和安装器可直接在 Linux 上交叉编译和打包，需要 Go、Python 3；安装器还需要 NSIS。`make package-tools` 统一包含 PageDiff ZIP，`package-desktop`、`package-arm64` 和两个 `package-windows-*` 入口复用它；从 Linux 交叉打包 macOS 命令行工具时自动跳过 PageDiff 应用包。Windows 整体入口仍需 MinGW；PageDiff 在整体打包时单独以 `CGO_ENABLED=0` 构建，无需 MinGW。macOS 的 ZIP 和 DMG 需要在 macOS 上制作，并使用系统 `sips`、`iconutil`、`codesign`、`plutil`、`lipo` 和 `hdiutil`：
 
 ```sh
 make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer
@@ -33,7 +42,25 @@ make GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 package-pagediff-dmg
 make GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 package-pagediff-dmg
 ```
 
-Windows 安装器和 macOS 应用未签名。文件选择使用系统对话框；Linux 以外的平台不需要安装 Zenity 程序。
+macOS 打包在所有应用文件就绪后签名，校验 plist、Mach-O 架构和完整 bundle 签名，再制作 ZIP；DMG 还会校验镜像、只读挂载并再次验证应用签名及 Applications 入口。打包回归测试在 Release 对应的打包任务中执行，本地也可运行 `python3 cmd/pagediff/packaging/package_test.py`。本地可在 macOS 检查解压 ZIP 的签名、版本及 GUI 启动，`RELEASE_TAG` 使用该包对应的发布标签：
+
+```sh
+python3 cmd/pagediff/packaging/verify_macos.py \
+  --zip /tmp/ofd/dist/pagediff-darwin-arm64.zip \
+  --arch arm64 --version "${RELEASE_TAG#v}"
+```
+
+Windows 安装器未签名。文件选择使用系统对话框；Linux 以外的平台不需要安装 Zenity 程序。
+
+Windows 的 `build-pagediff`、ZIP 和安装器均将 [`app.manifest`](packaging/app.manifest) 嵌入 EXE，声明 Windows 7/8/8.1/10（含 Windows 11）、普通用户权限、Common Controls v6，以及 `true/pm` 和 `PerMonitorV2,PerMonitor` 两代 DPI 设置。资源处理沿用项目已有的 `go-winres` 工具，固定为 v0.3.3，首次构建需要下载；可通过 `PAGEDIFF_WINRES` 指定本机工具。生成资源直接写入构建目录中的 EXE，不在源码目录生成 `.syso`。
+
+旧版 Windows 还需要兼容 Go 工具链；manifest 不会降低官方 Go 运行时的最低系统要求。Windows 7/8/8.1 的 amd64 包可使用满足 `go.mod` 版本要求的 [go-legacy-win7](https://github.com/thongtech/go-legacy-win7) 构建，并固定工具链：
+
+```sh
+GOTOOLCHAIN=local make GO=/path/to/go-legacy-win7/bin/go GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer
+```
+
+完整界面、图形驱动和 Poppler 仍需在目标系统验证；Windows ARM64 包面向 Windows on ARM，不表示支持 Windows 7。manifest 嵌入回归测试运行 `python3 cmd/pagediff/packaging/windows_test.py`，会实际交叉编译 amd64 和 arm64 程序。
 
 ## 制作和安装 DEB / RPM
 

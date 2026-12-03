@@ -21,10 +21,10 @@ go run ./cmd/ofd-validator --format text testdata/ofd-creator/helloworld.ofd
 # 当前平台的命令行工具
 make build-tools
 
-# 命令行工具 ZIP 包
+# 当前平台的命令行工具与 PageDiff ZIP 包
 make package-tools
 
-# 当前平台的桌面阅读器与命令行工具包
+# 当前平台的桌面阅读器、命令行工具与 PageDiff 包
 make package-desktop
 
 # Android APK
@@ -61,12 +61,19 @@ DEB/RPM 默认写入 `/tmp/ofd/dist`，发布工作流会在两个 Linux 任务�
 安装包包含桌面入口、图标、OFD MIME 定义和运行依赖。
 完整用法见 [阅读器打包说明](../cmd/ofd-viewer/README.md)。
 
+PageDiff 使用 `make GOOS=linux GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip`
+生成 Linux 免安装 ZIP（ARM64 将架构改为 `arm64`），需要 Go 和 Python 3。
+输出为 `/tmp/ofd/dist/pagediff-linux-<架构>.zip`，解压后运行 `./PageDiff/pagediff`。
+`package-tools` 统一包含 PageDiff ZIP，`package-desktop`、`package-arm64` 和两个
+`package-windows-*` 入口复用它；PageDiff 始终单独以 `CGO_ENABLED=0` 构建。
+从 Linux 交叉打包 macOS 命令行工具时自动跳过 PageDiff 应用包。
+
 PageDiff 使用 `make package-pagediff-linux` 同时生成 DEB 和 RPM，也可分别运行
 `make package-pagediff-deb`、`make package-pagediff-rpm`。需要 nFPM，支持
 `GOOS=linux GOARCH=amd64` 和 `GOOS=linux GOARCH=arm64`；使用独立的
 `CGO_ENABLED=0` 构建，运行时由系统提供 GTK 3、OpenGL、Zenity、Poppler 和
 Fontconfig，不依赖 WebKitGTK。包内包含启动菜单、图标、许可及 README；两个 Linux Release
-任务会测试并上传。安装方式见 [PageDiff 说明](../cmd/pagediff/README.md#制作和安装-deb--rpm)。
+任务会构建并上传。安装方式见 [PageDiff 说明](../cmd/pagediff/README.md#制作和安装-deb--rpm)。
 
 Windows 使用 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer`
 （ARM64 将架构改为 `arm64`），安装器需要 NSIS。macOS 在原生系统运行
@@ -79,10 +86,10 @@ Windows 使用 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zi
 | 目标                                                    | 要求与范围                                                                                    |
 |---------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | `package-viewer`                                        | 当前平台 Gio 阅读器；Linux 和 macOS 需要 CGO，Linux 需要图形开发库。                           |
-| `package-arm64`                                         | Linux ARM64 命令行工具，`CGO_ENABLED=0`，跳过 viewer。                                        |
+| `package-arm64`                                         | Linux ARM64 命令行工具和 PageDiff ZIP，`CGO_ENABLED=0`，跳过 Gio viewer。 |
 | `package-darwin-arm64` / `package-darwin-amd64`         | Linux 主机交叉编译 macOS 命令行工具，跳过 viewer。                                            |
-| `package-windows-amd64`                                 | Windows x86_64 桌面与命令行工具；需要 MinGW-w64，可设 `WINDOWS_CC`。                          |
-| `package-windows-arm64`                                 | Windows ARM64 需要 LLVM MinGW，可设 `WINDOWS_ARM64_CC`、`WINDOWS_ARM64_CXX`，或 `CC`、`CXX`。 |
+| `package-windows-amd64`                                 | 可在 Linux 交叉打包 Windows x86_64 桌面与命令行工具，包含 PageDiff ZIP；需要 MinGW-w64，可设 `WINDOWS_CC`。 |
+| `package-windows-arm64`                                 | 包含 Windows ARM64 桌面、命令行工具和 PageDiff ZIP；需要 LLVM MinGW，可设 `WINDOWS_ARM64_CC`、`WINDOWS_ARM64_CXX`，或 `CC`、`CXX`。 |
 | `package-viewer-android` / `package-viewer-android-zip` | Android APK / APK ZIP，仅含 ARM64 / x86_64，需要 gogio、JDK、Android SDK 与 NDK。 |
 | `package-wasm-web`                                      | WASM 浏览器阅读器及 Web 资源包。                                                              |
 | `build-viewer-web`                                      | Gio Web 阅读器，需要 gogio；输出到 `cmd/ofd-viewer/wasm/`。                                   |
@@ -90,6 +97,25 @@ Windows 使用 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zi
 Windows 桌面版使用 `-H=windowsgui`，运行时不显示命令行窗口。`ofd-thumbnailer`
 仅构建 Linux 版本，安装方式见[缩略图工具说明](../cmd/ofd-thumbnailer/README.md)。
 阅读器的多平台构建细节见 [ofd-viewer](../cmd/ofd-viewer/README.md)。
+
+发布流程的非 macOS ZIP 都在 Linux runner 上生成，按以下依赖准备环境：
+
+| ZIP 类型 | Linux 构建条件 |
+|---|---|
+| Linux / Windows 命令行工具、PageDiff | Go、Python 3；PageDiff 可用 `CGO_ENABLED=0` 交叉编译两个架构 |
+| Linux Gio / Wails 阅读器 | 对应架构的 Linux runner 和图形开发库；ARM64 正式包使用 ARM64 runner |
+| Windows Gio 阅读器 | amd64 使用 MinGW-w64，arm64 使用 LLVM MinGW |
+| Windows Wails 阅读器 | 显式 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-wails`，ARM64 改架构；另需 CairoSVG/Pillow 生成图标 |
+| Android 阅读器 ZIP | Go、gogio、JDK、Android SDK/NDK |
+| WASM Web ZIP | Go；Node.js 运行脚本测试，Binaryen 优化 WASM |
+
+Wails 保留显式打包入口，发布流程分别调用。`package-arm64` 从 amd64 Linux 交叉构建时跳过
+需要目标图形开发库的 Gio/Wails 包，Release 在原生 ARM64 Linux 上补齐。
+macOS 命令行 ZIP 可在 Linux 交叉构建；macOS `.app` ZIP 和 DMG 使用 macOS runner。
+PageDiff 的 macOS 包包含最低系统版本、入口类和架构元数据，完成 ad-hoc 签名后再归档，
+并校验 DMG 及挂载后的应用。通用 Go 测试在普通 CI 执行，PageDiff 打包回归和 Web 包检查
+在 Release 对应的打包任务中执行；
+解压 ZIP 的签名及实际 GUI 启动可用 [本地校验脚本](../cmd/pagediff/packaging/verify_macos.py) 检查。
 
 ### Windows 7 兼容工具链
 
@@ -104,6 +130,16 @@ GOTOOLCHAIN=local make GO=/path/to/go-win7/bin/go GOOS=windows GOARCH=amd64 CGO_
 `GOTOOLCHAIN=local` 用于固定兼容工具链。若遇到 `bcrypt.dll not found`，请检查系统是否
 安装 KB2533623 或包含相应 DLL 加载功能的后续更新。桌面阅读器还需要 MinGW-w64、
 Universal CRT 与 OpenGL 驱动；具体功能需在目标 Windows 7 环境中验证。
+
+PageDiff 的 Windows 构建自动将兼容 manifest 嵌入 EXE，包含 Windows 7/8/8.1/10 声明和
+新旧 DPI 设置。面向旧版系统的 amd64 ZIP/安装器仍需显式使用兼容 Go 工具链：
+
+```bash
+GOTOOLCHAIN=local make GO=/path/to/go-legacy-win7/bin/go GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer
+```
+
+资源工具固定为 `github.com/tc-hib/go-winres@v0.3.3`，在宿主平台运行，不需要 MinGW。
+manifest 不代替运行时兼容补丁；PageDiff 界面和 Poppler 需在目标系统验证。
 
 ## 测试前准备字体（Linux）
 

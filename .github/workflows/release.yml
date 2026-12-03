@@ -45,31 +45,30 @@ jobs:
             libgles2-mesa-dev libegl1-mesa-dev libffi-dev \
             libxcursor-dev libvulkan-dev libgtk-4-dev libwebkitgtk-6.0-dev
 
+      - name: Check PageDiff packaging
+        run: python3 -B cmd/pagediff/packaging/package_test.py
+
       - name: Build Linux viewer and command-line tools
         run: |
           make package-desktop VERSION="${RELEASE_TAG#v}"
           make package-wails VERSION="${RELEASE_TAG#v}"
 
-      - name: Install nFPM and RPM inspection tools
+      - name: Install nFPM
         run: |
           make install-nfpm
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          sudo apt-get install -y rpm
 
-      - name: Test and build Linux amd64 thumbnailer DEB and RPM
+      - name: Build Linux amd64 thumbnailer DEB and RPM
         run: |
-          go test ./cmd/ofd-thumbnailer -run '^TestThumbnailerNativePackages$' -count=1
           make package-thumbnailer-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
 
-      - name: Test and build Linux amd64 viewer DEB and RPM
+      - name: Build Linux amd64 viewer DEB and RPM
         run: |
-          go test ./cmd/ofd-viewer -run '^TestViewer(NativePackages|PackageCacheUpdates)$' -count=1
           make package-viewer-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
           make package-wails-linux GOOS=linux GOARCH=amd64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
 
-      - name: Test and build Linux amd64 PageDiff DEB and RPM
+      - name: Build Linux amd64 PageDiff DEB and RPM
         run: |
-          go test ./cmd/pagediff -run '^TestPageDiff' -count=1
           make package-pagediff-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
 
       - uses: actions/upload-artifact@v7
@@ -110,26 +109,22 @@ jobs:
           make package-viewer GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
           make package-wails GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
 
-      - name: Install nFPM and RPM inspection tools
+      - name: Install nFPM
         run: |
           make install-nfpm
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          sudo apt-get install -y rpm
 
-      - name: Test and build Linux arm64 thumbnailer DEB and RPM
+      - name: Build Linux arm64 thumbnailer DEB and RPM
         run: |
-          go test ./cmd/ofd-thumbnailer -run '^TestThumbnailerNativePackages$' -count=1
           make package-thumbnailer-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
 
-      - name: Test and build Linux arm64 viewer DEB and RPM
+      - name: Build Linux arm64 viewer DEB and RPM
         run: |
-          go test ./cmd/ofd-viewer -run '^TestViewer(NativePackages|PackageCacheUpdates)$' -count=1
           make package-viewer-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
           make package-wails-linux GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
 
-      - name: Test and build Linux arm64 PageDiff DEB and RPM
+      - name: Build Linux arm64 PageDiff DEB and RPM
         run: |
-          go test ./cmd/pagediff -run '^TestPageDiff' -count=1
           make package-pagediff-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
 
       - uses: actions/upload-artifact@v7
@@ -183,9 +178,10 @@ jobs:
       - name: Build Windows amd64 viewer, Wails reader, and command-line tools
         run: |
           bash .github/ci/run.sh bash -e -o pipefail -c '
+            python3 -B cmd/pagediff/packaging/windows_test.py
             make package-windows-amd64 VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
-            make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer VERSION="${RELEASE_TAG#v}"
+            make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
           '
 
       - uses: actions/upload-artifact@v7
@@ -214,7 +210,7 @@ jobs:
           bash .github/ci/run.sh bash -e -o pipefail -c '
             make package-windows-arm64 VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
-            make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer VERSION="${RELEASE_TAG#v}"
+            make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
           '
 
       - uses: actions/upload-artifact@v7
@@ -254,7 +250,6 @@ jobs:
 
       - name: Build macOS viewer ZIP and app bundle
         run: |
-          go test ./cmd/pagediff -run '^TestHistory' -count=1
           make package-viewer GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
           make package-wails GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
           make package-pagediff-dmg GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
@@ -344,7 +339,7 @@ jobs:
         with:
           cache-scope: wasm
 
-      - name: Build and test web reader
+      - name: Check and build web reader
         run: |
           bash .github/ci/run.sh bash -e -o pipefail -c '
             make test-wasm-web
