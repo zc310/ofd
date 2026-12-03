@@ -59,7 +59,6 @@ func (w *window) drawHistory(c *ui.Context) {
 							if err := w.session.setFiles(0, entry.Paths[:]); err != nil {
 								w.historyStatus = "无法打开记录中的文件：" + err.Error()
 							} else {
-								w.reportID = 0
 								w.showHistory = false
 								w.start()
 							}

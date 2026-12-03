@@ -64,8 +64,8 @@ DEB/RPM 默认写入 `/tmp/ofd/dist`，发布工作流会在两个 Linux 任务�
 PageDiff 使用 `make package-pagediff-linux` 同时生成 DEB 和 RPM，也可分别运行
 `make package-pagediff-deb`、`make package-pagediff-rpm`。需要 nFPM，支持
 `GOOS=linux GOARCH=amd64` 和 `GOOS=linux GOARCH=arm64`；使用独立的
-`CGO_ENABLED=0` 构建，运行时由系统提供 GTK 3、WebKitGTK 4.1、OpenGL、Zenity、
-Poppler 和 Fontconfig。包内包含启动菜单、图标、许可及 README；两个 Linux Release
+`CGO_ENABLED=0` 构建，运行时由系统提供 GTK 3、OpenGL、Zenity、Poppler 和
+Fontconfig，不依赖 WebKitGTK。包内包含启动菜单、图标、许可及 README；两个 Linux Release
 任务会测试并上传。安装方式见 [PageDiff 说明](../cmd/pagediff/README.md#制作和安装-deb--rpm)。
 
 Windows 使用 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer`

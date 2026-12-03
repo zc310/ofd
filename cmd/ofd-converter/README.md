@@ -344,6 +344,7 @@ ofd-converter input.ofd output.pdf
 
 只提取页面中的文字内容，不保留字体、颜色和页面布局。文字对象按 Y 坐标聚成行、行内按 X 坐标排序，并根据水平位置用空格补位对齐列（CJK 等全角字符按两列宽度计算）；不同页面之间使用分页符 `\f` 分隔。
 同字体、同字号、同基线且几何上紧接的片段直接拼接，避免语法高亮的颜色边界引入额外空格。
+字符坐标和聚行复用 `internal/textdoc`，与 PageDiff 的 OFD 比较使用同一提取入口；CTM 与模板、复合对象的位置变换会应用到片段。同一文字对象中的多个 TextCode 按各自位置处理，跨行片段分别输出；TXT 额外保留上述列对齐空格。
 
 ```bash
 ofd-converter input.ofd output.txt

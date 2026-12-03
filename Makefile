@@ -623,7 +623,7 @@ check-pagediff-packaging:
 	@case "$(GOARCH)" in amd64|arm64) ;; *) echo "错误: PageDiff DEB/RPM 仅支持 amd64 和 arm64。" >&2; exit 1 ;; esac
 	@if ! command -v "$(NFPM)" >/dev/null 2>&1; then echo "错误: 找不到 nFPM，请执行 make install-nfpm 并将 Go bin 目录加入 PATH，或设置 NFPM。" >&2; exit 1; fi
 
-# purego 在运行时加载 GTK/WebKit；关闭 CGO 仍需安装包声明运行库。
+# purego 在运行时加载 GTK/OpenGL；关闭 CGO 仍需安装包声明运行库。
 $(PAGEDIFF_NATIVE): FORCE | check-pagediff-packaging
 	@mkdir -p "$(dir $@)"
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) $(GO) build $(GO_BUILD_FLAGS) -o "$@" ./cmd/pagediff

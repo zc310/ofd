@@ -2,11 +2,11 @@
 
 Linux 的窗口、任务栏和“关于”使用同一份 [SVG 图标](share/io.github.zc310.pagediff.svg)，窗口管理器使用启动时生成的 PNG。安装包将 SVG 放到 `/usr/share/icons/hicolor/scalable/apps/io.github.zc310.pagediff.svg`，菜单入口为 `/usr/share/applications/io.github.zc310.pagediff.desktop`，中文名称为「OFD / PDF 文档对比」。应用 ID 和窗口类别统一使用 `io.github.zc310.pagediff`，用于桌面关联启动菜单和任务栏。
 
-在 Linux、Windows 和 macOS 桌面比较 OFD 和 PDF。两侧可任意组合，按页序配对，在 144 DPI 下比较画面。MyGo 窗口使用系统 WebView 显示与导出文件相同的 HTML。
+在 Linux、Windows 和 macOS 桌面比较 OFD 和 PDF。两侧可任意组合，按页序配对，在 144 DPI 下比较画面。窗口与报告全部使用 MyGo 原生界面，不加载系统 WebView。窗口直接读取比较结果，点击导出时才从同一份结果生成离线 HTML。
 
 - OFD 对 OFD 同时比较文字、页面内容、包内文件、资源与 XML 结构。
 - PDF 对 PDF 同时比较文字、尺寸、旋转、绘图指令和引用资源。
-- OFD 与 PDF 使用各自的引擎提取文字并渲染原件，比较可见尺寸、文字与像素。尺寸容差为 0.001 毫米。换行、字体替换和抗锯齿差异都可能出现在报告中。
+- OFD 与 PDF 使用各自的引擎提取文字并渲染原件，比较可见尺寸、文字与像素。尺寸容差为 0.001 毫米。文字使用共同的坐标聚行规则，按从上到下、同行从左到右排列并合并同行片段，去掉行首尾的排版填充空白，保留片段内部空白。复杂分栏或混排的阅读顺序仍需结合画面复核；实际换行、字体替换和抗锯齿差异都可能出现在报告中。
 
 ```sh
 # 在有图形会话的 Linux 桌面，从仓库根目录启动
@@ -16,13 +16,13 @@ go run ./cmd/pagediff -- before.ofd after.ofd
 go run ./cmd/pagediff -- before.ofd after.pdf
 ```
 
-使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。运行时需要 GTK 3、OpenGL、WebKitGTK 4.1 和中文字体。点击按钮选择输入文件需要系统安装 `zenity`。比较 PDF 还需要 `poppler-utils` 提供的 `pdfinfo`、`pdftotext` 和 `pdftoppm`。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
+使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 3、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。比较 PDF 还需要 `poppler-utils` 提供的 `pdfinfo`、`pdftotext` 和 `pdftoppm`。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
 
 ## Windows 和 macOS
 
-Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，解压后运行 `PageDiff/pagediff.exe`；也可使用对应的 `-setup.exe` 安装到当前用户目录并添加开始菜单快捷方式。需要 Microsoft Edge WebView2 Runtime。比较 PDF 时还需安装 Poppler，将包含 `pdfinfo.exe`、`pdftotext.exe` 和 `pdftoppm.exe` 的目录加入 PATH。
+Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，解压后运行 `PageDiff/pagediff.exe`；也可使用对应的 `-setup.exe` 安装到当前用户目录并添加开始菜单快捷方式。不需要 Microsoft Edge WebView2 Runtime。比较 PDF 时还需安装 Poppler，将包含 `pdfinfo.exe`、`pdftotext.exe` 和 `pdftoppm.exe` 的目录加入 PATH。
 
-macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包未进行 Apple 签名或公证，系统可能阻止直接打开。
+macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。界面使用 MyGo 原生绘制，不创建 WKWebView。比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包未进行 Apple 签名或公证，系统可能阻止直接打开；替换报告界面并不能解决签名、公证或系统版本限制导致的启动失败。
 
 构建 ZIP 和 Windows 安装器需要 Go、Python 3；安装器还需要 NSIS。macOS 的 ZIP 和 DMG 需要在 macOS 上制作，并使用系统 `sips`、`iconutil` 和 `hdiutil`：
 
@@ -60,17 +60,23 @@ sudo apt install ./pagediff_版本-1_amd64.deb
 sudo dnf install ./pagediff-版本-1.x86_64.rpm
 ```
 
-安装包声明 GTK 3、WebKitGTK 4.1、OpenGL/EGL、Zenity、Poppler、Fontconfig 和桌面工具依赖，并推荐中文字体。安装后可从应用菜单启动，或运行 `pagediff`；菜单入口不注册单文件关联。安装、升级和卸载会刷新菜单及图标缓存。卸载使用 `sudo apt remove pagediff` 或 `sudo dnf remove pagediff`。
+安装包声明 GTK 3、OpenGL/EGL、Zenity、Poppler、Fontconfig 和桌面工具依赖，并推荐中文字体，不依赖 WebKitGTK。安装后可从应用菜单启动，或运行 `pagediff`；菜单入口不注册单文件关联。安装、升级和卸载会刷新菜单及图标缓存。卸载使用 `sudo apt remove pagediff` 或 `sudo dnf remove pagediff`。
 
 打包测试运行 `go test ./cmd/pagediff -run '^TestPageDiff' -count=1`。需要 nFPM，内容检查另需 `dpkg-deb`、`rpm`／`rpmkeys`；可选 `desktop-file-validate` 校验菜单入口。测试使用临时目录，不安装系统包。
 
 ## 使用
 
-1. 同时拖入两份 OFD 或 PDF，或点击「基准版」「对比版」分别选择文件。选齐后自动比较。可交换两侧，或在生成器更新文件后点「重新比较」。只有涉及 PDF 的比较需要 Poppler。
-2. 先看首页结论。点「下一处差异」或在「跳到页」选一对页面。在同一页点「画面」「文字」「结构」切换。画面有变化时可查看叠加及同步局部放大。画面一致时显示一张基准缩略图。
+1. 同时拖入两份 OFD 或 PDF，或点击「基准版」「对比版」分别选择文件。选齐后点击「开始比较」；选择、替换或交换文件不会立即运行比较。比较另一组文件时，可直接依次替换两侧，或点「新一组」清空文件和报告后重新选择。文件更换后仍显示并可导出上次成功的报告，页头会注明「当前显示上次比较结果」；完成新比较后才替换报告。同一组文件更新内容后点击「重新比较」。只有涉及 PDF 的比较需要 Poppler。命令行启动时传入两份文件会直接开始比较。
+2. 先看「概况」的结论，再点「下一处差异」、从概况中的「页面清单」打开页对，或通过顶部页选择框跳转。「只看变化页面」可筛选页面；同一页通过「画面」「文字」「结构」切换。画面支持并排、叠加、差异图、同步缩放与拖动；点击变化框或使用差异导航可定位并放大局部。Ctrl＋滚轮或触控板捏合缩放，滚动与拖动平移。画面一致时显示一张基准缩略图。文字左右对照显示删除和新增内容，可分别选择复制；OFD 的文件、资源与 XML 对照在「内部文件」中查看。较矮窗口自动收紧页头与页面工具区，变化区域使用顶部「上一处差异」「下一处差异」导航。
 3. 点「导出 HTML 报告」，发送保存的 `.html` 文件。收件人用浏览器离线打开即可复核。报告包含双方文件名、比较条件、文字和预览图。
 
-成功比较后，「历史记录」在主窗口显示两份文件的绝对路径和最近比较时间，可点「返回对比」或按 Esc 返回报告。点击记录会重新读取当前文件并比较；文件不存在时需重新选择。相同顺序的文件对只保留最近一次记录，可在列表中删除。历史不保存报告，需要留存当时结果时请导出 HTML。Linux 记录保存在 `$XDG_DATA_HOME/pagediff/history.json`，未设置绝对路径时使用 `~/.local/share/pagediff/history.json`；macOS 使用 `~/Library/Application Support/PageDiff/history.json`，Windows 使用 `%AppData%\PageDiff\history.json`。
+原生界面与 HTML 共用同一份比较结果。HTML 仍保留网页报告中的页映射与忽略区域参数草稿编辑器；这些草稿不修改当前比较结果。原生视图仅解码当前页的预览图片，切换页对后释放旧页缓存。HTML 写入或预算检查失败时保留已有导出文件。
+
+报告主体随窗口宽度扩展，概况、画面对照、文字双栏和结构明细均使用可用空间。画面保持页面比例，文字随栏宽重新换行；左右文字栏之间的分隔线可拖动调整比例。
+
+结构视图中的 PDF 绘图指令和内部 XML 使用只读的行对齐差异视图，支持选择复制和展开相同行；结构字段与资源明细仍单独列出。
+
+成功比较后，「历史记录」在主窗口显示两份文件的绝对路径和最近比较时间，可点「返回对比」或按 Esc 返回报告。点击记录会重新读取当前文件并比较；文件不存在时需重新选择。相同顺序的文件对只保留最近一次记录，可在列表中删除。历史不保存报告，需要留存当时结果时请导出 HTML。Linux 记录保存在 `$XDG_DATA_HOME/zc310/pagediff/history.json`，未设置绝对路径时使用 `~/.local/share/zc310/pagediff/history.json`；macOS 使用 `~/Library/Application Support/zc310/pagediff/history.json`，Windows 使用 `%AppData%\zc310\pagediff\history.json`。
 
 报告的“渲染环境”显示平台、Go 版本、实际渲染器版本和可用的构建提交信息。涉及 PDF 时记录 Poppler 工具版本；系统安装 `fc-list` 时，还包含 Fontconfig 版本、可展开的字体家族／样式清单及 SHA-256。系统字体信息不可用时会注明原因。字体清单不等于页面实际使用记录，摘要不覆盖字体文件字节或匹配配置；复现时还应固定原始输入、字体文件和比较条件。
 

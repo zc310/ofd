@@ -19,6 +19,7 @@ import (
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
 	_ "github.com/zc310/ofd/internal/render/backends/canvas"
+	"github.com/zc310/ofd/internal/textdoc"
 )
 
 const maxOFDInputBytes = 512 << 20
@@ -208,11 +209,15 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 			if err != nil {
 				return nil, err
 			}
-			values, err := rd.QueryTextValues(page, render.TextQueryOptions{})
+			extracted, err := textdoc.ExtractPositionedPage(ctx, rd, page, render.TextQueryOptions{})
 			if err != nil {
 				return nil, fmt.Errorf("第 %d 文档体第 %d 页文字: %w", di+1, pi+1, err)
 			}
-			s.input.Pages = append(s.input.Pages, Page{Number: number, Document: di + 1, PageInDocument: pi + 1, Width: box.Width, Height: box.Height, Text: strings.Join(values, "\n"), ContentSHA256: contentHash, Selected: true})
+			text, err := textdoc.ReadingText(ctx, extracted.Entries)
+			if err != nil {
+				return nil, err
+			}
+			s.input.Pages = append(s.input.Pages, Page{Number: number, Document: di + 1, PageInDocument: pi + 1, Width: box.Width, Height: box.Height, Text: text, ContentSHA256: contentHash, Selected: true})
 			if err := reserveData(options, s.input.Pages[len(s.input.Pages)-1]); err != nil {
 				return nil, err
 			}

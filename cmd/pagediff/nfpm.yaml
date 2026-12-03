@@ -53,7 +53,6 @@ overrides:
     depends:
       - libc6
       - libgtk-3-0 | libgtk-3-0t64
-      - libwebkit2gtk-4.1-0
       - libgl1
       - libegl1
       - libepoxy0
@@ -77,7 +76,6 @@ overrides:
       - libpthread.so.0()(64bit)
       - libgtk-3.so.0()(64bit)
       - libgdk-3.so.0()(64bit)
-      - libwebkit2gtk-4.1.so.0()(64bit)
       - libGL.so.1()(64bit)
       - libEGL.so.1()(64bit)
       - libepoxy.so.0()(64bit)

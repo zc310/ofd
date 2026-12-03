@@ -82,7 +82,7 @@ pdf-compare -o /tmp/ofd/pdf-compare/review.html original.pdf revised.pdf
 pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.html baseline.pdf actual.pdf
 ```
 
-PageDiff 支持 Linux、Windows 和 macOS 桌面，可进行 OFD 对 OFD、PDF 对 PDF，以及双向 OFD / PDF 跨格式对比。运行 `go run ./cmd/pagediff -- baseline.ofd actual.pdf` 可按页审阅文字和画面，并导出可离线分享的 HTML 报告。[PageDiff 使用说明](cmd/pagediff/README.md)
+PageDiff 支持 Linux、Windows 和 macOS 桌面，可进行 OFD 对 OFD、PDF 对 PDF，以及双向 OFD / PDF 跨格式对比。窗口与报告使用 MyGo 原生界面，不依赖 WebView；涉及 PDF 的比较仍需 Poppler。界面选好两份文件后点击「开始比较」，更换另一组可点「新一组」。运行 `go run ./cmd/pagediff -- baseline.ofd actual.pdf` 可直接比较并按页审阅文字和画面，导出可离线分享的 HTML 报告。[PageDiff 使用说明](cmd/pagediff/README.md)
 
 `make package-pagediff-linux` 生成带启动菜单、任务栏图标和运行依赖声明的 DEB / RPM，支持 Linux amd64 和 arm64。[PageDiff 安装与打包](cmd/pagediff/README.md#制作和安装-deb--rpm)
 

@@ -1,5 +1,5 @@
 // Package textdoc 把 OFD 页面中的文字对象提取为带位置的条目，供文本、Markdown
-// 等编码器复用。它只依赖 OFD 模型与解析器，不感知任何输出格式。
+// 等编码器复用。坐标提取复用解析器与渲染字符布局，不感知具体输出格式。
 package textdoc
 
 import (

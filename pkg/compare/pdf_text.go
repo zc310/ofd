@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/zc310/ofd/internal/textdoc"
 )
 
 type pdfBBoxWord struct {
@@ -66,6 +68,7 @@ func (s *pdfSnapshot) pageFromBBox(ctx context.Context, number int, source pdfBB
 		page.Width, page.Height = page.Height, page.Width
 	}
 	var text strings.Builder
+	var positioned []textdoc.Entry
 	offset := 0
 	for _, block := range source.Blocks {
 		blockStarted := false
@@ -80,6 +83,13 @@ func (s *pdfSnapshot) pageFromBBox(ctx context.Context, number int, source pdfBB
 					return Page{}, fmt.Errorf("%w: 文字坐标无效", errPDFText)
 				}
 				if word.Text == "" || s.ignoredWord(number, bounds) {
+					continue
+				}
+				if s.options.pagesOnly {
+					positioned = append(positioned, textdoc.Entry{
+						Text: word.Text, X: bounds[0], Y: bounds[1],
+						Width: bounds[2] - bounds[0], Size: bounds[3] - bounds[1],
+					})
 					continue
 				}
 				separator := ""
@@ -105,6 +115,14 @@ func (s *pdfSnapshot) pageFromBBox(ctx context.Context, number int, source pdfBB
 		}
 	}
 	page.Text = text.String()
+	if s.options.pagesOnly {
+		// 跨格式时与 OFD 共用聚行规则，避免 PDF block 边界造成空行误报。
+		var err error
+		page.Text, err = textdoc.ReadingText(ctx, positioned)
+		if err != nil {
+			return Page{}, err
+		}
+	}
 	if err := s.options.dataBudget.take(int64(len(s.words[number])) * 64); err != nil {
 		return Page{}, err
 	}

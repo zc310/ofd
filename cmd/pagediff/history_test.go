@@ -17,13 +17,34 @@ func historyTestDir(t *testing.T) string {
 	switch runtime.GOOS {
 	case "windows":
 		t.Setenv("AppData", dir)
-		return filepath.Join(dir, "PageDiff")
+		return filepath.Join(dir, "zc310", "pagediff")
 	case "darwin":
 		t.Setenv("HOME", dir)
-		return filepath.Join(dir, "Library", "Application Support", "PageDiff")
+		return filepath.Join(dir, "Library", "Application Support", "zc310", "pagediff")
 	default:
 		t.Setenv("XDG_DATA_HOME", dir)
-		return filepath.Join(dir, "pagediff")
+		return filepath.Join(dir, "zc310", "pagediff")
+	}
+}
+
+func TestHistoryDirUsesVendorDirectoryWithLinuxFallback(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("仅验证 Linux 的 XDG 默认目录")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"", "relative-data"} {
+		t.Setenv("XDG_DATA_HOME", value)
+		dir, err := historyDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(home, ".local", "share", "zc310", "pagediff")
+		if dir != want {
+			t.Fatalf("XDG_DATA_HOME=%q：历史目录为 %q，预期 %q", value, dir, want)
+		}
 	}
 }
 

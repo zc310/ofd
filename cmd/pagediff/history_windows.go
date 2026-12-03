@@ -12,7 +12,7 @@ func historyDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "PageDiff"), nil
+	return filepath.Join(base, "zc310", "pagediff"), nil
 }
 
 func lockHistory(f *os.File) error {

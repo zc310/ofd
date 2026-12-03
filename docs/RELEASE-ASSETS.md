@@ -70,13 +70,13 @@ Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 
 Office、HTML、OCR 等部分转换功能需要额外程序，见[运行依赖](https://github.com/zc310/ofd/blob/main/docs/BUILDING.md#运行依赖)。
 
-PageDiff 的 Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`。Windows 需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
+PageDiff 的 Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`。窗口和报告使用 MyGo 原生绘制，不需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
 
 ## Linux 的 DEB 和 RPM 怎么选
 
 DEB 适用于 Debian、Ubuntu 等使用 APT 的发行版；RPM 适用于 Fedora 等使用 RPM/DNF 的发行版。
 阅读器安装包包含桌面入口、图标和 OFD 文件类型定义；缩略图安装包用于文件管理器的 OFD/ZIP 缩略图。
-PageDiff 安装包包含中文菜单入口、窗口和任务栏图标，以及 GTK、WebKitGTK、Zenity、Poppler 等运行依赖声明。
+PageDiff 安装包包含中文菜单入口、窗口和任务栏图标，以及 GTK、OpenGL/EGL、Zenity、Poppler 等运行依赖声明，不依赖 WebKitGTK。
 
 下表中的 `<版本>` 对应本次 Release 的版本号，去掉开头的 `v`；`-1` 是安装包的发行号。
 

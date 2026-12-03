@@ -3,14 +3,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -25,13 +22,14 @@ var (
 	errOverwrite = errors.New("报告路径不能指向输入文档")
 )
 
-// Desktop 保存当前窗口的输入和最后一次成功生成的 HTML。
+// Desktop 保存当前窗口的输入和最后一次成功的比较结果。
 type Desktop struct {
-	mu     sync.Mutex
-	paths  [2]string
-	busy   bool
-	report []byte
-	id     uint64
+	mu          sync.Mutex
+	paths       [2]string
+	busy        bool
+	report      *compare.Report
+	reportPaths [2]string // 最后一次成功比较的输入，与待比较文件分开保存。
+	id          uint64
 }
 
 func (d *Desktop) setFiles(slot int, paths []string) error {
@@ -60,8 +58,25 @@ func (d *Desktop) setFiles(slot int, paths []string) error {
 		slot = 0
 	}
 	copy(d.paths[slot:], paths)
+	return nil
+}
+
+// clearFiles 开始准备新一组比较，清空文件选择和上次报告。
+func (d *Desktop) clearFiles() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.busy {
+		return errBusy
+	}
+	d.paths, d.reportPaths = [2]string{}, [2]string{}
 	d.report = nil
 	return nil
+}
+
+func (d *Desktop) reportMatchesInputs() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.report != nil && d.paths == d.reportPaths
 }
 
 // Names 返回基准版和对比版的文件名。
@@ -91,7 +106,7 @@ func (d *Desktop) absolutePaths() ([2]string, error) {
 	return paths, nil
 }
 
-// Swap 交换两侧，已有报告失效。
+// Swap 交换待比较文件的两侧，保留上次成功的报告。
 func (d *Desktop) Swap() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -99,7 +114,6 @@ func (d *Desktop) Swap() error {
 		return errBusy
 	}
 	d.paths[0], d.paths[1] = d.paths[1], d.paths[0]
-	d.report = nil
 	return nil
 }
 
@@ -128,64 +142,50 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	for i := range report.Inputs {
 		report.Inputs[i].Name = filepath.Base(paths[i])
 	}
-	var buf bytes.Buffer
-	if err := compare.WriteReport(&cancelWriter{ctx.Err, &buf}, report, "html"); err != nil {
-		return 0, err
-	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	d.id++
-	d.report = buf.Bytes()
+	d.report = report
+	d.reportPaths = paths
 	return d.id, nil
 }
 
-type cancelWriter struct {
-	err func() error
-	buf *bytes.Buffer
-}
-
-func (w *cancelWriter) Write(data []byte) (int, error) {
-	if err := w.err(); err != nil {
-		return 0, err
-	}
-	return w.buf.Write(data)
-}
-
-func (d *Desktop) serveReport(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseUint(r.URL.Query().Get("id"), 10, 64)
+// result 返回发布后不再修改的结果，原生视图与导出共用同一份数据。
+func (d *Desktop) result(id uint64) (*compare.Report, error) {
 	d.mu.Lock()
-	data, current := d.report, d.id
-	d.mu.Unlock()
-	if err != nil || id != current || len(data) == 0 {
-		http.NotFound(w, r)
-		return
+	defer d.mu.Unlock()
+	if d.report == nil || id != d.id {
+		return nil, errNoReport
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data)
+	return d.report, nil
 }
 
 func (d *Desktop) save(id uint64, path string) error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.report == nil || id != d.id {
+		d.mu.Unlock()
 		return errNoReport
 	}
-	for _, input := range d.paths {
+	for _, input := range [4]string{d.paths[0], d.paths[1], d.reportPaths[0], d.reportPaths[1]} {
+		if input == "" {
+			continue
+		}
 		if fileutil.SamePath(input, path) {
+			d.mu.Unlock()
 			return errOverwrite
 		}
 	}
+	report := d.report
+	d.mu.Unlock()
 	f, err := os.CreateTemp(filepath.Dir(path), ".pagediff-*.html")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
-	if _, err := f.Write(d.report); err != nil {
+	if err := compare.WriteReport(f, report, "html"); err != nil {
 		return err
 	}
 	if err := f.Close(); err != nil {

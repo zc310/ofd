@@ -3,9 +3,9 @@ package converter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
-	"sort"
 	"strings"
 
 	"github.com/zc310/ofd/internal/contextio"
@@ -21,12 +21,19 @@ func init() {
 
 type textEncoder struct{}
 
+var errNoTextPages = errors.New("文档没有页面")
+
 func (e *textEncoder) Name() string         { return "text" }
 func (e *textEncoder) Kind() Kind           { return KindDocument }
 func (e *textEncoder) Extensions() []string { return []string{".txt"} }
 func (e *textEncoder) MIME() string         { return "text/plain" }
 func (e *textEncoder) Encode(input any, output io.Writer, conv *Converter) error {
 	if documents, ok := textDocumentViews(input); ok {
+		for i, document := range documents {
+			// 本次布局持有独立的字体与模板资源，底层解析文档仍由调用方持有。
+			documents[i] = render.NewDocument(conv.bgColor, document.Document, conv.dpi)
+			defer documents[i].Close()
+		}
 		input = documents
 	}
 	return encodeOFD(input, output, conv, e.textFromDocuments)
@@ -92,16 +99,36 @@ func textDocumentViews(input any) ([]*render.Document, bool) {
 
 // extractPageTexts 提取每个页面的纯文本表示。
 func extractPageTexts(documents []*render.Document, page int, conv *Converter) ([]string, error) {
-	pages, err := collectTextPages(conv.Context(), documents, page)
+	if err := conv.checkCancelled(); err != nil {
+		return nil, err
+	}
+	total := countDocumentPages(documents)
+	if total == 0 {
+		return nil, errNoTextPages
+	}
+	start, end, err := pageRange(total, page)
 	if err != nil {
 		return nil, err
 	}
-	textPages := make([]string, len(pages))
-	for i, p := range pages {
+	textPages := make([]string, 0, end-start)
+	err = walkDocumentPages(documents, start, end, func(ref documentPage) error {
 		if err := conv.checkCancelled(); err != nil {
-			return nil, err
+			return err
 		}
-		textPages[i] = strings.Join(arrangeTextLayout(p.Entries, p.Width), "\n")
+		p, err := textdoc.ExtractPositionedPage(conv.Context(), ref.document, ref.page, render.TextQueryOptions{
+			Sources: render.TextOptions{IncludeAnnotations: true, IncludeWatermarks: true},
+		})
+		if err != nil {
+			if conv.Context().Err() != nil {
+				return conv.Context().Err()
+			}
+			return fmt.Errorf("提取第%d页文字失败: %w", ref.pageNumber, err)
+		}
+		textPages = append(textPages, strings.Join(arrangeTextLayout(p.Entries, p.Width), "\n"))
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return textPages, nil
 }
@@ -114,7 +141,7 @@ func collectTextPages(ctx context.Context, documents []*render.Document, page in
 	docs := parserDocuments(documents)
 	total := textdoc.Count(docs)
 	if total == 0 {
-		return nil, errors.New("文档没有页面")
+		return nil, errNoTextPages
 	}
 	start, end, err := pageRange(total, page)
 	if err != nil {
@@ -139,52 +166,23 @@ const textLayoutColumns = 80
 // arrangeTextLayout 将文字对象按 y 聚成行、行内按 x 排列，并用前导和间隔空格
 // 近似还原列位置。纯文本只有行列两个维度，因此只能做到近似对齐。
 func arrangeTextLayout(entries []textdoc.Entry, pageWidth float64) []string {
-	valid := make([]textdoc.Entry, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Text == "" || !textdoc.Finite(entry.X) || !textdoc.Finite(entry.Y) {
-			continue
-		}
-		valid = append(valid, entry)
-	}
-	if len(valid) == 0 {
+	rows := textdoc.Rows(entries)
+	if len(rows) == 0 {
 		return nil
 	}
-	sort.SliceStable(valid, func(i, j int) bool {
-		if valid[i].Y != valid[j].Y {
-			return valid[i].Y < valid[j].Y
-		}
-		return valid[i].X < valid[j].X
-	})
 
 	unit := pageWidth / textLayoutColumns
 	if !textdoc.Finite(unit) || unit <= 0 {
 		unit = 1
 	}
-	minX := valid[0].X
-	for _, entry := range valid[1:] {
-		if entry.X < minX {
-			minX = entry.X
-		}
+	minX := textdoc.RowLeft(rows[0])
+	for _, row := range rows[1:] {
+		minX = math.Min(minX, textdoc.RowLeft(row))
 	}
 
-	lines := make([]string, 0, len(valid))
-	for start := 0; start < len(valid); {
-		rowY := valid[start].Y
-		rowSize := valid[start].Size
-		end := start + 1
-		for end < len(valid) {
-			if valid[end].Y-rowY > textdoc.RowTolerance(rowSize, valid[end].Size, unit) {
-				break
-			}
-			if valid[end].Size > rowSize {
-				rowSize = valid[end].Size
-			}
-			end++
-		}
-		row := valid[start:end]
-		sort.SliceStable(row, func(i, j int) bool { return row[i].X < row[j].X })
+	lines := make([]string, 0, len(rows))
+	for _, row := range rows {
 		lines = append(lines, layoutTextRow(row, minX, unit))
-		start = end
 	}
 	return lines
 }

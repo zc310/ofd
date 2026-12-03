@@ -45,6 +45,8 @@
 | DOCX | `converter.DOCX` | 输出可编辑段落、表格和图片，版面由 Word 重新排版。 |
 | 单文件 HTML | `converter.HTML` | 内嵌图像和默认透明文字层，支持选择文字、查找和打印分页。 |
 
+`converter.Text` 与 OFD 比较共用 `internal/textdoc` 的字符坐标提取和聚行；TXT 额外补列对齐空格，比较使用紧凑行文本。字符定位包含 CTM、模板与复合对象变换。
+
 ```go
 err := converter.PDF(ctx, input, output, converter.Page(1))
 ```
