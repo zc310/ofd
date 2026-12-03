@@ -71,7 +71,7 @@ func TestReportsKeepBothRenderersAndFontCatalogAcrossFormats(t *testing.T) {
 			!reflect.DeepEqual(env.Fonts.Catalog, []FontFace{{Family: "Alpha"}, {Family: "Zeta", Style: "Bold"}, {Family: "中文宋体", Style: "Regular"}}) {
 			t.Fatalf("字体清单未正确排序、记录或计算摘要：%+v", env.Fonts)
 		}
-		if wantPDF && (env.Tools["pdfinfo"] == "" || env.Tools["pdftotext"] == "" || env.Tools["pdftoppm"] == "") {
+		if wantPDF && (env.Tools["pdftotext"] == "" || env.Tools["pdftoppm"] == "" || env.Tools["pdfinfo"] != "") {
 			t.Fatal("报告丢失 Poppler 工具版本")
 		}
 		if !report.Options.Visual && (len(env.Renderers) != 0 || env.Tools["pdftoppm"] != "") {

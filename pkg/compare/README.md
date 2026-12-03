@@ -119,7 +119,7 @@ options := compare.Options{
 
 ## PDF 比较
 
-`PDFFiles` 接受两份或多份本地 PDF，复用页面配对、Unicode 文字差异、视觉区域和报告引擎。需要 PATH 中的 `pdfinfo`、`pdftotext`，视觉比较还需要 `pdftoppm`。
+`PDFFiles` 接受两份或多份本地 PDF，复用页面配对、Unicode 文字差异、视觉区域和报告引擎。文档检查使用 pdfcpu；文字提取需要 PATH 中的 `pdftotext`，视觉比较还需要 `pdftoppm`。报告的工具版本不再包含 `pdfinfo`。
 
 ```go
 report, err := compare.PDFFiles(ctx,

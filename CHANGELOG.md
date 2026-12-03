@@ -7,6 +7,10 @@
 
 ## 未发布
 
+- **PDF 比较报告不再包含 `pdfinfo` 工具版本**：文档检查改用 pdfcpu；
+  读取 JSON 报告中 `environment.tools.pdfinfo` 或 `pdf.tools.pdfinfo` 的调用方应移除该字段依赖。
+  文字和视觉比较仍分别使用 `pdftotext` 与 `pdftoppm`。
+
 ## 已发布
 
 ### v0.2.4

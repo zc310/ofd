@@ -19,7 +19,7 @@ import (
 
 func pdfInput(t *testing.T, text string) string {
 	t.Helper()
-	for _, tool := range []string{"pdfinfo", "pdftotext", "pdftoppm"} {
+	for _, tool := range []string{"pdftotext", "pdftoppm"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("缺少 %s: %v", tool, err)
 		}
@@ -223,7 +223,7 @@ func TestPDFCLITimeoutStopsRunningToolCleansSnapshotAndKeepsExistingReport(t *te
 	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 	script := "#!/bin/sh\nif [ \"$1\" = -v ]; then printf 'test Poppler\\n'; exit 0; fi\n" +
 		"printf started > " + quote(started) + "\nexec " + quote(sleep) + " 30\n"
-	for _, tool := range []string{"pdfinfo", "pdftotext"} {
+	for _, tool := range []string{"pdftotext"} {
 		if err := os.WriteFile(filepath.Join(tools, tool), []byte(script), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -300,7 +300,7 @@ func TestPDFCLIReportWriteFailureKeepsExistingReportAndRemovesTemporaryFile(t *t
 	a, b := pdfInput(t, "before"), pdfInput(t, "after")
 	// 这个测试只验证报告替换；字体目录大小不应使它提前耗尽数据预算。
 	tools := t.TempDir()
-	for _, name := range []string{"pdfinfo", "pdftotext"} {
+	for _, name := range []string{"pdftotext"} {
 		program, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)

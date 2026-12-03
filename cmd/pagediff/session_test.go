@@ -17,7 +17,7 @@ import (
 )
 
 func TestExportMatchesDisplayedReportAndCannotReplaceLinkedInput(t *testing.T) {
-	for _, tool := range []string{"pdfinfo", "pdftotext", "pdftoppm"} {
+	for _, tool := range []string{"pdftotext", "pdftoppm"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("缺少 %s", tool)
 		}

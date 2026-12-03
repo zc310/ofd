@@ -10,7 +10,7 @@ import (
 )
 
 type pdfTools struct {
-	info, text, render string
+	text, render string
 }
 
 func discoverPDFTools(ctx context.Context, visual bool, settings *PDFSettings) (pdfTools, error) {
@@ -18,7 +18,7 @@ func discoverPDFTools(ctx context.Context, visual bool, settings *PDFSettings) (
 	required := []struct {
 		name string
 		path *string
-	}{{"pdfinfo", &tools.info}, {"pdftotext", &tools.text}}
+	}{{"pdftotext", &tools.text}}
 	if visual {
 		required = append(required, struct {
 			name string

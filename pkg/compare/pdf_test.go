@@ -9,9 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
 
 type pdfTestPage struct {
@@ -21,7 +25,7 @@ type pdfTestPage struct {
 
 func requirePoppler(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"pdfinfo", "pdftotext", "pdftoppm"} {
+	for _, name := range []string{"pdftotext", "pdftoppm"} {
 		if _, err := exec.LookPath(name); err != nil {
 			t.Skipf("缺少 PDF 比较测试依赖 %s: %v", name, err)
 		}
@@ -49,6 +53,10 @@ func writePDFTest(t *testing.T, pages ...pdfTestPage) string {
 }
 
 func writeStructureObjects(t *testing.T, objects []string) string {
+	return writeStructureObjectsWithInfo(t, objects, "")
+}
+
+func writeStructureObjectsWithInfo(t *testing.T, objects []string, trailer string) string {
 	t.Helper()
 	var data bytes.Buffer
 	data.WriteString("%PDF-1.4\n")
@@ -62,12 +70,70 @@ func writeStructureObjects(t *testing.T, objects []string) string {
 	for _, offset := range offsets[1:] {
 		fmt.Fprintf(&data, "%010d 00000 n \n", offset)
 	}
-	fmt.Fprintf(&data, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets), xref)
+	fmt.Fprintf(&data, "trailer\n<< /Size %d /Root 1 0 R %s >>\nstartxref\n%d\n%%%%EOF\n", len(offsets), trailer, xref)
 	filename := filepath.Join(t.TempDir(), "input.pdf")
 	if err := os.WriteFile(filename, data.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return filename
+}
+
+func TestPDFInspectionWithoutPDFInfoReadsInheritedRotationAndMetadata(t *testing.T) {
+	requirePoppler(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("隔离 PATH 的测试使用符号链接")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"pdftotext", "pdftoppm"} {
+		executable, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(executable, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	pdf := writeStructureObjectsWithInfo(t, []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 240 180] /Rotate 90 >>",
+		"<< /Type /Page /Parent 2 0 R >>",
+		"<< /Type /Page /Parent 2 0 R /Rotate 180 >>",
+		"<< /Title <FEFF4E2D6587> /Author (Author) /Subject (Subject) /Creator (Creator) >>",
+	}, "/Info 5 0 R")
+	report, err := PDFFiles(t.Context(), []string{pdf, pdf}, PDFOptions{Visual: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := report.Inputs[0]
+	if len(input.Pages) != 2 || input.Pages[0].Rotation != 90 || input.Pages[1].Rotation != 180 {
+		t.Fatalf("页面继承或覆盖的旋转角度错误: %+v", input.Pages)
+	}
+	if len(input.Metadata) != 1 || input.Metadata[0].Title != "中文" || input.Metadata[0].Author != "Author" ||
+		input.Metadata[0].Subject != "Subject" || input.Metadata[0].Creator != "Creator" {
+		t.Fatalf("文档元数据错误: %+v", input.Metadata)
+	}
+	if _, ok := report.PDF.Tools["pdfinfo"]; ok {
+		t.Fatal("报告记录了未运行的 pdfinfo")
+	}
+}
+
+func TestPDFInspectionRejectsEncryptedDocuments(t *testing.T) {
+	requirePoppler(t)
+	input := writePDFTest(t, pdfTestPage{content: pdfTextContent("test")})
+	for _, password := range []string{"", "secret"} {
+		t.Run(fmt.Sprintf("user_password_%t", password != ""), func(t *testing.T) {
+			output := filepath.Join(t.TempDir(), "encrypted.pdf")
+			conf := model.NewAESConfiguration(password, "owner-secret", 256)
+			if err := api.EncryptFile(t.Context(), input, output, conf); err != nil {
+				t.Fatal(err)
+			}
+			_, err := PDFFiles(t.Context(), []string{output, output}, PDFOptions{})
+			if !errors.Is(err, errPDFInput) || !strings.Contains(err.Error(), "不支持加密 PDF") {
+				t.Fatalf("未明确拒绝加密文档: %v", err)
+			}
+		})
+	}
 }
 
 func TestPDFByteChangesDoNotOverridePageEquality(t *testing.T) {

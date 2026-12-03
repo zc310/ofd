@@ -21,7 +21,7 @@ pdf-compare --profile regression --structure --pages 1-3 \
   --json-output /tmp/ofd/pdf-structure/review.json baseline.pdf actual.pdf
 ```
 
-`--structure` 可以搭配 `review`、`regression`、`--visual=false` 和已有页映射。`pdfinfo`、`pdftotext` 和启用画面时的 `pdftoppm` 继续负责页面检查、文字和渲染。Go 依赖 `pdfcpu` 只在显式启用结构比较时读取源对象，使用同一份快照和已有页对。两端读取的页数不一致或任一所需后端失败时，按处理错误返回 3。
+`--structure` 可以搭配 `review`、`regression`、`--visual=false` 和已有页映射。`pdfcpu` 负责页面检查和结构比较，`pdftotext` 负责文字，启用画面时的 `pdftoppm` 负责渲染；均使用同一份快照和已有页对。任一所需后端失败时，按处理错误返回 3。
 
 | 报告项 | 含义 | 对退出码的作用 |
 |---|---|---|

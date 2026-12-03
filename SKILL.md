@@ -57,7 +57,7 @@ go install ./cmd/ofd-converter
 - 在本仓库根目录也可用 `go run ./cmd/ofd-converter --help` 等方式运行源码。需要准确区分退出码时应使用编译后的程序，`go run` 不会原样保留被运行程序的非零退出码。可执行 `mkdir -p /tmp/ofd/cli/bin`，再用 `go build -o /tmp/ofd/cli/bin/ofd-converter ./cmd/ofd-converter` 构建并通过绝对路径调用。
 - 安装或构建失败时，根据诊断处理网络、权限或 Go 版本问题；无法解决时说明阻碍，不无条件重试。安装系统软件或修改全局配置需要用户授权。
 - 常规 OFD 导出 PDF/图片，以及 PDF、CSV/TSV 导入使用 Go 实现；Office 需要 LibreOffice，HTML/MHTML/EML/SVG 需要 Chrome/Chromium，XPS 需要 `xpstopdf`，图片 OCR 需要 Tesseract 和对应语言包。
-- PDF 版本比较依赖 Poppler 的 `pdfinfo`、`pdftotext`；默认视觉比较另需 `pdftoppm`，发布包不捆绑。缺少工具时说明依赖，不自动切换后端。回归比较需固定 Poppler 版本、字体环境和比较参数。
+- PDF 版本比较使用 pdfcpu 检查文档，依赖 Poppler 的 `pdftotext`；默认视觉比较另需 `pdftoppm`，发布包不捆绑。缺少工具时说明依赖，不自动切换后端。回归比较需固定 Poppler 版本、字体环境和比较参数。
 - 外部依赖、字体与构建细节见 [构建指南](docs/BUILDING.md)。遇到缺失依赖，说明具体缺项，不通过反复重试掩盖问题。
 
 ## 常用命令

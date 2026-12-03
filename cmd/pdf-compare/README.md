@@ -12,7 +12,7 @@ Go 工具链要求见根目录 `go.mod`。构建随 `make build-tools`，单独�
 go install ./cmd/pdf-compare
 ```
 
-运行需要 PATH 中的 Poppler 工具 `pdfinfo`、`pdftotext`；默认视觉比较还需要 `pdftoppm`。Ubuntu/Debian 安装 `poppler-utils`，macOS 可用 `brew install poppler`；Windows 使用适配本机的 Poppler 程序并将其 `bin` 目录加入 PATH。工具包不捆绑 Poppler，文字与渲染使用同一次比较的本机环境。
+文档检查使用 pdfcpu。运行需要 PATH 中的 Poppler 工具 `pdftotext`；默认视觉比较还需要 `pdftoppm`。Ubuntu/Debian 安装 `poppler-utils`，macOS 可用 `brew install poppler`；Windows 使用适配本机的 Poppler 程序并将其 `bin` 目录加入 PATH。工具包不捆绑 Poppler，文字与渲染使用同一次比较的本机环境；报告不再记录 `pdfinfo` 版本。
 
 ```bash
 mkdir -p /tmp/ofd/pdf-compare

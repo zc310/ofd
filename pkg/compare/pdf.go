@@ -135,8 +135,8 @@ func finitePDFNumber(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
-// PDFFiles 比较两份或多份本地 PDF。文字提取依赖 pdftotext，
-// 文档检查依赖 pdfinfo，视觉比较另需 pdftoppm；均从 PATH 查找。
+// PDFFiles 比较两份或多份本地 PDF。文档检查使用 pdfcpu；
+// 文字提取依赖 PATH 中的 pdftotext，视觉比较另需 pdftoppm。
 // 输入先复制到独立临时快照，保证报告摘要与实际读取内容一致。
 // 相同判定覆盖所选页面的文字、尺寸、页序和已启用的画面，不比较 PDF 内部字节或元数据。
 func PDFFiles(ctx context.Context, paths []string, options PDFOptions) (*Report, error) {

@@ -16,7 +16,7 @@ go run ./cmd/pagediff -- before.ofd after.ofd
 go run ./cmd/pagediff -- before.ofd after.pdf
 ```
 
-使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 3、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。比较 PDF 还需要 `poppler-utils` 提供的 `pdfinfo`、`pdftotext` 和 `pdftoppm`。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
+使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 3、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。比较 PDF 还需要 `poppler-utils` 提供的 `pdftotext` 和 `pdftoppm`。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
 
 Linux 免安装 ZIP 使用以下命令制作，需要 Go 和 Python 3：
 
@@ -29,7 +29,7 @@ make GOOS=linux GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip
 
 ## Windows 和 macOS
 
-Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，解压后运行 `PageDiff/pagediff.exe`；也可使用对应的 `-setup.exe` 安装到当前用户目录并添加开始菜单快捷方式。不需要 Microsoft Edge WebView2 Runtime。比较 PDF 时还需安装 Poppler，将包含 `pdfinfo.exe`、`pdftotext.exe` 和 `pdftoppm.exe` 的目录加入 PATH。
+Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，解压后运行 `PageDiff/pagediff.exe`；也可使用对应的 `-setup.exe` 安装到当前用户目录并添加开始菜单快捷方式。不需要 Microsoft Edge WebView2 Runtime。比较 PDF 时还需安装 Poppler，将包含 `pdftotext.exe` 和 `pdftoppm.exe` 的目录加入 PATH。
 
 macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。当前 Go 1.27 构建要求 macOS 13 或以上。界面使用 MyGo 原生绘制，不创建 WKWebView。比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包采用本地 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证，下载后的首次启动仍可能受到 Gatekeeper 限制。
 

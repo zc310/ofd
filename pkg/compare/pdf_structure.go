@@ -126,16 +126,10 @@ func readPDFStructure(ctx context.Context, s *snapshot) (map[int]*structurePage,
 		return nil, err
 	}
 	defer file.Close()
-	conf, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	conf, err := pdfStructureConfiguration(s.pdf.options)
 	if err != nil {
 		return nil, err
 	}
-	conf.Limits.MaxInputBytes = s.pdf.options.MaxInputBytes
-	conf.Limits.MaxDecodeBytes = 32 << 20
-	conf.Limits.MaxStreamBytes = min(s.pdf.options.MaxInputBytes, 32<<20)
-	conf.Limits.MaxObjectCount = 1_000_000
-	conf.Limits.MaxXRefEntries = 1_000_000
-	conf.Limits.MaxRecursionDepth = 64
 	doc, err := api.ReadContext(ctx, file, conf)
 	if err != nil {
 		return nil, err
@@ -144,7 +138,7 @@ func readPDFStructure(ctx context.Context, s *snapshot) (map[int]*structurePage,
 		return nil, err
 	}
 	if doc.PageCount != s.pdf.pageCount {
-		return nil, fmt.Errorf("%w: PDF 解析器与 Poppler 的页数不一致", errPDFInput)
+		return nil, fmt.Errorf("%w: PDF 文档检查与结构分析的页数不一致", errPDFInput)
 	}
 	if len(s.pdf.options.IgnoreRegions) == 0 {
 		s.pdf.creationDate = locateCreationDate(file, doc)
@@ -163,6 +157,20 @@ func readPDFStructure(ctx context.Context, s *snapshot) (map[int]*structurePage,
 		pages[p.Number] = page
 	}
 	return pages, ctx.Err()
+}
+
+func pdfStructureConfiguration(options PDFOptions) (*model.Configuration, error) {
+	conf, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	if err != nil {
+		return nil, err
+	}
+	conf.Limits.MaxInputBytes = options.MaxInputBytes
+	conf.Limits.MaxDecodeBytes = 32 << 20
+	conf.Limits.MaxStreamBytes = min(options.MaxInputBytes, 32<<20)
+	conf.Limits.MaxObjectCount = 1_000_000
+	conf.Limits.MaxXRefEntries = 1_000_000
+	conf.Limits.MaxRecursionDepth = 64
+	return conf, nil
 }
 
 func (r *structureReader) readPage(n int) (*structurePage, error) {

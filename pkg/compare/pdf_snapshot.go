@@ -3,6 +3,7 @@ package compare
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -11,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
+
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
 
 type pdfWord struct {
@@ -71,48 +75,10 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 		return nil, err
 	}
 	s.pdf.progress("inspect", 0)
-	data, log, err := runPDFTool(ctx, tools.info, 4<<20, "-enc", "UTF-8", s.pdf.filename)
-	if err != nil {
+	if err := inspectPDFSnapshot(ctx, s); err != nil {
 		return nil, err
 	}
-	settings.warn(log)
-	metadata := pdfInfoFields(string(data))
-	count, err := strconv.Atoi(metadata["Pages"])
-	if err != nil || count < 1 || count > options.MaxPages {
-		return nil, fmt.Errorf("%w: 页数无效或超过限制 %d", errPDFLimit, options.MaxPages)
-	}
-	s.pdf.pageCount = count
-	if strings.HasPrefix(metadata["Encrypted"], "yes") {
-		return nil, fmt.Errorf("%w: 不支持加密 PDF，请先解密后比较", errPDFInput)
-	}
-	s.input.Metadata = []DocumentInfo{{Number: 1, Title: metadata["Title"], Author: metadata["Author"], Subject: metadata["Subject"], Creator: metadata["Creator"]}}
-	data, log, err = runPDFTool(ctx, tools.info, 16<<20, "-f", "1", "-l", strconv.Itoa(count), "-box", s.pdf.filename)
-	if err != nil {
-		return nil, err
-	}
-	settings.warn(log)
-	for line := range strings.SplitSeq(string(data), "\n") {
-		fields := strings.Fields(line)
-		number := 1
-		var rotationText string
-		switch {
-		case len(fields) == 3 && fields[0] == "Page" && fields[1] == "rot:":
-			rotationText = fields[2]
-		case len(fields) == 4 && fields[0] == "Page" && fields[2] == "rot:":
-			number, err = strconv.Atoi(fields[1])
-			if err != nil {
-				return nil, err
-			}
-			rotationText = fields[3]
-		default:
-			continue
-		}
-		rotation, parseErr := strconv.Atoi(rotationText)
-		if parseErr != nil || rotation%90 != 0 {
-			return nil, fmt.Errorf("%w: 页面旋转角度无效", errPDFInput)
-		}
-		s.pdf.rotations[number] = (rotation%360 + 360) % 360
-	}
+	count := s.pdf.pageCount
 	ranges, err := ParsePageRanges(options.Pages)
 	if err != nil {
 		return nil, err
@@ -149,14 +115,67 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 	return s, ctx.Err()
 }
 
-func pdfInfoFields(data string) map[string]string {
-	fields := map[string]string{}
-	for line := range strings.SplitSeq(data, "\n") {
-		if key, value, ok := strings.Cut(line, ":"); ok {
-			fields[strings.TrimSpace(key)] = strings.TrimSpace(value)
+func inspectPDFSnapshot(ctx context.Context, s *snapshot) error {
+	file, err := os.Open(s.pdf.filename)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	conf, err := pdfStructureConfiguration(s.pdf.options)
+	if err != nil {
+		return err
+	}
+	doc, err := api.ReadContext(ctx, file, conf)
+	if err != nil {
+		if errors.Is(err, pdfcpu.ErrWrongPassword) {
+			return fmt.Errorf("%w: 不支持加密 PDF，请先解密后比较: %w", errPDFInput, err)
+		}
+		return err
+	}
+	if doc.Encrypt != nil {
+		return fmt.Errorf("%w: 不支持加密 PDF，请先解密后比较", errPDFInput)
+	}
+	if err := doc.EnsurePageCount(); err != nil {
+		return err
+	}
+	if doc.PageCount < 1 || doc.PageCount > s.pdf.options.MaxPages {
+		return fmt.Errorf("%w: 页数无效或超过限制 %d", errPDFLimit, s.pdf.options.MaxPages)
+	}
+	s.pdf.pageCount = doc.PageCount
+	info := doc.DirectInfoDict
+	if doc.Info != nil {
+		info, err = doc.DereferenceDict(*doc.Info)
+		if err != nil {
+			return fmt.Errorf("读取 PDF 文档信息: %w", err)
 		}
 	}
-	return fields
+	metadata := DocumentInfo{Number: 1}
+	for _, field := range []struct {
+		key   string
+		value *string
+	}{{"Title", &metadata.Title}, {"Author", &metadata.Author}, {"Subject", &metadata.Subject}, {"Creator", &metadata.Creator}} {
+		if info[field.key] != nil {
+			*field.value, err = doc.DereferenceStringOrHexLiteral(info[field.key], model.V10, nil)
+			if err != nil {
+				return fmt.Errorf("读取 PDF 文档信息 %s: %w", field.key, err)
+			}
+		}
+	}
+	s.input.Metadata = []DocumentInfo{metadata}
+	for number := 1; number <= doc.PageCount; number++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, _, attrs, err := doc.PageDict(ctx, number, false)
+		if err != nil {
+			return fmt.Errorf("读取第 %d 页: %w", number, err)
+		}
+		if attrs.Rotate%90 != 0 {
+			return fmt.Errorf("%w: 页面旋转角度无效", errPDFInput)
+		}
+		s.pdf.rotations[number] = (attrs.Rotate%360 + 360) % 360
+	}
+	return ctx.Err()
 }
 
 func (s *pdfSnapshot) render(ctx context.Context, number int, options Options) (*image.RGBA, error) {
