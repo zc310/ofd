@@ -42,7 +42,7 @@ func withHistory(update func([]historyEntry) ([]historyEntry, error), write bool
 	var entries []historyEntry
 	if err == nil {
 		if err := json.Unmarshal(data, &entries); err != nil {
-			return nil, fmt.Errorf("读取历史记录：%w", err)
+			return nil, fmt.Errorf("%s: %w", tr("readHistory"), err)
 		}
 	}
 	entries, err = update(entries)

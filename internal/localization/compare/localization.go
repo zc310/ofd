@@ -3,47 +3,97 @@ package comparelocalization
 
 import (
 	"embed"
-	"errors"
-	"fmt"
+	"encoding/json"
 	"io/fs"
+	"strings"
+	"sync"
 
-	"github.com/nicksnyder/go-i18n/v2/i18n"
+	"github.com/egoist/mygo/i18n"
 	"github.com/zc310/ofd/internal/localization"
-	"golang.org/x/text/language"
 )
 
 //go:embed locales/*.json
 var localeFiles embed.FS
 
 type Localizer struct {
-	localizer *i18n.Localizer
-	language  string
+	language string
 }
 
-func New(languageTag string) (*Localizer, error) {
-	bundle := i18n.NewBundle(language.Chinese)
-	for _, name := range []string{"zh-CN", "en"} {
-		data, err := localeFiles.ReadFile("locales/" + name + ".json")
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			return nil, fmt.Errorf("read compare locale %s: %w", name, err)
-		}
-		if _, err := bundle.ParseMessageFileBytes(data, name+".json"); err != nil {
-			return nil, fmt.Errorf("parse compare locale %s: %w", name, err)
-		}
+//nolint:gochecknoglobals // 内嵌消息目录只读，共用 MyGo 的并发安全格式化缓存。
+var catalog = sync.OnceValue(func() *i18n.Catalog {
+	files, err := fs.Sub(localeFiles, "locales")
+	if err != nil {
+		panic(err)
 	}
+	c, err := i18n.NewCatalog(files, "zh-Hans")
+	if err != nil {
+		panic(err)
+	}
+	return c
+})
+
+func New(languageTag string) (*Localizer, error) {
 	name := localization.CanonicalLanguage(languageTag)
-	return &Localizer{localizer: i18n.NewLocalizer(bundle, name), language: name}, nil
+	return &Localizer{language: name}, nil
 }
 
 func (l *Localizer) Language() string { return l.language }
 
 func (l *Localizer) Message(id string, data any) string {
-	value, err := l.localizer.Localize(&i18n.LocalizeConfig{MessageID: id, TemplateData: data})
-	if err != nil {
-		return id
+	var args map[string]any
+	switch values := data.(type) {
+	case map[string]any:
+		args = values
+	case map[string]string:
+		args = make(map[string]any, len(values))
+		for key, value := range values {
+			args[key] = value
+		}
 	}
-	return value
+	return catalog().Format(l.language, id, args)
+}
+
+// Text 用显式语言格式化消息；桌面与离线报告共用目录，不读取窗口状态。
+func Text(locale, id string, args ...any) string {
+	if len(args)%2 != 0 {
+		panic("本地化参数必须按名称和值成对传入")
+	}
+	var data map[string]any
+	if len(args) > 0 {
+		data = make(map[string]any, len(args)/2)
+		for i := 0; i+1 < len(args); i += 2 {
+			name, ok := args[i].(string)
+			if !ok {
+				panic("本地化参数名称必须是字符串")
+			}
+			data[name] = args[i+1]
+		}
+	}
+	return catalog().Format(locale, id, data)
+}
+
+// RegisterDesktop 将共用目录注册为桌面的语言来源，命令行报告无需注册。
+func RegisterDesktop() { i18n.Register(catalog()) }
+
+// ScriptMessages 只导出离线交互需要的简单占位消息，不包含文档数据或桌面状态。
+func ScriptMessages(locale string) map[string]string {
+	name := "zh-Hans"
+	if localization.CanonicalLanguage(locale) == "en" {
+		name = "en"
+	}
+	data, err := localeFiles.ReadFile("locales/" + name + ".json")
+	if err != nil {
+		panic(err)
+	}
+	var all map[string]string
+	if err := json.Unmarshal(data, &all); err != nil {
+		panic(err)
+	}
+	out := make(map[string]string)
+	for key, value := range all {
+		if strings.HasPrefix(key, "js") || key == "allPages" {
+			out[key] = value
+		}
+	}
+	return out
 }

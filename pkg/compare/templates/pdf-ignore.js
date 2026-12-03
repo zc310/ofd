@@ -25,7 +25,7 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
       svg.classList.add('ignore-select-map');
       svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
       svg.setAttribute('preserveAspectRatio', 'none');
-      svg.setAttribute('aria-label', '拖动框选第 ' + container.dataset.pdfPage + ' 页忽略区域');
+      svg.setAttribute('aria-label', reportMessage('jsSelectIgnore', {page: container.dataset.pdfPage}));
       container.append(svg);
       return {container, svg, width, height, page: Number(container.dataset.pdfPage)};
     });
@@ -41,12 +41,12 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
       list.replaceChildren();
       rules.forEach((rule, index) => {
         const row = document.createElement('li');
-        row.textContent = (rule.page === 0 ? '全部页面' : '原始第 ' + rule.page + ' 页') +
-          '：' + [rule.x, rule.y, rule.width, rule.height].join(', ') + ' mm';
+        row.textContent = (rule.page === 0 ? reportMessage('allPages') : reportMessage('jsOriginalPage', {page: rule.page})) +
+          ': ' + [rule.x, rule.y, rule.width, rule.height].join(', ') + ' mm';
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.textContent = '移除';
-        remove.setAttribute('aria-label', '移除忽略区域 ' + (index + 1));
+        remove.textContent = reportMessage('jsRemove');
+        remove.setAttribute('aria-label', reportMessage('jsRemoveIgnore', {region: index + 1}));
         remove.addEventListener('click', () => { rules.splice(index, 1); refresh(); });
         row.append(remove);
         list.append(row);
@@ -60,8 +60,8 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
         rules.filter(rule => rule.page === 0 || rule.page === map.page)
           .forEach(rule => rectangle(map.svg, rule, 'ignore-saved'));
       }
-      message.textContent = rules.length ? '共 ' + rules.length + ' 个区域；重新运行比较后生效。' :
-        '没有忽略区域；重新运行时请移除原命令中的 --ignore-region。';
+      message.textContent = rules.length ? reportMessage('jsIgnoreCount', {count: rules.length}) :
+        reportMessage('jsNoIgnore');
     }
     function cancelDrag() {
       if (!drag) return;
@@ -91,7 +91,7 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
         if (!enable.checked || event.button !== 0 || !event.isPrimary) return;
         const image = map.container.querySelector('img');
         if (!image.complete || !image.naturalWidth) {
-          message.textContent = '页面图像尚未加载，请稍后框选。';
+          message.textContent = reportMessage('jsImageNotLoaded');
           return;
         }
         event.preventDefault();
@@ -112,7 +112,7 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
         cancelDrag();
         if (Math.abs(active.start.x - active.end.x) / map.width * bounds.width < 3 ||
             Math.abs(active.start.y - active.end.y) / map.height * bounds.height < 3) {
-          message.textContent = '区域太小，请拖动矩形；点击不会增加规则。';
+          message.textContent = reportMessage('jsRegionTooSmall');
           return;
         }
         // 向外取整到 0.001 mm，避免舍入后漏掉选框边缘。
@@ -134,10 +134,10 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
     enable.addEventListener('change', () => {
       cancelDrag();
       section.classList.toggle('ignore-selecting', enable.checked);
-      message.textContent = enable.checked ? '已开启，请在下方页面预览上拖动矩形。' : '已关闭框选，区域草稿保留。';
+      message.textContent = reportMessage(enable.checked ? 'jsSelectionEnabled' : 'jsSelectionDisabled');
     });
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && drag) { cancelDrag(); message.textContent = '已取消本次框选。'; }
+      if (event.key === 'Escape' && drag) { cancelDrag(); message.textContent = reportMessage('jsSelectionCanceled'); }
     });
     selector.addEventListener('change', cancelDrag);
     only.addEventListener('change', cancelDrag);
@@ -151,14 +151,14 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
       try {
         if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('clipboard unavailable');
         await navigator.clipboard.writeText(text);
-        if (request === revision) message.textContent = '参数已复制，替换原忽略参数后重新运行。';
+        if (request === revision) message.textContent = reportMessage('jsIgnoreCopied');
       } catch (error) {
         if (request !== revision) return;
         output.focus();
         output.select();
         let copied = false;
         try { copied = document.execCommand('copy'); } catch (fallbackError) { /* 保留选区供手工复制。 */ }
-        message.textContent = copied ? '参数已复制，替换原忽略参数后重新运行。' : '参数已选中，请按 Ctrl+C 或 Command+C 复制。';
+        message.textContent = reportMessage(copied ? 'jsIgnoreCopied' : 'jsManualCopy');
       }
     });
     download.addEventListener('click', () => {
@@ -170,9 +170,9 @@ document.querySelectorAll('.ignore-editor').forEach(editor => {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(uri), 1000);
-      message.textContent = '参数已下载，替换原忽略参数后重新运行。';
+      message.textContent = reportMessage('jsIgnoreDownloaded');
     });
     refresh();
-    if (!maps.length) message.textContent = '当前报告没有可框选的页面预览；请启用视觉比较并查看有变化的页面。';
+    if (!maps.length) message.textContent = reportMessage('jsNoSelectablePages');
   });
 });

@@ -16,8 +16,6 @@ import (
 	"github.com/zc310/ofd/pkg/compare"
 )
 
-const windowTitle = "OFD / PDF 文档对比"
-
 // 窗口状态在主线程更新，耗时的比较和保存使用独立协程。
 type window struct {
 	session         Desktop
@@ -25,7 +23,7 @@ type window struct {
 	aboutWindow     *mygo.Window
 	showHistory     bool
 	historyEntries  []historyEntry
-	historyStatus   string
+	historyStatus   message
 	icon            *ui.SVG
 	iconPNG         []byte
 	review          nativeReport
@@ -33,15 +31,15 @@ type window struct {
 	cancel          context.CancelFunc
 	cancelPick      context.CancelFunc
 	dialog, closing bool
-	status          string
+	status          message
 }
 
 func launch(paths []string) error {
 	icon, iconPNG, err := loadAppIcon()
 	if err != nil {
-		return fmt.Errorf("加载应用图标：%w", err)
+		return fmt.Errorf("%s: %w", tr("loadIcon"), err)
 	}
-	w := &window{icon: icon, iconPNG: iconPNG, status: "拖入两份 OFD 或 PDF，或分别选择基准版和对比版。"}
+	w := &window{icon: icon, iconPNG: iconPNG, status: msg("welcome")}
 	if len(paths) > 0 {
 		if err := w.session.setFiles(0, paths); err != nil {
 			return err
@@ -50,9 +48,15 @@ func launch(paths []string) error {
 	}
 	mygo.App.SetName("PageDiff")
 	return runDesktop(func() {
-		w.win = mygo.NewWindow(mygo.WindowOptions{Title: windowTitle, Width: 1180, Height: 860, MinWidth: 780, MinHeight: 480, Content: ui.View(w.draw)})
+		w.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("appTitle"), Width: 1180, Height: 860, MinWidth: 780, MinHeight: 480, Content: ui.View(w.draw)})
+		mygo.App.OnLocaleChanged(func(string) {
+			w.win.SetTitle(tr("appTitle"))
+			if w.aboutWindow != nil {
+				w.aboutWindow.SetTitle(tr("aboutTitle"))
+			}
+		})
 		if err := w.win.SetIcon(w.iconPNG); err != nil {
-			w.status = "设置窗口图标失败：" + err.Error()
+			w.status = failure("setIcon", err)
 		}
 		w.win.OnFileDrop(func(e *mygo.FileDropEvent) {
 			if w.cancel != nil || w.dialog {
@@ -88,7 +92,7 @@ func iconButton(c *ui.Context, button ui.Element, icon *kubai.Icon, label string
 	})
 }
 
-func (w *window) headerAction(c *ui.Context, button ui.Element, icon *kubai.Icon, label string, disabled, primary bool) ui.Element {
+func (w *window) headerAction(c *ui.Context, button ui.Element, icon *kubai.Icon, label string, disabled, primary bool, compactIcon ...bool) ui.Element {
 	dark := c.Theme().Dark
 	button = button.Label(label).Tooltip(label).Disabled(disabled).Padding(6, 10)
 	if !primary {
@@ -101,7 +105,7 @@ func (w *window) headerAction(c *ui.Context, button ui.Element, icon *kubai.Icon
 	}
 	return button.Children(func() {
 		icon.View(c, kubai.Options{Size: 17, Color: color, NoShadow: true, Still: true, Hovered: !disabled && button.Hovered()})
-		if !compactReport(c) || (label != "历史记录" && label != "关于") {
+		if !compactReport(c) || len(compactIcon) == 0 || !compactIcon[0] {
 			ui.Text(c, label).SingleLine()
 		}
 	})
@@ -155,33 +159,33 @@ func (w *window) drawContent(c *ui.Context) {
 				ui.Column(c).Gap(1).Children(func() {
 					ui.Text(c, "PageDiff").FontSize(25).Bold().TextColor(reportHeaderText(dark))
 					if !compact {
-						ui.Text(c, windowTitle).FontSize(12).TextColor(reportHeaderMuted(dark))
+						ui.Text(c, tr("appTitle")).FontSize(12).TextColor(reportHeaderMuted(dark))
 					}
 				})
 				ui.Row(c).Grow(1)
-				if !busy && w.headerAction(c, ui.Button(c, ""), kubai.FolderOpen(), "新一组", false, false).Clicked() {
+				if !busy && w.headerAction(c, ui.Button(c, ""), kubai.FolderOpen(), tr("newComparison"), false, false).Clicked() {
 					w.newComparison()
 				}
 				if w.headerAction(c, ui.PrimaryButton(c, ""), kubai.RotateCw(), w.compareActionLabel(), busy || names[0] == "" || names[1] == "", true).Clicked() {
 					w.start()
 				}
-				if w.cancel != nil && w.headerAction(c, ui.Button(c, ""), kubai.CircleX(), "取消比较", false, false).Clicked() {
+				if w.cancel != nil && w.headerAction(c, ui.Button(c, ""), kubai.CircleX(), tr("cancelComparison"), false, false).Clicked() {
 					w.cancel()
 				}
-				if w.headerAction(c, ui.Button(c, ""), kubai.FileDown(), "导出 HTML 报告", busy || w.reportID == 0, false).Clicked() {
+				if w.headerAction(c, ui.Button(c, ""), kubai.FileDown(), tr("exportHTML"), busy || w.reportID == 0, false).Clicked() {
 					w.export()
 				}
-				if w.headerAction(c, ui.Button(c, ""), kubai.History(), "历史记录", busy, false).Clicked() {
+				if w.headerAction(c, ui.Button(c, ""), kubai.History(), tr("history"), busy, false, true).Clicked() {
 					w.history()
 				}
-				if w.headerAction(c, ui.Button(c, ""), kubai.Info(), "关于", busy, false).Clicked() {
+				if w.headerAction(c, ui.Button(c, ""), kubai.Info(), tr("about"), busy, false, true).Clicked() {
 					w.about()
 				}
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-				for i, role := range []string{"基准版", "对比版"} {
+				for i, role := range []string{tr("baseline"), tr("target")} {
 					if i == 1 {
-						if w.headerAction(c, ui.Button(c, ""), kubai.ArrowLeftRight(), "交换", busy || names == [2]string{}, false).Clicked() {
+						if w.headerAction(c, ui.Button(c, ""), kubai.ArrowLeftRight(), tr("swap"), busy || names == [2]string{}, false).Clicked() {
 							if err := w.session.Swap(); err == nil {
 								w.inputsReady()
 							}
@@ -189,14 +193,17 @@ func (w *window) drawContent(c *ui.Context) {
 					}
 					name := names[i]
 					if name == "" {
-						name = "选择文档"
+						name = tr("selectDocument")
 					}
 					w.fileChip(c, i, role, name, busy, dark)
 				}
 			})
-			message := w.status
+			message := ""
+			if w.status != nil {
+				message = w.status()
+			}
 			if w.reportID != 0 && !w.session.reportMatchesInputs() {
-				message = "当前显示上次比较结果 · " + message
+				message = tr("previousResult", "message", message)
 			}
 			status := ui.Text(c, message).TextColor(reportHeaderMuted(dark))
 			if compact {
@@ -225,26 +232,29 @@ func (w *window) drawWelcome(c *ui.Context) {
 			ui.Column(c).Width(760).MaxWidthPercent(100).Padding(28).Gap(16).Children(func() {
 				ui.Column(c).FillWidth().Padding(28).Gap(14).Background(t.Surface).
 					Border(1, t.Border).Radius(12).Children(func() {
-					ui.Text(c, "比较两份文档，先看结论，再看细节").FontSize(28).Bold().Balance()
-					ui.Text(c, "PageDiff 比较 OFD 和 PDF 的页面画面、提取文字、包内文件与结构。结果以文档式报告呈现，差异导航保留在顶部。").
+					ui.Text(c, tr("welcomeTitle")).FontSize(28).Bold().Balance()
+					ui.Text(c, tr("welcomeDescription")).
 						Wrap().TextColor(t.TextMuted).LineHeight(1.7)
 					ui.Row(c).Wrap().Gap(10).Children(func() {
-						if ui.PrimaryButton(c, "选择基准版").Clicked() {
+						if ui.PrimaryButton(c, tr("selectBaseline")).Clicked() {
 							w.pick(0)
 						}
-						if ui.Button(c, "选择对比版").Clicked() {
+						if ui.Button(c, tr("selectTarget")).Clicked() {
 							w.pick(1)
 						}
-						if ui.Button(c, "查看历史记录").Clicked() {
+						if ui.Button(c, tr("viewHistory")).Clicked() {
 							w.history()
 						}
+					})
+					ui.Row(c).FillWidth().Justify(ui.Center).Padding(6, 0).Children(func() {
+						w.drawLanguage(c)
 					})
 				})
 				ui.Grid(c).Columns(3).Gap(12).Children(func() {
 					for i, item := range []struct{ title, detail string }{
-						{"1 · 选择文件", "分别指定基准版和对比版，也可以把两份文件拖入窗口。"},
-						{"2 · 开始比较", "选好两份文件后点击「开始比较」，提取文字、解析结构并渲染页面。"},
-						{"3 · 审阅与导出", "按页查看画面、文字和结构差异，需要时导出离线 HTML 报告。"},
+						{tr("stepSelect"), tr("stepSelectDescription")},
+						{tr("stepCompare"), tr("stepCompareDescription")},
+						{tr("stepReview"), tr("stepReviewDescription")},
 					} {
 						ui.Column(c).Key(i).Padding(16).Gap(6).Background(t.Surface).
 							Border(1, t.Border).Radius(10).Children(func() {
@@ -263,10 +273,12 @@ func (w *window) drawWaiting(c *ui.Context) {
 	ui.Row(c).FillWidth().Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Width(520).MaxWidthPercent(100).Padding(28).Gap(12).
 			Background(t.Surface).Border(1, t.Border).Radius(12).Children(func() {
-			ui.Text(c, "正在准备比较").FontSize(22).Bold()
-			ui.Text(c, w.status).Wrap().TextColor(t.TextMuted)
+			ui.Text(c, tr("preparing")).FontSize(22).Bold()
+			if w.status != nil {
+				ui.Text(c, w.status()).Wrap().TextColor(t.TextMuted)
+			}
 			if w.cancel != nil {
-				if ui.Button(c, "取消比较").Clicked() {
+				if ui.Button(c, tr("cancelComparison")).Clicked() {
 					w.cancel()
 				}
 			}
@@ -276,11 +288,11 @@ func (w *window) drawWaiting(c *ui.Context) {
 
 func (w *window) selectFiles(slot int, paths []string) {
 	if w.cancel != nil {
-		w.status = errBusy.Error()
+		w.status = errorMessage(errBusy)
 		return
 	}
 	if err := w.session.setFiles(slot, paths); err != nil {
-		w.status = err.Error()
+		w.status = errorMessage(err)
 		return
 	}
 	w.showHistory = false
@@ -289,18 +301,18 @@ func (w *window) selectFiles(slot int, paths []string) {
 
 func (w *window) compareActionLabel() string {
 	if w.reportID != 0 && w.session.reportMatchesInputs() {
-		return "重新比较"
+		return tr("compareAgain")
 	}
-	return "开始比较"
+	return tr("compare")
 }
 
 func (w *window) inputsReady() {
 	names := w.session.Names()
 	if names[0] == "" || names[1] == "" {
-		w.status = "请选择另一份 OFD 或 PDF。"
+		w.status = msg("selectOther")
 		return
 	}
-	w.status = "文件已就绪，点击「" + w.compareActionLabel() + "」。"
+	w.status = func() string { return tr("inputsReady", "action", w.compareActionLabel()) }
 }
 
 func (w *window) newComparison() {
@@ -308,12 +320,12 @@ func (w *window) newComparison() {
 		return
 	}
 	if err := w.session.clearFiles(); err != nil {
-		w.status = err.Error()
+		w.status = errorMessage(err)
 		return
 	}
 	w.clearReport()
 	w.showHistory = false
-	w.status = "请选择新一组的基准版和对比版，再点击「开始比较」。"
+	w.status = msg("newInputs")
 }
 
 func (w *window) pick(slot int) {
@@ -336,7 +348,7 @@ func (w *window) pick(slot int) {
 			if err == nil && path != "" {
 				w.selectFiles(slot, []string{path})
 			} else if err != nil && !errors.Is(err, zenity.ErrCanceled) {
-				w.status = "打开文件选择框失败：" + err.Error()
+				w.status = failure("openDialog", err)
 			}
 			w.win.Invalidate()
 		})
@@ -349,24 +361,29 @@ func (w *window) start() {
 	}
 	names := w.session.Names()
 	if names[0] == "" || names[1] == "" {
-		w.status = "请选择另一份 OFD 或 PDF。"
+		w.status = msg("selectOther")
 		return
 	}
 	w.showHistory = false
 	ctx, cancel := context.WithCancel(context.Background())
 	paths, pathErr := w.session.absolutePaths()
 	w.cancel = cancel
-	w.status = "正在准备比较…"
+	w.status = msg("preparing")
 	previous := w.reportID != 0
 	preserve := previous && w.session.reportMatchesInputs()
 	go func() {
-		stages := map[string]string{"tools": "检查 Poppler", "snapshot": "复制输入", "inspect": "读取文档信息", "text": "提取文字", "structure": "解析结构", "compare": "比较页面", "render": "渲染画面"}
+		stages := map[string]string{"tools": "stageTools", "snapshot": "stageSnapshot", "inspect": "stageInspect", "text": "stageText", "structure": "stageStructure", "compare": "stageCompare", "render": "stageRender"}
 		id, err := w.session.compare(ctx, func(p compare.PDFProgress) {
-			message := stages[p.Stage]
-			if p.Page > 0 {
-				message = fmt.Sprintf("%s · %s · 第 %d / %d 页", message, filepath.Base(p.Path), p.Page, p.Pages)
-			}
-			mygo.RunOnMain(func() { w.status = message; w.win.Invalidate() })
+			mygo.RunOnMain(func() {
+				w.status = func() string {
+					stage := tr(stages[p.Stage])
+					if p.Page > 0 {
+						return tr("progress", "stage", stage, "file", filepath.Base(p.Path), "page", p.Page, "pages", p.Pages)
+					}
+					return stage
+				}
+				w.win.Invalidate()
+			})
 		})
 		var historyErr error
 		if err == nil {
@@ -384,24 +401,25 @@ func (w *window) start() {
 			}
 			switch {
 			case errors.Is(err, context.Canceled):
-				w.status = "已取消比较。"
+				w.status = msg("canceled")
 			case err != nil:
-				w.status = err.Error()
+				w.status = errorMessage(err)
 			default:
 				w.reportID = id
 				report, resultErr := w.session.result(id)
 				if resultErr != nil {
-					w.status = resultErr.Error()
+					w.status = errorMessage(resultErr)
 					break
 				}
 				w.review.setReport(report, preserve)
-				w.status = "比较完成，可导出当前报告。"
+				w.status = msg("completed")
 				if historyErr != nil {
-					w.status += " 保存历史记录失败：" + historyErr.Error()
+					w.status = func() string { return tr("completed") + " " + failure("saveHistory", historyErr)() }
 				}
 			}
 			if id == 0 && previous {
-				w.status += "　当前显示上次成功的报告。"
+				previousStatus := w.status
+				w.status = func() string { return tr("previousSuccess", "message", previousStatus()) }
 			}
 			w.win.Invalidate()
 		})
@@ -416,17 +434,19 @@ func (w *window) clearReport() {
 func (w *window) export() {
 	w.dialog = true
 	id := w.reportID
+	language := mygo.App.Locale()
+	title := tr("exportTitle")
 	go func() {
-		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: w.win, Title: "导出离线 HTML 报告", DefaultPath: "PageDiff.html", Filters: []mygo.FileFilter{{Name: "HTML", Extensions: []string{"html"}}}})
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: w.win, Title: title, DefaultPath: "PageDiff.html", Filters: []mygo.FileFilter{{Name: "HTML", Extensions: []string{"html"}}}})
 		if err == nil && path != "" {
-			err = w.session.save(id, path)
+			err = w.session.saveLanguage(id, path, language)
 		}
 		mygo.RunOnMain(func() {
 			w.dialog = false
 			if err != nil {
-				w.status = err.Error()
+				w.status = errorMessage(err)
 			} else if path != "" {
-				w.status = "报告已保存至 " + path
+				w.status = msg("saved", "path", path)
 			}
 			w.win.Invalidate()
 		})

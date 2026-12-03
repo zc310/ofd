@@ -164,6 +164,10 @@ func (d *Desktop) result(id uint64) (*compare.Report, error) {
 }
 
 func (d *Desktop) save(id uint64, path string) error {
+	return d.saveLanguage(id, path, "")
+}
+
+func (d *Desktop) saveLanguage(id uint64, path, language string) error {
 	d.mu.Lock()
 	if d.report == nil || id != d.id {
 		d.mu.Unlock()
@@ -178,21 +182,25 @@ func (d *Desktop) save(id uint64, path string) error {
 			return errOverwrite
 		}
 	}
-	report := d.report
+	// 只复制报告头和选项；发布后的比较数据保持只读，导出语言不写回窗口结果。
+	report := *d.report
+	if language != "" {
+		report.Options.Language = language
+	}
 	d.mu.Unlock()
 	f, err := os.CreateTemp(filepath.Dir(path), ".pagediff-*.html")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
-	if err := compare.WriteReport(f, report, "html"); err != nil {
+	if err := compare.WriteReport(f, &report, "html"); err != nil {
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
 	if err := os.Rename(f.Name(), path); err != nil {
-		return fmt.Errorf("保存报告: %w", err)
+		return fmt.Errorf("%s: %w", tr("saveReport"), err)
 	}
 	return nil
 }

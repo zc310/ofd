@@ -151,7 +151,7 @@ func TestNativeWindowKeepsReviewContentVisibleWhenResized(t *testing.T) {
 			name = "深色"
 		}
 		t.Run(name, func(t *testing.T) {
-			w := &window{reportID: 1, status: "比较完成，可导出当前报告。"}
+			w := &window{reportID: 1, status: msg("completed")}
 			w.session.paths = [2]string{"基准稿.ofd", "修订稿.ofd"}
 			w.review.setReport(nativeReportFixture(t), false)
 			w.review.choosePage(1)

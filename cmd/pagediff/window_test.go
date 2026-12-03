@@ -31,7 +31,7 @@ func windowWithPreviousPair(t *testing.T) (*window, [4]string) {
 	w := &window{
 		session:  Desktop{paths: pair, reportPaths: pair, report: report, id: 1},
 		reportID: 1,
-		status:   "比较完成，可导出当前报告。",
+		status:   msg("completed"),
 	}
 	w.review.setReport(report, false)
 	return w, paths

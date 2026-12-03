@@ -3,6 +3,7 @@ package compare
 import (
 	_ "embed"
 	"encoding/base64"
+	stdjson "encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -443,8 +444,27 @@ func fileListRows(base, target Input, comparison Comparison) []fileListRow {
 
 func (v reportView) writeHTML(w io.Writer) error {
 	r := v.report
+	message := func(id string, args ...any) string {
+		return comparelocalization.Text(v.localizer.Language(), id, args...)
+	}
+	scriptMessages, err := stdjson.Marshal(comparelocalization.ScriptMessages(v.localizer.Language()))
+	if err != nil {
+		return err
+	}
 	t, err := template.New("compare").Funcs(template.FuncMap{
-		"title":     func() string { return reportTitle(r) },
+		"msg":              message,
+		"diagnostic":       func(text string) string { return comparelocalization.Diagnostic(v.localizer.Language(), text) },
+		"coverageWarnings": v.coverageWarnings,
+		"language":         func() string { return v.localizer.Language() },
+		"title": func() string {
+			id := "ofdReportTitle"
+			if r.CrossFormat {
+				id = "crossReportTitle"
+			} else if r.PDF != nil {
+				id = "pdfReportTitle"
+			}
+			return message(id)
+		},
 		"boolValue": func(value *bool) bool { return value != nil && *value },
 		"page": func(input Input, number int) Page {
 			if number < 1 || number > len(input.Pages) {
@@ -468,11 +488,22 @@ func (v reportView) writeHTML(w io.Writer) error {
 			}
 			return r.Inputs[n-1]
 		},
-		"text":             pageText,
-		"scope":            pageScope,
-		"selectedCount":    selectedPageCount,
-		"fileRows":         fileListRows,
-		"xmlViewKind":      xmlViewKind,
+		"text": pageText,
+		"scope": func(scope string) string {
+			if strings.TrimSpace(scope) == "" {
+				return message("allPages")
+			}
+			return scope
+		},
+		"selectedCount": selectedPageCount,
+		"fileRows":      fileListRows,
+		"xmlViewKind": func(kind string) string {
+			id := map[string]string{"format": "xmlFormatOnly", "structure": "xmlStructureChanged", "added": "xmlAdded", "removed": "xmlRemoved"}[kind]
+			if id == "" {
+				id = "xmlUnavailable"
+			}
+			return message(id)
+		},
 		"matchDescription": v.pageMatchDescription,
 		"selectedNumbers": func(input Input) string {
 			numbers := make([]string, 0, len(input.Pages))
@@ -497,7 +528,8 @@ func (v reportView) writeHTML(w io.Writer) error {
 		// 样式与脚本来自随程序嵌入的源码，不包含输入文档中的字符串。
 		"style": func() template.CSS { return template.CSS(reportCSS) },
 		"script": func() template.JS {
-			script := reportJS
+			// JSON 编码会转义 HTML 特殊字符；只内嵌翻译资源，不拼接文档文字。
+			script := "const reportMessages = " + string(scriptMessages) + ";\n" + reportJS
 			if r.PDF != nil {
 				script += "\n" + pdfIgnoreJS
 			}
@@ -521,15 +553,15 @@ func (v reportView) writeHTML(w io.Writer) error {
 		"status": func(s string) string {
 			switch s {
 			case "added":
-				return "新增"
+				return message("added")
 			case "removed":
-				return "删除"
+				return message("removed")
 			case "modified":
-				return "修改"
+				return message("modified")
 			case "moved":
-				return "移动"
+				return message("moved")
 			default:
-				return "相同"
+				return message("unchanged")
 			}
 		},
 	}).Parse(reportHTML)
@@ -537,6 +569,43 @@ func (v reportView) writeHTML(w io.Writer) error {
 		return err
 	}
 	return t.Execute(w, r)
+}
+
+// coverageWarnings 从结构化页信息翻译已知提示，不解析或改写用户文件名。
+func (v reportView) coverageWarnings(comparison Comparison) []string {
+	language := v.localizer.Language()
+	warnings := make([]string, len(comparison.CoverageWarnings))
+	for i, warning := range comparison.CoverageWarnings {
+		warnings[i] = comparelocalization.Diagnostic(language, warning)
+	}
+	if v.report.PDF == nil || v.report.Options.Visual {
+		return warnings
+	}
+	for side, number := range []int{v.report.Baseline, comparison.Target} {
+		input := v.report.Inputs[number-1]
+		pages := make([]string, 0)
+		for _, page := range input.Pages {
+			if page.Selected && strings.TrimSpace(page.Text) == "" {
+				pages = append(pages, strconv.Itoa(page.Number))
+			}
+		}
+		if len(pages) == 0 {
+			continue
+		}
+		role := "coverageBaseline"
+		if side == 1 {
+			role = "coverageTarget"
+		}
+		args := []any{"side", comparelocalization.Text("zh-Hans", role), "file", strconv.Quote(input.Name), "pages", strings.Join(pages, ",")}
+		original := comparelocalization.Text("zh-Hans", "noComparableText", args...)
+		args[1] = comparelocalization.Text(language, role)
+		for i, warning := range comparison.CoverageWarnings {
+			if warning == original {
+				warnings[i] = comparelocalization.Text(language, "noComparableText", args...)
+			}
+		}
+	}
+	return warnings
 }
 
 func reportTitle(report *Report) string {

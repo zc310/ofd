@@ -35,7 +35,7 @@ func TestPageDiffApplicationIconAndDesktopEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"Exec=pagediff", "TryExec=pagediff", "Icon=" + applicationID, "StartupWMClass=" + applicationID, "Name[zh_CN]=" + windowTitle, "Terminal=false"} {
+	for _, line := range []string{"Exec=pagediff", "TryExec=pagediff", "Icon=" + applicationID, "StartupWMClass=" + applicationID, "Name[zh_CN]=" + tr("appTitle"), "Terminal=false"} {
 		if !slices.Contains(strings.Split(string(entry), "\n"), line) {
 			t.Errorf("桌面入口缺少 %s", line)
 		}

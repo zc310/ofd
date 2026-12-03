@@ -14,7 +14,7 @@ import (
 
 type reportImage struct {
 	bitmap *ui.Bitmap
-	err    string
+	err    message
 	loaded bool
 }
 
@@ -28,7 +28,7 @@ func (img *reportImage) load(uri string) {
 	}
 	const prefix = "data:image/png;base64,"
 	if !strings.HasPrefix(uri, prefix) {
-		img.err = "页面预览不是内嵌 PNG。"
+		img.err = msg("previewNotPNG")
 		return
 	}
 	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, prefix))
@@ -36,13 +36,13 @@ func (img *reportImage) load(uri string) {
 		img.bitmap, err = ui.DecodeBitmap(data)
 	}
 	if err != nil {
-		img.err = "读取预览图片失败：" + err.Error()
+		img.err = failure("loadPreview", err)
 	}
 }
 
 type pagePicture struct {
 	images           [3]reportImage
-	mode             string
+	mode             int // 0 并排，1 叠加，2 差异图；不保存翻译后的标签。
 	zoom             float32
 	centerX, centerY float32
 	region           int
@@ -52,7 +52,6 @@ type pagePicture struct {
 func (view *pagePicture) init() {
 	if !view.initialized {
 		view.initialized = true
-		view.mode = "并排"
 		view.reset()
 	}
 }
@@ -94,64 +93,73 @@ func (view *pagePicture) draw(c *ui.Context, report *compare.Report, page *compa
 	visual := page.Visual
 	if visual == nil {
 		reportSurfaceCard(c).Children(func() {
-			reportMuted(c, "本页没有画面预览。")
+			reportMuted(c, tr("noPreview"))
 		})
 		return
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 		if visual.ChangedPixels > 0 {
-			statusBadge(c, "modified", "画面有变化")
-			ui.Select(c, &view.mode, []string{"并排", "叠加", "差异图"}).Width(112).Label("画面模式")
+			statusBadge(c, "modified", tr("visualChanged"))
+			options := []string{tr("sideBySide"), tr("overlay"), tr("differenceImage")}
+			selected := options[view.mode]
+			if ui.Select(c.Key("picture-mode"), &selected, options).Width(150).Label(tr("visualMode")).Changed() {
+				for i, option := range options {
+					if selected == option {
+						view.mode = i
+						break
+					}
+				}
+			}
 		} else {
-			statusBadge(c, "unchanged", "画面一致")
+			statusBadge(c, "unchanged", tr("visualEqual"))
 		}
-		if ui.Button(c, "缩小").Clicked() {
+		if ui.Button(c, tr("zoomOut")).Clicked() {
 			view.zoom = max(1, view.zoom/1.5)
 		}
-		if ui.Button(c, "放大").Clicked() {
+		if ui.Button(c, tr("zoomIn")).Clicked() {
 			view.zoom = min(16, view.zoom*1.5)
 		}
-		if ui.Button(c, "适合窗口").Clicked() {
+		if ui.Button(c, tr("fitWindow")).Clicked() {
 			view.reset()
 		}
 		ui.Text(c, fmt.Sprintf("%.0f%%", view.zoom*100)).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).Grow(1)
 		if len(visual.Regions) > 0 && !compact {
-			if ui.Button(c, "上一区域").Clicked() {
+			if ui.Button(c, tr("previousRegion")).Clicked() {
 				view.stepRegion(visual, -1)
 			}
-			ui.Text(c, fmt.Sprintf("区域 %d / %d", max(view.region+1, 0), len(visual.Regions))).
+			ui.Text(c, tr("regionPosition", "region", max(view.region+1, 0), "regions", len(visual.Regions))).
 				FontSize(12).TextColor(t.TextMuted)
-			if ui.Button(c, "下一区域").Clicked() {
+			if ui.Button(c, tr("nextRegion")).Clicked() {
 				view.stepRegion(visual, 1)
 			}
 		}
 	})
 	if visual.ChangedPixels > 0 && !compact {
 		ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-			ui.Text(c, fmt.Sprintf("变化像素 %d / %d（%.4f%%）", visual.ChangedPixels, visual.TotalPixels, visual.Ratio*100)).
+			ui.Text(c, tr("pixelStatistics", "pixels", visual.ChangedPixels, "total", visual.TotalPixels, "ratio", fmt.Sprintf("%.4f", visual.Ratio*100))).
 				TextColor(t.TextMuted)
 			if visual.RegionsTruncated {
-				ui.Text(c, "变化区域展示达到上限，其余区域计入变化像素。").TextColor(t.Warning)
+				ui.Text(c, tr("regionsTruncated")).TextColor(t.Warning)
 			}
-			ui.Text(c, "点击变化框定位，拖动平移，Ctrl＋滚轮或捏合缩放。").TextColor(t.TextMuted)
+			ui.Text(c, tr("visualHelp")).TextColor(t.TextMuted)
 		})
 	} else if visual.ChangedPixels == 0 && !compact {
-		reportMuted(c, "画面一致，显示基准缩略图。")
+		reportMuted(c, tr("identicalPreview"))
 	}
 	for i, uri := range []string{visual.BeforePNG, visual.AfterPNG, visual.DiffPNG} {
-		if (view.mode == "差异图") != (i == 2) && visual.ChangedPixels > 0 {
+		if (view.mode == 2) != (i == 2) && visual.ChangedPixels > 0 {
 			continue
 		}
 		view.images[i].load(uri)
-		if view.images[i].err != "" {
-			reportMuted(c, view.images[i].err)
+		if view.images[i].err != nil {
+			reportMuted(c, view.images[i].err())
 		}
 	}
-	area := ui.Button(c, "").Label("页面画面").Padding(0).FillWidth().Grow(1).MinHeight(160).
+	area := ui.Button(c, "").Key("picture-canvas").Label(tr("pagePicture")).Padding(0).FillWidth().Grow(1).MinHeight(160).
 		Radius(10)
 	bounds := area.Bounds()
-	pane := picturePane(ui.Rect{W: bounds.W, H: bounds.H}, view.mode == "并排" && visual.ChangedPixels > 0, 0)
+	pane := picturePane(ui.Rect{W: bounds.W, H: bounds.H}, view.mode == 0 && visual.ChangedPixels > 0, 0)
 	if dx, dy, dragged := area.Dragged(); dragged {
 		view.pan(visual, pane, dx, dy)
 	}
@@ -172,7 +180,7 @@ func (view *pagePicture) draw(c *ui.Context, report *compare.Report, page *compa
 	})
 	if area.Clicked() && visual.ChangedPixels > 0 {
 		x, y, _ := area.PointerPosition()
-		if view.mode == "并排" && x > bounds.W/2 {
+		if view.mode == 0 && x > bounds.W/2 {
 			pane = picturePane(ui.Rect{W: bounds.W, H: bounds.H}, true, 1)
 		}
 		scale, originX, originY := view.transform(visual, pane)
@@ -190,19 +198,19 @@ func (view *pagePicture) draw(c *ui.Context, report *compare.Report, page *compa
 	area.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, canvasColor(t.Dark), 10)
 		if visual.ChangedPixels == 0 {
-			view.paintPane(p, picturePane(r, false, 0), visual, report, page, 0, "基准版 · 画面一致")
+			view.paintPane(p, picturePane(r, false, 0), visual, report, page, 0, tr("beforeIdentical"))
 			return
 		}
 		switch view.mode {
-		case "并排":
+		case 0:
 			view.paintPane(p, picturePane(r, true, 0), visual, report, page, 0,
-				fmt.Sprintf("基准版 · 第 %s 页", numberLabel(page.Before)))
+				tr("beforePageTitle", "page", numberLabel(page.Before)))
 			view.paintPane(p, picturePane(r, true, 1), visual, report, page, 1,
-				fmt.Sprintf("对比版 · 第 %s 页", numberLabel(page.After)))
-		case "叠加":
-			view.paintPane(p, picturePane(r, false, 0), visual, report, page, 3, "叠加 · 基准版与对比版各 50%")
-		case "差异图":
-			view.paintPane(p, picturePane(r, false, 0), visual, report, page, 2, "差异图")
+				tr("afterPageTitle", "page", numberLabel(page.After)))
+		case 1:
+			view.paintPane(p, picturePane(r, false, 0), visual, report, page, 3, tr("overlayTitle"))
+		case 2:
+			view.paintPane(p, picturePane(r, false, 0), visual, report, page, 2, tr("differenceImage"))
 		}
 	})
 }
@@ -274,7 +282,7 @@ func (view *pagePicture) paintPane(p *ui.Painter, pane ui.Rect, visual *compare.
 		} else {
 			draw(side, 1)
 			if view.images[side].bitmap == nil {
-				p.Text(pane.X+12, pane.Y+12, "本侧没有页面预览", 14, t.TextMuted)
+				p.Text(pane.X+12, pane.Y+12, tr("noSidePreview"), 14, t.TextMuted)
 			}
 		}
 		for i, region := range visual.Regions {

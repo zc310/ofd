@@ -17,7 +17,7 @@ func main() {
 }
 
 func command(args []string, out, diagnostics io.Writer, start func([]string) error) int {
-	const usage = "用法：pagediff [--] [基准文件 对比文件]　|　--help　|　--version（支持 OFD 和 PDF）"
+	usage := tr("usage")
 	if len(args) == 1 {
 		switch args[0] {
 		case "--help", "-h":

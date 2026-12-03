@@ -41,7 +41,7 @@ type nativeReport struct {
 
 func (v *nativeReport) setReport(report *compare.Report, preserve bool) {
 	old := *v
-	*v = nativeReport{report: report, page: -1, file: -1, fileStatus: "全部状态", textSplit: 50}
+	*v = nativeReport{report: report, page: -1, file: -1, textSplit: 50}
 	if !preserve || old.report == nil {
 		return
 	}
@@ -214,10 +214,10 @@ func statusBadge(c *ui.Context, status, label string) {
 }
 
 func pageStatusBadge(c *ui.Context, page compare.PageChange) {
-	label := "内容一致"
+	label := tr("unchangedContent")
 	status := "unchanged"
 	if changedPage(page) {
-		label, status = "发现变化", "modified"
+		label, status = tr("foundChanges"), "modified"
 	}
 	statusBadge(c, status, label)
 }
@@ -235,22 +235,22 @@ func (v *nativeReport) drawNavigation(c *ui.Context) {
 		Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 			section := v.section
-			sections := []string{"概况", "页面审阅"}
+			sections := []string{tr("overview"), tr("pageReview")}
 			if v.report.PDF == nil && !v.report.CrossFormat {
-				sections = append(sections, "内部文件")
+				sections = append(sections, tr("internalFiles"))
 			}
 			if ui.Segmented(c, &section, sections...).Changed() {
 				v.switchSection(section)
 			}
 			ui.Row(c).Grow(1)
-			if ui.Button(c, "上一处差异").Disabled(changed == 0).Clicked() {
+			if ui.Button(c, tr("previousDifference")).Disabled(changed == 0).Clicked() {
 				v.step(-1)
 			}
-			if ui.Button(c, "下一处差异").Disabled(changed == 0).Clicked() {
+			if ui.Button(c, tr("nextDifference")).Disabled(changed == 0).Clicked() {
 				v.step(1)
 			}
 			if changed > 0 {
-				ui.Text(c, fmt.Sprintf("%d 页有变化", changed)).TextColor(t.Warning).Bold()
+				ui.Text(c, tr("changedPagesCount", "count", changed)).TextColor(t.Warning).Bold()
 			}
 		})
 		if v.section == reportPages {
@@ -291,7 +291,7 @@ func (v *nativeReport) firstChanged() int {
 func (v *nativeReport) drawPageBar(c *ui.Context, pages []compare.PageChange) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-		if ui.Checkbox(c, &v.changedOnly, "只看变化页面").Changed() && v.changedOnly &&
+		if ui.Checkbox(c, &v.changedOnly, tr("changedOnly")).Changed() && v.changedOnly &&
 			v.page >= 0 && v.page < len(pages) && !changedPage(pages[v.page]) {
 			if first := v.firstChanged(); first >= 0 {
 				v.choosePage(first)
@@ -310,22 +310,22 @@ func (v *nativeReport) drawPageBar(c *ui.Context, pages []compare.PageChange) {
 			indices = append(indices, i)
 			options = append(options, fmt.Sprintf("%d. %s", len(options)+1, pageLabel(page)))
 		}
-		position := "未选择页面"
+		position := tr("noPageSelected")
 		if v.page >= 0 && v.page < len(pages) {
-			position = fmt.Sprintf("第 %d / %d 页", v.page+1, len(pages))
+			position = tr("pagePosition", "page", v.page+1, "pages", len(pages))
 			if v.changedOnly && changedPage(pages[v.page]) {
-				position = fmt.Sprintf("第 %d / %d 个变化页", choice+1, len(options))
+				position = tr("changedPagePosition", "page", choice+1, "pages", len(options))
 			} else if v.changedOnly {
-				position = "当前页无变化"
+				position = tr("currentPageUnchanged")
 			}
 		}
 		if len(options) == 0 {
-			ui.Text(c, "没有变化页面").TextColor(t.TextMuted)
+			ui.Text(c, tr("noChangedPages")).TextColor(t.TextMuted)
 		} else {
 			if v.page >= 0 {
 				v.pageChoice = options[choice]
 			}
-			selectBox := ui.Select(c, &v.pageChoice, options).Width(220).Label("跳到页")
+			selectBox := ui.Select(c, &v.pageChoice, options).Width(220).Label(tr("jumpToPage"))
 			if selectBox.Changed() {
 				for i, option := range options {
 					if option == v.pageChoice {
@@ -344,8 +344,8 @@ func (v *nativeReport) drawReportScroll(c *ui.Context, draw func()) {
 	if compactReport(c) {
 		padding, gap = 8, 10
 	}
-	ui.Scroll(c).Label("报告正文").Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Label("报告内容").FillWidth().MinWidth(0).Padding(padding).Gap(gap).Children(draw)
+	ui.Scroll(c).Label(tr("reportBody")).Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c).Label(tr("reportContent")).FillWidth().MinWidth(0).Padding(padding).Gap(gap).Children(draw)
 	})
 }
 
@@ -370,11 +370,11 @@ func (v *nativeReport) drawOverview(c *ui.Context) {
 		v.drawMetadata(c)
 		v.drawEnvironment(c)
 		if structure := result.PDFStructure; structure != nil {
-			reportCareNote(c, fmt.Sprintf("文件字节相同：%v · PDF 结构相同：%v · 结构变化 %d 页",
-				structure.FileBytesEqual, structure.Equal, structure.ChangedPages))
+			reportCareNote(c, tr("structureSummary", "bytes", yesNo(structure.FileBytesEqual),
+				"structure", yesNo(structure.Equal), "pages", structure.ChangedPages))
 		}
 		for _, warning := range result.CoverageWarnings {
-			ui.Text(c, warning).Wrap().TextColor(c.Theme().Warning).
+			ui.Text(c, diagnostic(warning)).Wrap().TextColor(c.Theme().Warning).
 				Background(ui.RGBA(188, 130, 21, 0.12)).Padding(10, 12).Radius(6)
 		}
 	})
@@ -390,9 +390,9 @@ func (v *nativeReport) drawVerdict(c *ui.Context) {
 	result := v.comparison()
 	report := v.report
 	changed := reportHasChanges(report)
-	status, statusLabel := "unchanged", "内容一致"
+	status, statusLabel := "unchanged", tr("unchangedContent")
 	if changed {
-		status, statusLabel = "modified", "有差异"
+		status, statusLabel = "modified", tr("differences")
 	}
 	reportSurfaceCard(c).Padding(24).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(12).Children(func() {
@@ -406,9 +406,9 @@ func (v *nativeReport) drawVerdict(c *ui.Context) {
 			ui.Text(c, report.Inputs[result.Target-1].Name).Bold()
 			ui.Row(c).Grow(1)
 			first := v.firstChanged()
-			label := "查看第一处差异"
+			label := tr("firstDifference")
 			if first < 0 && len(result.Pages) > 0 {
-				first, label = 0, "查看页面"
+				first, label = 0, tr("viewPage")
 			}
 			if first >= 0 && ui.PrimaryButton(c, label).Clicked() {
 				v.choosePage(first)
@@ -416,7 +416,7 @@ func (v *nativeReport) drawVerdict(c *ui.Context) {
 					v.picture.focus(visual, 0)
 				}
 			}
-			if report.PDF == nil && !report.CrossFormat && ui.Button(c, "查看内部文件").Clicked() {
+			if report.PDF == nil && !report.CrossFormat && ui.Button(c, tr("viewInternalFiles")).Clicked() {
 				v.choosePage(-2)
 			}
 		})
@@ -442,15 +442,15 @@ func (v *nativeReport) drawMetrics(c *ui.Context) {
 	metrics := make([]metric, 0, 6)
 	if v.report.PDF == nil && !v.report.CrossFormat {
 		metrics = append(metrics,
-			metric{"修改文件", strconv.Itoa(summary.FilesModified)},
-			metric{"新增 / 删除文件", fmt.Sprintf("%d / %d", summary.FilesAdded, summary.FilesRemoved)},
-			metric{"移动文件", strconv.Itoa(summary.FilesMoved)},
+			metric{tr("modifiedFiles"), strconv.Itoa(summary.FilesModified)},
+			metric{tr("addedRemovedFiles"), fmt.Sprintf("%d / %d", summary.FilesAdded, summary.FilesRemoved)},
+			metric{tr("movedFiles"), strconv.Itoa(summary.FilesMoved)},
 		)
 	}
 	metrics = append(metrics,
-		metric{"变化页面", strconv.Itoa(summary.PagesModified)},
-		metric{"新增 / 删除页面", fmt.Sprintf("%d / %d", summary.PagesAdded, summary.PagesRemoved)},
-		metric{"画面变化页面", strconv.Itoa(summary.VisualPagesChanged)},
+		metric{tr("changedPages"), strconv.Itoa(summary.PagesModified)},
+		metric{tr("addedRemovedPages"), fmt.Sprintf("%d / %d", summary.PagesAdded, summary.PagesRemoved)},
+		metric{tr("visualChangedPages"), strconv.Itoa(summary.VisualPagesChanged)},
 	)
 	ui.Grid(c).Columns(3).Gap(12).Children(func() {
 		for i, metric := range metrics {
@@ -477,15 +477,15 @@ func (v *nativeReport) drawInputs(c *ui.Context) {
 	t := c.Theme()
 	report := v.report
 	columns := []ui.TableColumn{
-		{Title: "文件"},
-		{Title: "大小", Width: 92, Align: ui.End},
-		{Title: "文档体", Width: 72, Align: ui.End},
-		{Title: "页数 / 选中", Width: 108, Align: ui.End},
-		{Title: "摘要", Width: 170},
+		{Title: tr("file")},
+		{Title: tr("size"), Width: 92, Align: ui.End},
+		{Title: tr("documents"), Width: 92, Align: ui.End},
+		{Title: tr("pagesSelected"), Width: 130, Align: ui.End},
+		{Title: tr("summary"), Width: 170},
 	}
 	height := float32(44 + len(report.Inputs)*46)
 	reportSurfaceCard(c).Children(func() {
-		reportSectionTitle(c, "输入文档", fmt.Sprintf("共 %d 份输入", len(report.Inputs)))
+		reportSectionTitle(c, tr("inputDocuments"), tr("inputCount", "count", len(report.Inputs)))
 		ui.Table(c, nil, columns, len(report.Inputs), func(row, col int) {
 			input := report.Inputs[row]
 			switch col {
@@ -503,11 +503,11 @@ func (v *nativeReport) drawInputs(c *ui.Context) {
 			case 3:
 				ui.Text(c, fmt.Sprintf("%d / %d", len(input.Pages), selectedPages(input))).FontSize(13)
 			case 4:
-				text := fmt.Sprintf("%d 个包内文件", len(input.Files))
+				text := tr("packageFileCount", "count", len(input.Files))
 				if report.PDF != nil {
 					text = shortHash(input.SHA256)
 				} else if report.CrossFormat {
-					text = "跨格式"
+					text = tr("crossFormat")
 				}
 				ui.Text(c, text).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			}
@@ -536,17 +536,17 @@ func (v *nativeReport) drawDirectories(c *ui.Context) {
 	}
 	t := c.Theme()
 	reportSurfaceCard(c).Children(func() {
-		disclosure(c, "目录结构", false, func() {
+		disclosure(c, tr("directories"), false, func() {
 			columns := []struct {
 				title string
 				items []string
-			}{{"基准目录", baseline}, {"当前目录", target}}
+			}{{tr("beforeDirectories"), baseline}, {tr("afterDirectories"), target}}
 			ui.Grid(c).Columns(2).Gap(12).Children(func() {
 				for i, column := range columns {
 					ui.Column(c).Key(i).FillWidth().MinWidth(0).Gap(6).Children(func() {
 						ui.Text(c, column.title).Bold()
 						if len(column.items) == 0 {
-							ui.Text(c, "（没有目录）").TextColor(t.TextMuted)
+							ui.Text(c, tr("noDirectories")).TextColor(t.TextMuted)
 							return
 						}
 						ui.Scroll(c).Height(180).Padding(8).Background(reportSurfaceAlt(t.Dark)).Radius(6).Children(func() {
@@ -557,10 +557,10 @@ func (v *nativeReport) drawDirectories(c *ui.Context) {
 				}
 			})
 			for _, item := range v.comparison().DirectoriesAdded {
-				statusBadge(c, "added", "新增 "+item+"/")
+				statusBadge(c, "added", tr("added")+" "+item+"/")
 			}
 			for _, item := range v.comparison().DirectoriesRemoved {
-				statusBadge(c, "removed", "删除 "+item+"/")
+				statusBadge(c, "removed", tr("removed")+" "+item+"/")
 			}
 		})
 	})
@@ -570,48 +570,48 @@ func (v *nativeReport) drawConditions(c *ui.Context) {
 	t := c.Theme()
 	report := v.report
 	reportSurfaceCard(c).Children(func() {
-		reportSectionTitle(c, "比较条件", "")
-		match := "自动配对"
+		reportSectionTitle(c, tr("conditions"), "")
+		match := tr("autoMatch")
 		switch report.Options.PageMatch {
 		case "number":
-			match = "按原始页序配对"
+			match = tr("numberMatch")
 		case "auto":
 			if report.Options.PageMap != "" {
-				match = "自动配对 · 手工页映射 " + report.Options.PageMap
+				match = tr("manualMap", "map", report.Options.PageMap)
 			}
 		}
-		visual := "未启用"
+		visual := tr("notEnabled")
 		if report.Options.Visual {
-			visual = fmt.Sprintf("%g DPI · 通道容差 %d", report.Options.DPI, report.Options.PixelTolerance)
+			visual = tr("visualSettings", "dpi", report.Options.DPI, "tolerance", report.Options.PixelTolerance)
 		}
 		scope := report.Options.Pages
 		if scope == "" {
-			scope = "全部页面"
+			scope = tr("allPages")
 		}
 		rows := [][2]string{
-			{"页面范围", scope},
-			{"页面配对", match},
-			{"画面比较", visual},
+			{tr("pageScope"), scope},
+			{tr("pageMatching"), match},
+			{tr("visualComparison"), visual},
 		}
 		switch {
 		case report.CrossFormat:
-			rows = append(rows, [2]string{"比较范围", "文字、可见尺寸和渲染像素"})
+			rows = append(rows, [2]string{tr("comparisonScope"), tr("crossScope")})
 		case report.PDF != nil:
-			rows = append(rows, [2]string{"比较范围", "文字、页面尺寸、渲染像素与 PDF 结构"})
+			rows = append(rows, [2]string{tr("comparisonScope"), tr("pdfScope")})
 		default:
-			rows = append(rows, [2]string{"包内比较", "解压内容摘要 · XML 结构"})
+			rows = append(rows, [2]string{tr("packageComparison"), tr("packageScope")})
 		}
 		if report.PDF != nil {
-			rows = append(rows, [2]string{"PDF 模式", report.PDF.Profile})
-			ignored := "没有忽略区域"
+			rows = append(rows, [2]string{tr("pdfMode"), report.PDF.Profile})
+			ignored := tr("noIgnoreRegions")
 			if len(report.PDF.IgnoreRegions) > 0 {
-				ignored = fmt.Sprintf("%d 个忽略区域", len(report.PDF.IgnoreRegions))
+				ignored = tr("ignoreRegionsCount", "count", len(report.PDF.IgnoreRegions))
 			}
-			rows = append(rows, [2]string{"忽略区域", ignored})
+			rows = append(rows, [2]string{tr("ignoreRegions"), ignored})
 		}
 		for i, row := range rows {
 			ui.Row(c).Key(i).FillWidth().Wrap().Gap(12).Children(func() {
-				ui.Text(c, row[0]).Width(110).TextColor(t.TextMuted)
+				ui.Text(c, row[0]).Width(160).TextColor(t.TextMuted)
 				ui.Text(c, row[1]).Wrap().Selectable().Grow(1)
 			})
 		}
@@ -627,17 +627,17 @@ func (v *nativeReport) drawPageDirectory(c *ui.Context) {
 		}
 	}
 	reportSurfaceCard(c).Children(func() {
-		reportSectionTitle(c, "页面清单", fmt.Sprintf("%d 个页对 · %d 个有变化", len(pages), countChanged(pages)))
-		ui.Checkbox(c, &v.changedOnly, "只看变化页面")
+		reportSectionTitle(c, tr("pageDirectory"), tr("pagePairCount", "count", len(pages), "changed", countChanged(pages)))
+		ui.Checkbox(c, &v.changedOnly, tr("changedOnly"))
 		if len(indices) == 0 {
-			reportMuted(c, "没有符合当前条件的页面。")
+			reportMuted(c, tr("noMatchingPages"))
 			return
 		}
 		height := float32(min(len(indices), 9) * 48)
 		ui.List(c, &v.pageList, len(indices), func(row int) {
 			i := indices[row]
 			page := pages[i]
-			label := "打开页 " + pageLabel(page)
+			label := tr("openPage", "page", pageLabel(page))
 			button := ui.Button(c, "").Label(label).FillWidth().Padding(6, 10)
 			if v.page == i {
 				button.Background(c.Theme().SurfacePressed)
@@ -653,16 +653,16 @@ func (v *nativeReport) drawPageDirectory(c *ui.Context) {
 					}
 					foreground, background := statusColors(c.Theme().Dark, status)
 					ui.Box(c).Size(8, 8).Radius(4).Background(foreground).Shrink(0)
-					ui.Text(c, "基准页 "+numberLabel(page.Before)).Width(100)
+					ui.Text(c, tr("beforePage", "page", numberLabel(page.Before))).Width(140)
 					ui.Text(c, "→").TextColor(c.Theme().TextMuted)
-					ui.Text(c, "对比页 "+numberLabel(page.After)).Width(100)
+					ui.Text(c, tr("afterPage", "page", numberLabel(page.After))).Width(140)
 					ui.Row(c).Grow(1)
 					traits := pageTraits(page)
 					if traits != "" {
 						ui.Text(c, traits).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
 					}
 					if changedPage(page) {
-						ui.Text(c, "有变化").FontSize(12).Bold().TextColor(foreground).
+						ui.Text(c, tr("changed")).FontSize(12).Bold().TextColor(foreground).
 							Background(background).Padding(2, 8).Radius(6)
 					}
 				})
@@ -691,16 +691,16 @@ func numberLabel(number int) string {
 func pageTraits(page compare.PageChange) string {
 	traits := make([]string, 0, 3)
 	if page.TextChanged {
-		traits = append(traits, "文字")
+		traits = append(traits, tr("text"))
 	}
 	if page.SizeChanged {
-		traits = append(traits, "尺寸")
+		traits = append(traits, tr("dimensions"))
 	}
 	if page.Visual != nil && page.Visual.ChangedPixels > 0 {
-		traits = append(traits, "画面")
+		traits = append(traits, tr("visual"))
 	}
 	if page.PDFStructure != nil && !page.PDFStructure.Equal {
-		traits = append(traits, "结构变化")
+		traits = append(traits, tr("structureChanged"))
 	}
 	return strings.Join(traits, " · ")
 }
@@ -721,7 +721,7 @@ func (v *nativeReport) drawMetadata(c *ui.Context) {
 		return
 	}
 	reportSurfaceCard(c).Children(func() {
-		disclosure(c, "文档元数据", false, func() {
+		disclosure(c, tr("metadata"), false, func() {
 			for i, input := range report.Inputs {
 				if len(input.Metadata) == 0 {
 					continue
@@ -729,11 +729,11 @@ func (v *nativeReport) drawMetadata(c *ui.Context) {
 				ui.Column(c).Key(i).Gap(8).Children(func() {
 					ui.Text(c, input.Name).Bold()
 					columns := []ui.TableColumn{
-						{Title: "文档体 / ID", Width: 140},
-						{Title: "标题"},
-						{Title: "作者", Width: 140},
-						{Title: "主题", Width: 140},
-						{Title: "生成软件", Width: 140},
+						{Title: tr("documentID"), Width: 140},
+						{Title: tr("title")},
+						{Title: tr("author"), Width: 140},
+						{Title: tr("subject"), Width: 140},
+						{Title: tr("creator"), Width: 140},
 					}
 					ui.Table(c, nil, columns, len(input.Metadata), func(row, col int) {
 						meta := input.Metadata[row]
@@ -758,25 +758,25 @@ func (v *nativeReport) drawEnvironment(c *ui.Context) {
 		return
 	}
 	reportSurfaceCard(c).Children(func() {
-		disclosure(c, "渲染环境", false, func() {
+		disclosure(c, tr("environment"), false, func() {
 			selectable(c, env.Platform+" · "+env.GoVersion)
 			if env.BuildRevision != "" {
-				selectable(c, "构建提交："+env.BuildRevision)
+				selectable(c, tr("buildRevision", "revision", env.BuildRevision))
 			}
 			if env.BuildModified != nil {
-				selectable(c, fmt.Sprintf("构建含未提交修改：%v", *env.BuildModified))
+				selectable(c, tr("buildModified", "value", yesNo(*env.BuildModified)))
 			}
 			for _, name := range slices.Sorted(maps.Keys(env.Renderers)) {
-				selectable(c, name+"："+env.Renderers[name])
+				selectable(c, name+": "+diagnostic(env.Renderers[name]))
 			}
 			for _, name := range slices.Sorted(maps.Keys(env.Tools)) {
 				selectable(c, name+"："+env.Tools[name])
 			}
-			selectable(c, env.Fonts.Note)
-			selectable(c, "字体清单 SHA-256："+env.Fonts.CatalogSHA256)
+			selectable(c, diagnostic(env.Fonts.Note))
+			selectable(c, tr("fontHash", "hash", env.Fonts.CatalogSHA256))
 			if len(env.Fonts.Catalog) > 0 {
-				disclosure(c, fmt.Sprintf("可用字体清单（%d 项）", len(env.Fonts.Catalog)), false, func() {
-					columns := []ui.TableColumn{{Title: "字体家族"}, {Title: "样式", Width: 180}}
+				disclosure(c, tr("fontCount", "count", len(env.Fonts.Catalog)), false, func() {
+					columns := []ui.TableColumn{{Title: tr("fontFamily")}, {Title: tr("fontStyle"), Width: 180}}
 					ui.Table(c, nil, columns, len(env.Fonts.Catalog), func(row, col int) {
 						font := env.Fonts.Catalog[row]
 						text := font.Family
@@ -796,33 +796,33 @@ func reportVerdict(report *compare.Report) string {
 	if report.PDF != nil {
 		structureEqual := result.PDFStructure != nil && result.PDFStructure.Equal
 		if result.Equal && structureEqual && report.Options.Visual {
-			text := fmt.Sprintf("%d 页内容一致", len(result.Pages))
+			text := tr("identicalPages", "count", len(result.Pages))
 			if result.PDFStructure.CreationDateOnly != nil {
-				text += "，仅创建时间变化"
+				text += tr("creationDateOnly")
 			}
 			return text
 		}
 		if !result.Equal || (result.PDFStructure != nil && !structureEqual) {
-			return "发现页面差异"
+			return tr("pageDifferences")
 		}
-		return "所选页面在当前规则下相同"
+		return tr("selectedPagesEqual")
 	}
 	if !result.PagesEqual {
-		return "发现页面差异"
+		return tr("pageDifferences")
 	}
 	if !result.Equal {
-		return "页面一致，OFD 包内容有变化"
+		return tr("packageChanged")
 	}
 	if report.CrossFormat {
-		return "所选页面在当前规则下相同"
+		return tr("selectedPagesEqual")
 	}
-	return "OFD 包内容和页面一致"
+	return tr("packageEqual")
 }
 
 func (v *nativeReport) drawPage(c *ui.Context) {
 	pages := v.comparison().Pages
 	if v.page < 0 || v.page >= len(pages) {
-		reportMuted(c, "没有可审阅的页面。")
+		reportMuted(c, tr("noReviewPages"))
 		return
 	}
 	page := &pages[v.page]
@@ -830,11 +830,11 @@ func (v *nativeReport) drawPage(c *ui.Context) {
 		if compactReport(c) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Padding(6, 10).
 				Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(8).Children(func() {
-				ui.Text(c, "基准页 "+numberLabel(page.Before)+" → 对比页 "+numberLabel(page.After)).
-					Bold().Tooltip("配对依据：" + matchLabel(*page))
+				ui.Text(c, tr("pagePair", "before", numberLabel(page.Before), "after", numberLabel(page.After))).
+					Bold().Tooltip(tr("matchReason", "reason", matchLabel(*page)))
 				pageStatusBadge(c, *page)
 				if page.Moved {
-					statusBadge(c, "moved", "页码移动")
+					statusBadge(c, "moved", tr("pageMoved"))
 				}
 				ui.Row(c).Grow(1)
 				v.drawPageTabs(c)
@@ -842,11 +842,11 @@ func (v *nativeReport) drawPage(c *ui.Context) {
 		} else {
 			reportSurfaceCard(c).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-					ui.Text(c, "基准页 "+numberLabel(page.Before)+" → 对比页 "+numberLabel(page.After)).
+					ui.Text(c, tr("pagePair", "before", numberLabel(page.Before), "after", numberLabel(page.After))).
 						FontSize(22).Bold().Wrap()
 					pageStatusBadge(c, *page)
 					if page.Moved {
-						statusBadge(c, "moved", "页码移动")
+						statusBadge(c, "moved", tr("pageMoved"))
 					}
 					ui.Row(c).Grow(1)
 					traits := pageTraits(*page)
@@ -855,19 +855,19 @@ func (v *nativeReport) drawPage(c *ui.Context) {
 					}
 				})
 				details := make([]string, 0, 3)
-				details = append(details, "配对依据："+matchLabel(*page))
+				details = append(details, tr("matchReason", "reason", matchLabel(*page)))
 				if page.TextChanged {
-					details = append(details, "文字有变化")
+					details = append(details, tr("textChanged"))
 				}
 				if page.SizeChanged {
-					details = append(details, "尺寸或旋转有变化")
+					details = append(details, tr("dimensionsChanged"))
 				}
 				ui.Text(c, strings.Join(details, " · ")).Wrap().TextColor(c.Theme().TextMuted)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
 					v.drawPageTabs(c)
 					ui.Row(c).Grow(1)
 					if visual := page.Visual; visual != nil && visual.ChangedPixels > 0 && v.tab == 0 {
-						ui.Text(c, fmt.Sprintf("变化像素 %d · %d 处区域", visual.ChangedPixels, visual.RegionCount)).
+						ui.Text(c, tr("changedPixelsRegions", "pixels", visual.ChangedPixels, "regions", visual.RegionCount)).
 							TextColor(c.Theme().TextMuted)
 					}
 				})
@@ -888,7 +888,7 @@ func (v *nativeReport) drawPage(c *ui.Context) {
 
 func (v *nativeReport) drawPageTabs(c *ui.Context) {
 	tab := v.tab
-	if ui.Segmented(c, &tab, "画面", "文字", "结构").Label("页面视图").Changed() {
+	if ui.Segmented(c, &tab, tr("visual"), tr("text"), tr("structure")).Label(tr("pageView")).Changed() {
 		v.tab = tab
 	}
 }
@@ -896,21 +896,21 @@ func (v *nativeReport) drawPageTabs(c *ui.Context) {
 func matchLabel(page compare.PageChange) string {
 	switch page.Match.Method {
 	case "manual":
-		return "手工映射"
+		return tr("manualMatch")
 	case "content":
-		return "页面内容相同"
+		return tr("contentMatch")
 	case "text":
-		return "相同非空文字"
+		return tr("textMatch")
 	case "text_similarity":
-		return fmt.Sprintf("文字特征相似度 %.0f%%", page.Match.TextSimilarity*100)
+		return tr("similarityMatch", "similarity", fmt.Sprintf("%.0f", page.Match.TextSimilarity*100))
 	case "sequence":
-		return "按顺序兜底配对"
+		return tr("sequenceMatch")
 	case "number":
-		return "显式页序配对"
+		return tr("explicitNumberMatch")
 	case "unmatched":
-		return "未匹配"
+		return tr("unmatched")
 	default:
-		return "自动配对"
+		return tr("autoMatch")
 	}
 }
 
@@ -954,51 +954,51 @@ func (v *nativeReport) drawText(c *ui.Context, page *compare.PageChange) {
 	t := c.Theme()
 	before, after := v.pageText(page, 0), v.pageText(page, 1)
 	if before == "" && after == "" {
-		reportMuted(c, "没有可提取文字。扫描内容只能通过画面比较。")
+		reportMuted(c, tr("noText"))
 		return
 	}
 	if v.textSplit < 20 || v.textSplit > 80 {
 		v.textSplit = 50
 	}
-	note := "左右对照原文，红色为删除内容，绿色为新增内容；可直接选择复制。"
+	note := tr("textHelp")
 	if compactReport(c) {
-		note = "红色删除 · 绿色新增 · 可选择复制"
+		note = tr("textHelpCompact")
 	}
 	if page.TextDiffCoarse {
-		note = "文字修改较多，显示完整页面文字；红色为基准侧删除，绿色为对比侧新增。"
+		note = tr("textCoarse")
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, note).Wrap().TextColor(t.TextMuted).Grow(1)
 		if page.TextChanged {
-			statusBadge(c, "modified", "文字有变化")
+			statusBadge(c, "modified", tr("textChanged"))
 		} else {
-			statusBadge(c, "unchanged", "文字无变化")
+			statusBadge(c, "unchanged", tr("textUnchanged"))
 		}
 	})
 	ui.SplitPercent(c, &v.textSplit, func() {
-		v.drawTextPane(c, "基准版", page.Before, before, page.TextDiff, 0, page.TextDiffCoarse)
+		v.drawTextPane(c, tr("baseline"), page.Before, before, page.TextDiff, 0, page.TextDiffCoarse)
 	}, func() {
-		v.drawTextPane(c, "对比版", page.After, after, page.TextDiff, 1, page.TextDiffCoarse)
+		v.drawTextPane(c, tr("target"), page.After, after, page.TextDiff, 1, page.TextDiffCoarse)
 	}).Grow(1).MinHeight(0).SplitGap(12).SplitLimits(ui.SplitLimits{FirstMin: 220, SecondMin: 220})
 }
 
 func (v *nativeReport) drawTextPane(c *ui.Context, title string, number int, plain string, spans []compare.TextSpan, side int, coarse bool) {
 	t := c.Theme()
-	ui.Column(c).Label(title+"文字对照").FillHeight().MinWidth(0).MinHeight(0).Background(t.Surface).
+	ui.Column(c).Label(tr("textPane", "side", title)).FillHeight().MinWidth(0).MinHeight(0).Background(t.Surface).
 		Border(1, t.Border).Radius(10).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 14).
 			Background(reportSurfaceAlt(t.Dark)).Children(func() {
 			ui.Text(c, title).Bold()
-			ui.Text(c, "第 "+numberLabel(number)+" 页").TextColor(t.TextMuted).FontSize(12)
+			ui.Text(c, tr("pageNumber", "page", numberLabel(number))).TextColor(t.TextMuted).FontSize(12)
 			ui.Row(c).Grow(1)
-			ui.Text(c, fmt.Sprintf("%d 字", len([]rune(plain)))).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, tr("characterCount", "count", len([]rune(plain)))).FontSize(12).TextColor(t.TextMuted)
 		})
 		ui.Divider(c)
 		scroll := ui.Scroll(c).Grow(1).Padding(14)
 		scroll.Selectable()
 		scroll.Children(func() {
 			if plain == "" {
-				ui.Text(c, "本侧没有可提取文字。").TextColor(t.TextMuted)
+				ui.Text(c, tr("noSideText")).TextColor(t.TextMuted)
 				return
 			}
 			if coarse || len(spans) == 0 {

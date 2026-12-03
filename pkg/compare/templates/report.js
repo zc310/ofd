@@ -1,5 +1,10 @@
 'use strict';
 
+// 消息与原生界面来自同一目录；参数始终按文本插入，不作为 HTML 执行。
+function reportMessage(id, args = {}) {
+  return reportMessages[id].replace(/\{(\w+)\}/g, (_, key) => String(args[key] ?? ''));
+}
+
 const selector = document.getElementById('target');
 const only = document.getElementById('changed-only');
 let current = -1;
@@ -113,9 +118,9 @@ async function selectRegion(button) {
   page.querySelectorAll('.region-button').forEach(el => el.setAttribute('aria-pressed', String(el === button)));
   page.querySelectorAll('.region-map rect').forEach(el => el.classList.toggle('selected', el.dataset.region === button.dataset.region));
   view.open = true;
-  view.querySelector('.region-title').textContent = '· 区域 ' + (Number(button.dataset.region) + 1);
+  view.querySelector('.region-title').textContent = reportMessage('jsRegionTitle', {region: Number(button.dataset.region) + 1});
   const position = view.querySelector('.region-position');
-  position.textContent = '正在加载局部图像…';
+  position.textContent = reportMessage('jsLoadingCrop');
   const images = Array.from(page.querySelectorAll('.visuals img[data-image]'));
   try {
     // 源图延迟加载；用户选择区域后再解码该页的三幅图像。
@@ -139,10 +144,10 @@ async function selectRegion(button) {
       }
     }
     applyZoom(view);
-    position.textContent = '像素范围 [' + bounds.join(', ') + ']';
+    position.textContent = reportMessage('jsPixelBounds', {bounds: bounds.join(', ')});
     if (request === selectionSequence) view.scrollIntoView({behavior: 'smooth', block: 'nearest'});
   } catch (error) {
-    if (request === regionRequests.get(view)) position.textContent = '局部图像加载失败：' + error.message;
+    if (request === regionRequests.get(view)) position.textContent = reportMessage('jsCropFailed', {error: error.message});
   }
 }
 
@@ -170,7 +175,7 @@ function focusDifference(target) {
 function step(direction) {
   const differences = activeDifferences();
   if (!differences.length) {
-    document.getElementById('position').textContent = '没有页面差异';
+    document.getElementById('position').textContent = reportMessage('jsNoDifferences');
     return;
   }
   if (current < 0) {
@@ -236,7 +241,7 @@ document.querySelectorAll('.overlay-view').forEach(view => view.addEventListener
     images.forEach(img => { img.style.position = 'absolute'; img.style.left = '0'; img.style.top = '0'; img.style.width = img.naturalWidth / width * 100 + '%'; });
   } catch (error) {
     // 原图仍可在并排视图查看，叠加失败不影响其他差异导航。
-    view.querySelector('summary').textContent = '透明叠加（图像加载失败）';
+    view.querySelector('summary').textContent = reportMessage('jsOverlayFailed');
   }
 }));
 
@@ -270,16 +275,16 @@ document.querySelectorAll('.page-map-editor').forEach(editor => {
         item.input.setAttribute('aria-invalid', 'false');
         const value = item.input.value.trim();
         if (!Number.isSafeInteger(item.before) || item.before < 1 || sourcePages.has(item.before)) {
-          mark(item, '基准页码无效或重复');
+          mark(item, reportMessage('jsInvalidBaseline'));
           continue;
         }
         sourcePages.add(item.before);
         if (value === '') continue;
         const after = Number(value);
         if (!/^\d+$/.test(value) || !Number.isSafeInteger(after) || after < 1) {
-          mark(item, '请输入正整数页码，或清空以自动匹配');
+          mark(item, reportMessage('jsPositivePage'));
         } else if (!targetPages.has(after)) {
-          mark(item, '该目标页不在本报告的选页范围内');
+          mark(item, reportMessage('jsTargetOutsideScope'));
         } else {
           if (!targets.has(after)) targets.set(after, []);
           targets.get(after).push(item);
@@ -287,14 +292,14 @@ document.querySelectorAll('.page-map-editor').forEach(editor => {
         }
       }
       for (const [after, items] of targets) {
-        if (items.length > 1) items.forEach(item => mark(item, '目标第 ' + after + ' 页重复使用，请调整对应行'));
+        if (items.length > 1) items.forEach(item => mark(item, reportMessage('jsDuplicateTarget', {page: after})));
       }
       invalid = rows.filter(item => item.input.getAttribute('aria-invalid') === 'true').length;
       // 页码范围只允许数字、区间和分隔符，输出中不拼接输入文件名。
       const scope = editor.dataset.pages.trim();
       const scopeValid = scope === '' || /^\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*$/.test(scope);
-      const problem = invalid ? '有 ' + invalid + ' 行映射无效，请修正标红的输入框。' :
-        !scopeValid ? '报告中的页码范围无效，无法生成参数。' : '';
+      const problem = invalid ? reportMessage('jsInvalidMappings', {count: invalid}) :
+        !scopeValid ? reportMessage('jsInvalidScope') : '';
       errors.textContent = problem;
       errors.classList.toggle('hidden', problem === '');
       pairs.sort((a, b) => a[0] - b[0]);
@@ -302,8 +307,8 @@ document.querySelectorAll('.page-map-editor').forEach(editor => {
       output.value = valid ? '--page-match auto' + (scope ? ' --pages "' + scope.replace(/\s+/g, '') + '"' : '') +
         ' --page-map "' + pairs.map(pair => pair.join(':')).join(',') + '"' : '';
       copy.disabled = download.disabled = !valid;
-      editor.querySelector('.page-map-count').textContent = pairs.length + ' / ' + rows.length + ' 页已指定映射';
-      if (!problem && pairs.length === 0) message.textContent = '未指定映射，重新运行时全部自动匹配。';
+      editor.querySelector('.page-map-count').textContent = reportMessage('jsMappedPages', {count: pairs.length, total: rows.length});
+      if (!problem && pairs.length === 0) message.textContent = reportMessage('jsNoMappings');
     }
     editor.querySelector('.page-map-rows').addEventListener('input', refresh);
     editor.querySelector('.page-map-reset').addEventListener('click', () => {
@@ -320,7 +325,7 @@ document.querySelectorAll('.page-map-editor').forEach(editor => {
       try {
         if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('clipboard unavailable');
         await navigator.clipboard.writeText(text);
-        if (request === revision) message.textContent = '参数已复制，重新运行对比后生效。';
+        if (request === revision) message.textContent = reportMessage('jsMappingCopied');
       } catch (error) {
         if (request !== revision) return;
         const active = document.activeElement;
@@ -328,7 +333,7 @@ document.querySelectorAll('.page-map-editor').forEach(editor => {
         output.select();
         let copied = false;
         try { copied = document.execCommand('copy'); } catch (fallbackError) { /* 保留选区供手工复制。 */ }
-        message.textContent = copied ? '参数已复制，重新运行对比后生效。' : '参数已选中，请按 Ctrl+C 或 Command+C 复制。';
+        message.textContent = reportMessage(copied ? 'jsMappingCopied' : 'jsManualCopy');
         if (copied && active) active.focus({preventScroll: true});
       }
     });
@@ -341,7 +346,7 @@ document.querySelectorAll('.page-map-editor').forEach(editor => {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(uri), 1000);
-      message.textContent = '已生成参数下载，重新运行对比后生效。';
+      message.textContent = reportMessage('jsMappingDownloaded');
     });
     refresh();
   });
@@ -356,8 +361,8 @@ document.querySelectorAll('.xml-view').forEach(view => {
     const closed = common.filter(el => !el.open).length;
     expand.disabled = closed === 0;
     collapse.disabled = closed === common.length;
-    status.textContent = !common.length ? '没有相同行可折叠' :
-      closed === 0 ? '相同内容已全部展开' : '已折叠 ' + closed + ' / ' + common.length + ' 处相同内容';
+    status.textContent = !common.length ? reportMessage('jsNoEqualLines') :
+      closed === 0 ? reportMessage('jsAllExpanded') : reportMessage('jsFolded', {count: closed, total: common.length});
   }
   function setExpanded(open) {
     // 短片段及上下文同样参与按钮操作，长片段仍按默认策略初始折叠。
@@ -412,7 +417,7 @@ document.querySelectorAll('.file-list').forEach(list => {
       row.classList.toggle('hidden', !match);
       if (match) visible++;
     }
-    list.querySelector('.file-count').textContent = '显示 ' + visible + ' / ' + rows.length + ' 个文件';
+    list.querySelector('.file-count').textContent = reportMessage('jsFileCount', {count: visible, total: rows.length});
     list.querySelector('.file-empty').classList.toggle('hidden', visible !== 0 || rows.length === 0);
   }
   search.addEventListener('input', filterFiles);

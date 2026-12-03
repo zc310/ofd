@@ -15,7 +15,7 @@ const applicationID = "io.github.zc310.pagediff"
 func runDesktop(ready func()) error {
 	library, err := purego.Dlopen("libgtk-3.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
-		return fmt.Errorf("加载 GTK 3：%w", err)
+		return fmt.Errorf("%s: %w", tr("loadGTK"), err)
 	}
 	defer func() { _ = purego.Dlclose(library) }()
 	var setProgramName, setProgramClass func(string)
@@ -25,7 +25,7 @@ func runDesktop(ready func()) error {
 	}{{"g_set_prgname", &setProgramName}, {"gdk_set_program_class", &setProgramClass}} {
 		address, err := purego.Dlsym(library, binding.name)
 		if err != nil {
-			return fmt.Errorf("设置桌面标识 %s：%w", binding.name, err)
+			return fmt.Errorf("%s: %w", tr("setDesktopIdentity", "name", binding.name), err)
 		}
 		purego.RegisterFunc(binding.fn, address)
 	}

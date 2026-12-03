@@ -16,7 +16,7 @@ func drawValueChanges(c *ui.Context, changes []compare.ValueChange) {
 	t := c.Theme()
 	value := func(text *string) string {
 		if text == nil {
-			return "（不存在）"
+			return tr("missing")
 		}
 		return *text
 	}
@@ -27,11 +27,11 @@ func drawValueChanges(c *ui.Context, changes []compare.ValueChange) {
 				Wrap().Selectable()
 			ui.Grid(c).Columns(2).Gap(10).Children(func() {
 				ui.Column(c).Gap(3).Padding(8).Background(t.Surface).Radius(6).Children(func() {
-					ui.Text(c, "基准").FontSize(12).Bold().TextColor(t.TextMuted)
+					ui.Text(c, tr("before")).FontSize(12).Bold().TextColor(t.TextMuted)
 					ui.Text(c, value(change.Before)).Wrap().Selectable().TextColor(t.Danger)
 				})
 				ui.Column(c).Gap(3).Padding(8).Background(t.Surface).Radius(6).Children(func() {
-					ui.Text(c, "当前").FontSize(12).Bold().TextColor(t.TextMuted)
+					ui.Text(c, tr("after")).FontSize(12).Bold().TextColor(t.TextMuted)
 					ui.Text(c, value(change.After)).Wrap().Selectable().TextColor(t.Success)
 				})
 			})
@@ -77,8 +77,8 @@ func drawXMLBlocks(c *ui.Context, blocks []compare.XMLViewBlock, height float32,
 	}
 	container.Children(func() {
 		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			ui.Text(c, "基准"+kind).Grow(1).Bold().TextColor(c.Theme().TextMuted)
-			ui.Text(c, "对比"+kind).Grow(1).Bold().TextColor(c.Theme().TextMuted)
+			ui.Text(c, tr("beforeStructure", "kind", kind)).Grow(1).Bold().TextColor(c.Theme().TextMuted)
+			ui.Text(c, tr("afterStructure", "kind", kind)).Grow(1).Bold().TextColor(c.Theme().TextMuted)
 		})
 		editor.DiffView(c, cache.view).FillWidth().Height(height).Border(1, c.Theme().Border).Radius(8)
 	})
@@ -90,34 +90,34 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 		structure := page.PDFStructure
 		if structure == nil {
 			reportSurfaceCard(c).Children(func() {
-				reportSectionTitle(c, "结构明细", "")
+				reportSectionTitle(c, tr("structureDetails"), "")
 				switch {
 				case v.report.CrossFormat:
-					reportMuted(c, "跨格式只比较可见页面和提取文字。")
+					reportMuted(c, tr("crossStructureNote"))
 				case v.report.PDF == nil:
-					reportMuted(c, "OFD 包内文件、资源与 XML 差异见「内部文件」。")
+					reportMuted(c, tr("ofdStructureNote"))
 				default:
-					reportMuted(c, "本页没有结构差异明细。")
+					reportMuted(c, tr("noStructure"))
 				}
 			})
 			return
 		}
 		reportSurfaceCard(c).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-				ui.Text(c, "PDF 结构").FontSize(18).Bold()
+				ui.Text(c, tr("pdfStructure")).FontSize(18).Bold()
 				ui.Row(c).Grow(1)
 				if structure.Equal {
-					statusBadge(c, "unchanged", "结构相同")
+					statusBadge(c, "unchanged", tr("structureEqual"))
 				} else {
-					statusBadge(c, "modified", "结构有变化")
+					statusBadge(c, "modified", tr("structureDifferent"))
 				}
 			})
 			sizes := make([]string, 0, 2)
 			for side, number := range []int{page.Before, page.After} {
 				input := v.report.Inputs[v.report.Baseline-1]
-				role := "基准"
+				role := tr("before")
 				if side == 1 {
-					input, role = v.report.Inputs[v.comparison().Target-1], "当前"
+					input, role = v.report.Inputs[v.comparison().Target-1], tr("after")
 				}
 				if number > 0 && number <= len(input.Pages) {
 					p := input.Pages[number-1]
@@ -125,59 +125,58 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 				}
 			}
 			details := make([]string, 0, 1+len(sizes))
-			details = append(details, "配对依据："+matchLabel(*page))
+			details = append(details, tr("matchReason", "reason", matchLabel(*page)))
 			details = append(details, sizes...)
 			ui.Text(c, strings.Join(details, "　·　")).Wrap().TextColor(t.TextMuted)
 			if page.Match.SearchLimited {
-				ui.Text(c, "页面相似度搜索达到工作量上限。").TextColor(t.Warning)
+				ui.Text(c, tr("similarityLimited")).TextColor(t.Warning)
 			}
-			disclosure(c, "页面处理信息", false, func() {
+			disclosure(c, tr("pageProcessing"), false, func() {
 				for _, row := range [][2]string{
-					{"文字变化", yesNo(page.TextChanged)},
-					{"尺寸变化", yesNo(page.SizeChanged)},
-					{"页面移动", yesNo(page.Moved)},
+					{tr("textChange"), yesNo(page.TextChanged)},
+					{tr("dimensionChange"), yesNo(page.SizeChanged)},
+					{tr("pageMovement"), yesNo(page.Moved)},
 				} {
 					ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
-						ui.Text(c, row[0]).Width(100).TextColor(t.TextMuted)
+						ui.Text(c, row[0]).Width(150).TextColor(t.TextMuted)
 						ui.Text(c, row[1]).Wrap()
 					})
 				}
 				for side, number := range []int{page.Before, page.After} {
 					input := v.report.Inputs[v.report.Baseline-1]
-					role := "基准"
+					role := tr("before")
 					if side == 1 {
-						input, role = v.report.Inputs[v.comparison().Target-1], "当前"
+						input, role = v.report.Inputs[v.comparison().Target-1], tr("after")
 					}
 					if number > 0 && number <= len(input.Pages) {
 						p := input.Pages[number-1]
-						selectable(c, fmt.Sprintf("%s：旋转 %d° · 内容 SHA-256 %s",
-							role, p.Rotation, shortHash(p.ContentSHA256)))
+						selectable(c, tr("pageHash", "side", role, "rotation", p.Rotation, "hash", shortHash(p.ContentSHA256)))
 					}
 				}
 			})
 		})
 		if len(structure.Fields) > 0 {
 			reportSurfaceCard(c).Children(func() {
-				reportSectionTitle(c, "字段差异", fmt.Sprintf("%d 项", len(structure.Fields)))
+				reportSectionTitle(c, tr("fieldChanges"), tr("itemCount", "count", len(structure.Fields)))
 				drawValueChanges(c, structure.Fields)
 			})
 		}
 		for i, program := range structure.Programs {
 			reportSurfaceCard(c).Key(fmt.Sprintf("program:%d", i)).Children(func() {
 				ui.Text(c, program.Path).Bold().Wrap().Selectable()
-				reportMuted(c, fmt.Sprintf("基准 SHA-256 %s · 当前 SHA-256 %s", shortHash(program.BeforeSHA256), shortHash(program.AfterSHA256)))
+				reportMuted(c, tr("sideHashes", "before", shortHash(program.BeforeSHA256), "after", shortHash(program.AfterSHA256)))
 				if program.Coarse {
-					reportMuted(c, "绘图指令变化较多，显示完整变化段落。")
+					reportMuted(c, tr("drawingCoarse"))
 				}
-				drawXMLBlocks(c, program.Blocks, 380, "绘图指令")
+				drawXMLBlocks(c, program.Blocks, 380, tr("drawingInstructions"))
 				if program.Truncated {
-					ui.Text(c, "绘图指令明细达到上限，其余明细省略。").TextColor(t.Warning)
+					ui.Text(c, tr("drawingTruncated")).TextColor(t.Warning)
 				}
 			})
 		}
 		if len(structure.Bindings) > 0 {
 			reportSurfaceCard(c).Children(func() {
-				disclosure(c, fmt.Sprintf("指令引用的资源（%d 项）", len(structure.Bindings)), false, func() {
+				disclosure(c, tr("resourceBindings", "count", len(structure.Bindings)), false, func() {
 					for _, binding := range structure.Bindings {
 						ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
 							ui.Text(c, binding.Slot).Width(80).Font("monospace")
@@ -190,14 +189,14 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 		result := v.comparison().PDFStructure
 		if result != nil && len(structure.ResourceChanges) > 0 {
 			reportSurfaceCard(c).Children(func() {
-				reportSectionTitle(c, "资源引用变化", fmt.Sprintf("%d 项", len(structure.ResourceChanges)))
+				reportSectionTitle(c, tr("resourceChanges"), tr("itemCount", "count", len(structure.ResourceChanges)))
 				for _, id := range structure.ResourceChanges {
 					if id < 1 || id > len(result.ResourceChanges) {
 						continue
 					}
 					change := result.ResourceChanges[id-1]
 					ui.Column(c).Key(id).Gap(6).Padding(10).Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
-						selectable(c, "资源引用："+change.BeforeRef+" → "+change.AfterRef)
+						selectable(c, tr("resourceReference", "before", change.BeforeRef, "after", change.AfterRef))
 						drawValueChanges(c, []compare.ValueChange{change.ValueChange})
 					})
 				}
@@ -205,7 +204,7 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 		}
 		if result != nil && (len(structure.BeforeSources) > 0 || len(structure.AfterSources) > 0) {
 			reportSurfaceCard(c).Children(func() {
-				disclosure(c, "原始绘图流", false, func() {
+				disclosure(c, tr("sourceStreams"), false, func() {
 					for side, uses := range [][]compare.PDFSourceUse{structure.BeforeSources, structure.AfterSources} {
 						ui.Column(c).Key(side).Gap(8).Children(func() {
 							for _, use := range uses {
@@ -215,13 +214,13 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 								source := result.Sources[use.ID-1]
 								ui.Column(c).Gap(4).Padding(10).Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
 									selectable(c, fmt.Sprintf("%s · %s · %s", source.Side, use.Path, source.Reference))
-									selectable(c, fmt.Sprintf("过滤器：%s · 存储 %d B · 解码 %d B", strings.Join(source.Filters, ", "), source.StoredBytes, source.PayloadBytes))
+									selectable(c, tr("streamInfo", "filters", strings.Join(source.Filters, ", "), "stored", source.StoredBytes, "decoded", source.PayloadBytes))
 									selectable(c, "SHA-256："+source.StoredSHA256)
 									if source.Preview != "" {
 										ui.Text(c, source.Preview).Font("monospace").FontSize(12).Wrap().Selectable().TextColor(t.TextMuted)
 									}
 									if source.Truncated {
-										ui.Text(c, "原始绘图流预览达到上限。").TextColor(t.Warning)
+										ui.Text(c, tr("streamTruncated")).TextColor(t.Warning)
 									}
 								})
 							}
@@ -231,16 +230,16 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 			})
 		}
 		if structure.Truncated {
-			ui.Text(c, "结构差异明细达到上限，其余明细省略。").TextColor(t.Warning)
+			ui.Text(c, tr("structureTruncated")).TextColor(t.Warning)
 		}
 	})
 }
 
 func yesNo(value bool) string {
 	if value {
-		return "有"
+		return tr("yes")
 	}
-	return "无"
+	return tr("no")
 }
 
 type reportFile struct {
@@ -288,7 +287,7 @@ func (v *nativeReport) filteredFiles() []int {
 	if v.fileRows == nil {
 		v.fileRows = v.files()
 	}
-	status := fileStatusKey(v.fileStatus)
+	status := v.fileStatus
 	query := strings.ToLower(v.fileQuery)
 	indices := make([]int, 0, len(v.fileRows))
 	for i, row := range v.fileRows {
@@ -307,57 +306,49 @@ func (v *nativeReport) filteredFiles() []int {
 	return indices
 }
 
-func fileStatusKey(label string) string {
-	switch label {
-	case "修改":
-		return "modified"
-	case "新增":
-		return "added"
-	case "删除":
-		return "removed"
-	case "移动":
-		return "moved"
-	case "相同":
-		return "unchanged"
-	default:
-		return ""
-	}
-}
-
 func (v *nativeReport) drawFiles(c *ui.Context) {
 	t := c.Theme()
 	indices := v.filteredFiles()
 	v.drawReportScroll(c, func() {
 		reportSurfaceCard(c).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-				ui.Text(c, "内部文件与资源").FontSize(22).Bold()
-				statusBadge(c, "unchanged", fmt.Sprintf("%d 项", len(v.fileRows)))
+				ui.Text(c, tr("internalFilesResources")).FontSize(22).Bold()
+				statusBadge(c, "unchanged", tr("itemCount", "count", len(v.fileRows)))
 				ui.Row(c).Grow(1)
-				ui.Text(c, "比较解压后的文件内容和结构化 XML。").TextColor(t.TextMuted).Wrap()
+				ui.Text(c, tr("internalFilesDescription")).TextColor(t.TextMuted).Wrap()
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-				ui.SearchField(c, &v.fileQuery).Placeholder("搜索内部文件路径").Grow(1).MinWidth(220)
-				ui.Checkbox(c, &v.fileChanged, "只看不同")
-				status := v.fileStatus
-				if status == "" {
-					status = "全部状态"
+				ui.SearchField(c.Key("file-search"), &v.fileQuery).Placeholder(tr("searchFiles")).Grow(1).MinWidth(220)
+				ui.Checkbox(c, &v.fileChanged, tr("differentOnly"))
+				keys := []string{"", "modified", "added", "removed", "moved", "unchanged"}
+				options := []string{tr("allStatuses"), tr("modified"), tr("added"), tr("removed"), tr("moved"), tr("unchanged")}
+				status := options[0]
+				for i, key := range keys {
+					if v.fileStatus == key {
+						status = options[i]
+					}
 				}
-				if ui.Select(c, &status, []string{"全部状态", "修改", "新增", "删除", "移动", "相同"}).
-					Width(130).Label("状态").Changed() {
-					v.fileStatus = status
+				if ui.Select(c.Key("file-status"), &status, options).
+					Width(150).Label(tr("status")).Changed() {
+					for i, option := range options {
+						if status == option {
+							v.fileStatus = keys[i]
+							break
+						}
+					}
 				}
 			})
 		})
 
 		reportSurfaceCard(c).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, "文件清单").FontSize(18).Bold()
-				ui.Text(c, fmt.Sprintf("%d / %d 项", len(indices), len(v.fileRows))).TextColor(t.TextMuted)
+				ui.Text(c, tr("fileList")).FontSize(18).Bold()
+				ui.Text(c, tr("filteredItemCount", "count", len(indices), "total", len(v.fileRows))).TextColor(t.TextMuted)
 				ui.Row(c).Grow(1)
-				ui.Text(c, "点击文件查看差异").TextColor(t.TextMuted).FontSize(12)
+				ui.Text(c, tr("fileDetailsHint")).TextColor(t.TextMuted).FontSize(12)
 			})
 			if len(indices) == 0 {
-				reportMuted(c, "没有符合筛选条件的文件。")
+				reportMuted(c, tr("noMatchingFiles"))
 				return
 			}
 			listHeight := float32(min(len(indices), 8) * 52)
@@ -380,7 +371,7 @@ func (v *nativeReport) drawFiles(c *ui.Context) {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 						foreground, background := statusColors(t.Dark, file.status)
 						ui.Text(c, fileStatus(file.status)).FontSize(12).Bold().
-							TextColor(foreground).Background(background).Padding(2, 8).Radius(6).Width(48)
+							TextColor(foreground).Background(background).Padding(2, 8).Radius(6).MinWidth(48)
 						ui.Text(c, filePath(file.before)).Grow(1).MinWidth(0).SingleLine()
 						ui.Text(c, "→").TextColor(t.TextMuted)
 						ui.Text(c, filePath(file.after)).Grow(1).MinWidth(0).SingleLine()
@@ -392,12 +383,12 @@ func (v *nativeReport) drawFiles(c *ui.Context) {
 
 		if v.comparison().DirectoriesAdded != nil || v.comparison().DirectoriesRemoved != nil {
 			reportSurfaceCard(c).Children(func() {
-				disclosure(c, "目录变化", false, func() {
+				disclosure(c, tr("directoryChanges"), false, func() {
 					if len(v.comparison().DirectoriesAdded) > 0 {
-						selectable(c, "新增："+strings.Join(v.comparison().DirectoriesAdded, "、"))
+						selectable(c, tr("added")+": "+strings.Join(v.comparison().DirectoriesAdded, ", "))
 					}
 					if len(v.comparison().DirectoriesRemoved) > 0 {
-						selectable(c, "删除："+strings.Join(v.comparison().DirectoriesRemoved, "、"))
+						selectable(c, tr("removed")+": "+strings.Join(v.comparison().DirectoriesRemoved, ", "))
 					}
 				})
 			})
@@ -434,35 +425,35 @@ func (v *nativeReport) drawFileDetail(c *ui.Context, row reportFile) {
 				TextColor(foreground).Background(background).Padding(2, 8).Radius(6)
 			ui.Text(c, filePath(row.before)+" → "+filePath(row.after)).FontSize(18).Bold().Wrap()
 			ui.Row(c).Grow(1)
-			if ui.Button(c, "返回文件清单").Clicked() {
+			if ui.Button(c, tr("backToFileList")).Clicked() {
 				v.file = -1
 			}
 		})
 		ui.Grid(c).Columns(2).Gap(12).Children(func() {
 			for side, file := range []*compare.File{row.before, row.after} {
-				title := "基准版"
+				title := tr("baseline")
 				if side == 1 {
-					title = "对比版"
+					title = tr("target")
 				}
 				ui.Column(c).Key(side).FillWidth().Gap(6).Padding(12).
 					Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
 					ui.Text(c, title).Bold()
 					if file == nil {
-						ui.Text(c, "（不存在）").TextColor(t.TextMuted)
+						ui.Text(c, tr("missing")).TextColor(t.TextMuted)
 						return
 					}
 					selectable(c, file.Path)
 					ui.Text(c, fmt.Sprintf("%d B · %s", file.Size, file.Kind)).TextColor(t.TextMuted)
 					selectable(c, "SHA-256："+file.SHA256)
 					if file.XMLNote != "" {
-						ui.Text(c, file.XMLNote).Wrap().TextColor(t.TextMuted)
+						ui.Text(c, diagnostic(file.XMLNote)).Wrap().TextColor(t.TextMuted)
 					}
 				})
 			}
 		})
 		change := row.change
 		if change != nil && (change.BeforePreview != "" || change.AfterPreview != "") {
-			disclosure(c, "资源图片预览", false, func() {
+			disclosure(c, tr("resourcePreview"), false, func() {
 				row := ui.Row(c).Gap(12)
 				images := ui.Local(row, "images", func() [2]reportImage { return [2]reportImage{} })
 				row.Children(func() {
@@ -475,7 +466,7 @@ func (v *nativeReport) drawFileDetail(c *ui.Context, row reportFile) {
 							ui.Image(c.Key(i), images[i].bitmap).Grow(1).MinWidth(0).Height(260).
 								Fit(ui.Contain).Border(1, t.Border).Radius(8)
 						} else {
-							selectable(c, images[i].err)
+							selectable(c, images[i].err())
 						}
 					}
 				})
@@ -485,19 +476,19 @@ func (v *nativeReport) drawFileDetail(c *ui.Context, row reportFile) {
 			if view := change.XMLView; view != nil {
 				ui.Text(c, "XML："+xmlKindLabel(view.Kind)).Bold()
 				if view.Note != "" {
-					reportMuted(c, view.Note)
+					reportMuted(c, diagnostic(view.Note))
 				}
 				if view.Coarse {
-					reportMuted(c, "XML 行修改较多，显示完整变化段落。")
+					reportMuted(c, tr("xmlCoarse"))
 				}
 				drawXMLBlocks(c, view.Blocks, 420, " XML")
 			}
 			if len(change.XMLChanges) > 0 {
-				ui.Text(c, "XML 字段差异").FontSize(16).Bold()
+				ui.Text(c, tr("xmlFields")).FontSize(16).Bold()
 				drawValueChanges(c, change.XMLChanges)
 			}
 			if change.XMLTruncated {
-				ui.Text(c, "XML 差异明细达到上限，其余明细省略。").TextColor(t.Warning)
+				ui.Text(c, tr("xmlTruncated")).TextColor(t.Warning)
 			}
 		}
 	})
@@ -506,15 +497,15 @@ func (v *nativeReport) drawFileDetail(c *ui.Context, row reportFile) {
 func xmlKindLabel(kind string) string {
 	switch kind {
 	case "format":
-		return "仅格式变化"
+		return tr("formatOnly")
 	case "structure":
-		return "结构变化"
+		return tr("structureChanged")
 	case "added":
-		return "新增文件"
+		return tr("addedFile")
 	case "removed":
-		return "删除文件"
+		return tr("removedFile")
 	case "unavailable":
-		return "无法解析"
+		return tr("cannotParse")
 	default:
 		return kind
 	}
@@ -530,14 +521,14 @@ func filePath(file *compare.File) string {
 func fileStatus(status string) string {
 	switch status {
 	case "modified":
-		return "修改"
+		return tr("modified")
 	case "added":
-		return "新增"
+		return tr("added")
 	case "removed":
-		return "删除"
+		return tr("removed")
 	case "moved":
-		return "移动"
+		return tr("moved")
 	default:
-		return "相同"
+		return tr("unchanged")
 	}
 }
