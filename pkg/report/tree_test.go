@@ -48,7 +48,20 @@ func TestTreeKeepsBranchesAndNamesAcrossPages(t *testing.T) {
 	f := b.fonts[b.Document.Options.Theme.Body.Font]
 	var buffer sfnt.Buffer
 	for _, page := range doc.Pages {
+		backgrounds := 0
+		var panel creator.Path
 		for _, item := range page.Items {
+			if path, ok := item.(creator.Path); ok && path.Name == "report-tree-background" {
+				backgrounds++
+				panel = path
+				if !path.Fill || path.Stroke || path.FillColor == nil ||
+					path.X < 18 || path.X+path.Width > 192.001 || path.Y < 18 || path.Y+path.Height > 47.001 {
+					t.Fatalf("目录树背景填充或边界错误：%+v", path)
+				}
+				if _, err := spec.ParsePathData(path.Data); err != nil {
+					t.Fatal(err)
+				}
+			}
 			group, ok := item.(creator.PageBlock)
 			if !ok {
 				continue
@@ -59,8 +72,9 @@ func TestTreeKeepsBranchesAndNamesAcrossPages(t *testing.T) {
 			for _, child := range group.Items {
 				switch child := child.(type) {
 				case creator.Text:
-					if child.X < 18 || child.X+child.Width > 192.001 || child.Y < 18 || child.Y+child.Height > 47.001 {
-						t.Fatalf("目录文字超出版心：%+v", child)
+					if backgrounds != 1 || child.X < panel.X+2-0.001 || child.X+child.Width > panel.X+panel.Width-2+0.001 ||
+						child.Y < panel.Y+0.8-0.001 || child.Y+child.Height > panel.Y+panel.Height-0.8+0.001 {
+						t.Fatalf("目录文字未保留面板内边距：%+v", child)
 					}
 					for _, code := range child.TextCodes {
 						value.WriteString(code.Value)
@@ -113,6 +127,9 @@ func TestTreeKeepsBranchesAndNamesAcrossPages(t *testing.T) {
 				lastRows++
 			}
 		}
+		if backgrounds != 1 {
+			t.Fatalf("目录树每页应只有一整块背景：%d", backgrounds)
+		}
 	}
 	if firstRows < 2 || lastRows < 2 || text.String() != "root"+first+"leaf.txt"+last+`\u0000` {
 		t.Fatalf("目录文字换行或缺字处理错误：%q", text.String())
@@ -128,6 +145,51 @@ func TestTreeKeepsBranchesAndNamesAcrossPages(t *testing.T) {
 	checked := v.ValidateReader(t.Context(), bytes.NewReader(ofd.Bytes()), "tree.ofd")
 	if checked.HasErrors() || checked.HasWarnings() {
 		t.Fatalf("矢量目录树未通过严格校验：%+v", checked.Issues)
+	}
+}
+
+func TestTreePanelsStaySeparateAndDoNotCoverSurroundingText(t *testing.T) {
+	b := calloutTestBuilder(t.Context(), t)
+	b.Paragraph("Before", nil)
+	b.Tree(TreeNode{Text: "first", Children: []TreeNode{{Text: "first.xml", Detail: "[xml]"}}})
+	b.Paragraph("Between", nil)
+	b.Tree(TreeNode{Text: "second", Children: []TreeNode{{Text: "second.xml"}}})
+	b.Paragraph("After", nil)
+	doc, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(doc.Pages, again.Pages) {
+		t.Fatal("背景合并修改了 Builder 原始内容，重复 Build 的结果不一致")
+	}
+	if len(doc.Pages) != 1 {
+		t.Fatalf("短目录树意外跨页：%d 页", len(doc.Pages))
+	}
+	var panels []creator.Path
+	var surrounding []creator.Text
+	for _, item := range doc.Pages[0].Items {
+		switch item := item.(type) {
+		case creator.Path:
+			if item.Name == "report-tree-background" {
+				panels = append(panels, item)
+			}
+		case creator.Text:
+			surrounding = append(surrounding, item)
+		}
+	}
+	if len(panels) != 2 || panels[0].Y+panels[0].Height >= panels[1].Y {
+		t.Fatalf("不同树形区域的背景被合并或重叠：%+v", panels)
+	}
+	for _, text := range surrounding {
+		for _, panel := range panels {
+			if text.Y < panel.Y+panel.Height && text.Y+text.Height > panel.Y {
+				t.Fatalf("背景覆盖了树形区域外的文字：%+v", text)
+			}
+		}
 	}
 }
 
@@ -193,7 +255,7 @@ func TestTreeDetailsUseMutedSmallerTextWithoutOverlappingNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nearFullName := strings.Repeat("W", int((Width-5)/w))
+	nearFullName := strings.Repeat("W", int((Width-2*treePaddingX-5)/w))
 	detail := "[xml, 123 B]"
 	longDetail := "[" + strings.Repeat("long detail ", 150) + "]"
 	b.Tree(TreeNode{Text: "root", Children: []TreeNode{

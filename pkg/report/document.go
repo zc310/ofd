@@ -44,10 +44,11 @@ var (
 
 // Builder 累积报告内容，Build 统一返回文字准备或分页错误。
 type Builder struct {
-	Document *flow.Document
-	ctx      context.Context //nolint:containedctx // Builder 在内容准备和最终分页时共用创建时的上下文。
-	fonts    map[string]Font
-	err      error
+	Document   *flow.Document
+	ctx        context.Context //nolint:containedctx // Builder 在内容准备和最终分页时共用创建时的上下文。
+	fonts      map[string]Font
+	err        error
+	treePanels map[string]bool
 }
 
 // New 创建 A4、18mm 页边距、中文页码和章节大纲的报告，默认使用 Fluent 2。
@@ -293,7 +294,14 @@ func (b *Builder) Build() (*creator.Document, error) {
 	if b.err != nil {
 		return nil, b.err
 	}
-	return b.Document.Build(b.ctx)
+	doc, err := b.Document.Build(b.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.finishTreePanels(doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
 }
 
 // WriteOFD 将已分页模型写出，按实际使用字形子集化嵌入字体。

@@ -33,7 +33,7 @@ type treeLine struct {
 	textWidth    float64
 }
 
-// Tree 添加使用矢量树枝的树形列表，节点文字仍可搜索。
+// Tree 添加带浅灰圆角背景的矢量树形列表，节点文字仍可搜索。
 // 长文字按剩余宽度换行，逐行参与分页；深层树缩小缩进，至少保留半个版心显示文字。
 func (b *Builder) Tree(root TreeNode) {
 	if b.err != nil {
@@ -68,7 +68,7 @@ func (b *Builder) Tree(root TreeNode) {
 	}
 	step := 4.0
 	if maxDepth > 0 {
-		step = math.Min(step, Width/2/float64(maxDepth))
+		step = math.Min(step, (Width/2-2*treePaddingX)/float64(maxDepth))
 	}
 	var buffer sfnt.Buffer
 	size := style.Size * 25.4 / 72
@@ -77,22 +77,32 @@ func (b *Builder) Tree(root TreeNode) {
 		b.err = err
 		return
 	}
-	height := math.Max(size*style.LineHeight, float64(metrics.Ascent+metrics.Descent)/64000*size)
-	baseline := (height + float64(metrics.Ascent-metrics.Descent)/64000*size) / 2
+	textHeight := math.Max(size*style.LineHeight, float64(metrics.Ascent+metrics.Descent)/64000*size)
+	height := textHeight + 2*treePaddingY
+	baseline := (textHeight + float64(metrics.Ascent-metrics.Descent)/64000*size) / 2
 	start := len(b.Document.Blocks)
+	panelName := fmt.Sprintf("__report_tree_panel_%d", start)
+	if b.treePanels == nil {
+		b.treePanels = make(map[string]bool)
+	}
+	b.treePanels[panelName] = true
 	for _, row := range rows {
 		if b.err != nil {
 			return
 		}
-		indent := float64(row.depth) * step
+		indent := treePaddingX + float64(row.depth)*step
+		width := Width - treePaddingX - indent
 		var lines []treeLine
-		lines, b.err = b.treeNodeLines(f, row, style.Size, Width-indent)
+		lines, b.err = b.treeNodeLines(f, row, style.Size, width)
 		if b.err != nil {
 			return
 		}
 		for i, line := range lines {
-			items := make([]creator.Item, 0, 2)
+			items := make([]creator.Item, 0, 4)
+			// 行背景同时标记最终分页后的区域边界，Build 将同页连续行合并成一个面板。
+			items = append(items, treePanelRow(panelName, height))
 			if path, ok := treeBranches(row, step, height, i == 0); ok {
+				path.X = treePaddingX
 				items = append(items, path)
 			}
 			// 空节点也占一行；Value 简写由 flow 按同一字体度量居中，保留下伸部。
@@ -100,12 +110,12 @@ func (b *Builder) Tree(root TreeNode) {
 				line.text = " "
 			}
 			if line.text != "" {
-				items = append(items, creator.Text{X: indent, Width: Width - indent, Height: height,
+				items = append(items, creator.Text{X: indent, Y: treePaddingY, Width: width, Height: textHeight,
 					Size: size, Font: style.Font, Value: line.text, FillColor: style.Color})
 			}
 			if line.detail != "" {
 				zero := 0.0
-				items = append(items, creator.Text{X: indent + line.textWidth, Width: Width - indent - line.textWidth, Height: height,
+				items = append(items, creator.Text{X: indent + line.textWidth, Y: treePaddingY, Width: width - line.textWidth, Height: textHeight,
 					Size: size * treeDetailScale, Font: style.Font, FillColor: &Muted,
 					TextCodes: []creator.TextCode{{Value: line.detail, X: &zero, Y: &baseline}}})
 			}
@@ -123,7 +133,11 @@ func (b *Builder) Tree(root TreeNode) {
 	}
 }
 
-const treeDetailScale = 0.85
+const (
+	treeDetailScale = 0.85
+	treePaddingX    = 2.0
+	treePaddingY    = 0.8
+)
 
 // 短补充文字尽量整体跟在名称后；空间不足时另起一行，长补充文字继续按实际字号换行。
 func (b *Builder) treeNodeLines(f Font, row treeRow, size, width float64) ([]treeLine, error) {
