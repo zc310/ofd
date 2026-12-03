@@ -69,13 +69,7 @@
 
 ## 截图
 
-运行截图从 [GitHub Releases](https://github.com/zc310/ofd/releases/tag/v0.1.4) 下载：
-
-- 桌面版阅读器：[Linux](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-viewer-linux.png)、[Windows](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-viewer-windows.png)、[Android](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-viewer-android.png)
-- 浏览器版 WASM 阅读器：[webreader_1.png](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-wasm-webreader_1.png)、[webreader_2.png](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-wasm-webreader_2.png)、[webreader_3.png](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-wasm-webreader_3.png)
-- 校验器报告：[Markdown](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-validator-markdown.png)、[PDF](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-validator-pdf.png)
-- 分析器报告：[Markdown](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-analyzer-markdown.png)
-- GNOME Nautilus 缩略图：[截图](https://github.com/zc310/ofd/releases/download/v0.1.4/ofd-thumbnailer-gnome.Nautilus.png)
+查看[运行截图](SCREENSHOTS.md)，直接浏览桌面与浏览器阅读器、PageDiff 比较工具、校验器与分析器报告，以及 GNOME Nautilus 缩略图。
 
 ## 相关链接
 

@@ -23,6 +23,7 @@ HTTP 服务，以及桌面、Android 和浏览器阅读器。
 | 下载应用或命令行工具 | [GitHub Releases](https://github.com/zc310/ofd/releases)、[发布包下载指南](docs/RELEASE-ASSETS.md)（文件名、系统与架构对应表） |
 | 转换、创建和检查文档 | [快速开始](#快速开始)、[功能特性](#功能特性) |
 | 选择桌面、Android 或浏览器阅读器 | [阅读器](#阅读器) |
+| 查看阅读器、比较工具与报告截图 | [运行截图](docs/SCREENSHOTS.md)（点击预览图查看原图） |
 | 让 AI 调用命令行工具 | [CLI Skill](SKILL.md)（工具选择、命令示例与安全边界） |
 | 接入自己的 Go 项目 | [Go API](#go-api)、[库使用指南](docs/GO-API.md) |
 | 组合签名、加密与完整性保护 | [安全能力指南](docs/SECURITY.md) |
@@ -258,7 +259,7 @@ make package-desktop
 | EML 邮件 | [邮件正文、CID 图片与原附件保留](docs/EML-SUPPORT.md) |
 | SVG | [矢量图导入与纸张设置](docs/SVG-SUPPORT.md) |
 
-工具的参数与退出码见[功能表中的文档](#功能特性)。标准资料、截图与维护入口汇总在
+工具的参数与退出码见[功能表中的文档](#功能特性)。[运行截图](docs/SCREENSHOTS.md)可直接预览阅读器、比较工具与报告；标准资料与维护入口汇总在
 [文档目录](docs/README.md)；已发布接口的破坏性变更见 [CHANGELOG](CHANGELOG.md)。
 指定版本的性能测试见 [ofd-performance](https://github.com/zc310/ofd-performance)，结果见[性能趋势](https://zc310.github.io/ofd-performance/)。
 交叉库性能对比见 [ofd-benchmark](https://github.com/zc310/ofd-benchmark)，实际表现取决于
