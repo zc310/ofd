@@ -105,6 +105,11 @@ func NewReport(ctx context.Context, fonts *report.Fonts) (*report.Builder, error
 
 `Heading`、`Paragraph` 的颜色参数为 `nil` 时沿用主题，可传入 `&report.Red` 等配色。
 `Callout` 支持 `info`、`success`、`warning` 和 `danger`。
+`Tree(report.TreeNode{Text: "根节点", Children: ...})` 添加细虚线矢量树枝与可搜索节点文字，
+不需要字体覆盖 `├─└│`。节点文字自动换行，树枝逐行延续并随内容分页；
+深层树会缩小缩进，至少保留半个版心显示文字。
+`TreeNode.Detail` 可提供名称后的小号灰色补充文字，字号为正文的 85%，与名称保持同一基线；
+括号等分隔符由调用方提供，空间不足时另起一行，长补充文字自动换行。
 表格列宽以毫米计，每列须大于两侧内边距之和（3mm），总宽不能超过 `report.Width`（174mm）；
 `TableOptions` 支持长行跨页和按列对齐。列宽和单元格文字样式在添加时复制，
 调用方之后复用列宽切片或修改样式字号，不影响已准备的文字与布局。

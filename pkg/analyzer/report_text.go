@@ -406,6 +406,10 @@ func packageTreeLabel(tree PackageTree) string {
 		name += "/"
 		return name
 	}
+	return name + " " + packageTreeDetails(tree)
+}
+
+func packageTreeDetails(tree PackageTree) string {
 	labels := make([]string, 0, 3)
 	if tree.MediaType != "" {
 		labels = append(labels, tree.MediaType)
@@ -414,7 +418,7 @@ func packageTreeLabel(tree PackageTree) string {
 	if tree.Duplicate {
 		labels = append(labels, "重复条目")
 	}
-	return fmt.Sprintf("%s [%s]", name, strings.Join(labels, "，"))
+	return "[" + strings.Join(labels, "，") + "]"
 }
 
 func formatPackageSize(size uint64) string {

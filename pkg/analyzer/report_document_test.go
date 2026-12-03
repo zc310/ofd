@@ -36,15 +36,22 @@ func testReportFont(t *testing.T) string {
 
 func analysisModelText(doc *creator.Document) string {
 	var out strings.Builder
-	for _, page := range doc.Pages {
-		for _, item := range page.Items {
-			if text, ok := item.(creator.Text); ok {
-				for _, code := range text.TextCodes {
+	var visit func([]creator.Item)
+	visit = func(items []creator.Item) {
+		for _, item := range items {
+			switch item := item.(type) {
+			case creator.Text:
+				for _, code := range item.TextCodes {
 					out.WriteString(code.Value)
 				}
 				out.WriteByte('\n')
+			case creator.PageBlock:
+				visit(item.Items)
 			}
 		}
+	}
+	for _, page := range doc.Pages {
+		visit(page.Items)
 	}
 	return out.String()
 }
@@ -74,6 +81,25 @@ func sampleAnalysisReport() Report {
 	}
 }
 
+func TestAnalysisPackageTreeSeparatesNamesFromDetails(t *testing.T) {
+	tree := PackageTree{Name: "root[1]", Children: []PackageTree{
+		{Name: "directory[1]", Kind: "directory", Children: []PackageTree{
+			{Name: "file[raw].xml", Kind: "file", MediaType: "xml", Size: 1, Duplicate: true},
+		}},
+	}}
+	node := analysisPackageTreeNode(tree, true)
+	directory := node.Children[0]
+	file := directory.Children[0]
+	if node.Text != "root[1]" || node.Detail != "" ||
+		directory.Text != "directory[1]/" || directory.Detail != "" ||
+		file.Text != "file[raw].xml" || file.Detail != "[xml，1 B，重复条目]" {
+		t.Fatalf("名称与元信息拆分错误：%+v", node)
+	}
+	if got := packageTreeLabel(tree.Children[0].Children[0]); got != file.Text+" "+file.Detail {
+		t.Fatalf("文字报告标签发生变化：%q", got)
+	}
+}
+
 // 长路径、目录树和跨页列表应完整写出，报告字体必须真正子集化。
 func TestFlowAnalysisReportPreservesDetailsAndWritesStrictOFD(t *testing.T) {
 	opts := DocumentOptions{Font: testReportFont(t)}
@@ -97,6 +123,21 @@ func TestFlowAnalysisReportPreservesDetailsAndWritesStrictOFD(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("报告缺少 %q", want)
 		}
+	}
+	treeBranches := 0
+	for _, page := range doc.Pages {
+		for _, item := range page.Items {
+			if group, ok := item.(creator.PageBlock); ok {
+				for _, child := range group.Items {
+					if path, ok := child.(creator.Path); ok && path.Stroke && !path.Fill {
+						treeBranches++
+					}
+				}
+			}
+		}
+	}
+	if treeBranches == 0 || strings.ContainsAny(text, "├└│─") || strings.Contains(text, `\u2514`) {
+		t.Fatal("目录树应使用矢量树枝，文字层只保留节点名称")
 	}
 	if strings.Count(text, "物理尺寸") < 2 {
 		t.Fatal("跨页页面表未重复表头")
@@ -234,7 +275,7 @@ func TestFlowAnalysisPDFKeepsPaginationAndChineseText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("提取 PDF 文字: %v %s", err, text)
 	}
-	for _, want := range []string{"OFD 分析报告", "中文分析样例.ofd", "资源与引用", "字体明细", "测试字体族", "嵌入文件缺失", "中文附件", "缺少吊销证据", "OFD 包目录结构", "结论摘要", "检查阶段", "结构化诊断", "URI 动作", "附件大小声明异常", "资源可达性"} {
+	for _, want := range []string{"OFD 分析报告", "中文分析样例.ofd", "资源与引用", "字体明细", "测试字体族", "嵌入文件缺失", "中文附件", "缺少吊销证据", "OFD 包目录结构", "Document.xml", "[xml，123 B]", "结论摘要", "检查阶段", "结构化诊断", "URI 动作", "附件大小声明异常", "资源可达性"} {
 		if !strings.Contains(string(text), want) {
 			t.Fatalf("PDF 文字层缺少 %q", want)
 		}

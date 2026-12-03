@@ -87,7 +87,7 @@ func BuildReport(ctx context.Context, report Report, options DocumentOptions) (*
 	analysisSignatures(b, report.Signatures)
 	if report.Package.Tree != nil {
 		b.Heading(2, "OFD 包目录结构", nil)
-		b.Paragraph(strings.Join(packageTreeLines(*report.Package.Tree), "\n"), nil)
+		b.Tree(analysisPackageTreeNode(*report.Package.Tree, true))
 	}
 	for _, section := range []struct {
 		title    string
@@ -105,6 +105,21 @@ func BuildReport(ctx context.Context, report Report, options DocumentOptions) (*
 		}
 	}
 	return b.Build()
+}
+
+func analysisPackageTreeNode(tree PackageTree, root bool) reporting.TreeNode {
+	node := reporting.TreeNode{Text: tree.Name}
+	if !root {
+		if tree.Kind == "directory" {
+			node.Text += "/"
+		} else {
+			node.Detail = packageTreeDetails(tree)
+		}
+	}
+	for _, child := range tree.Children {
+		node.Children = append(node.Children, analysisPackageTreeNode(child, false))
+	}
+	return node
 }
 
 // 仅补充同级诊断尚未覆盖的原始消息，不修改报告数据及汇总计数。

@@ -112,7 +112,7 @@ GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内�
 | 文档转换 | [ofd-converter](cmd/ofd-converter/README.md)：OFD 导出 PDF、DOCX、HTML、文本、Markdown、PNG/JPG/WebP、TIFF、SVG；PDF、Markdown、Office、HTML/MHTML、图片、XPS、EML、SVG、CSV/TSV 导入 OFD。 |
 | 创建与编辑 | [ofd-creator](cmd/ofd-creator/README.md)：JSON/YAML 清单、数据模板、自动排版与配置导出；合并、拆分、选页重排、页面叠加、水印与条目替换。 |
 | 规范校验 | [ofd-validator](cmd/ofd-validator/README.md)：ZIP、XML、XSD、引用、语义与摘要检查，提供分阶段状态和问题定位。 |
-| 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md)：文档、页面、资源、附件、注解与签名分析，以及静态 URI 审计；不代替规范校验。 |
+| 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md)：文档、页面、资源、附件、注解与签名分析，以及静态 URI 审计；OFD/PDF 包目录树使用细虚线矢量树枝，名称可搜索，类型和大小等信息用小号灰字显示；不代替规范校验。 |
 | 文档对比 | [ofd-compare](cmd/ofd-compare/README.md)：OFD 目录、XML、文字与画面对比；[pdf-compare](cmd/pdf-compare/README.md)：PDF 审阅与回归、页面配对、文字位置及视觉区域。均支持 HTML、JSON、文本和 Markdown。 |
 | 档案预检与处理 | [ofd-archive](cmd/ofd-archive/README.md)：归档预检、准备目录、固定性验证，以及长期保存转换与改动计划。 |
 | 发票处理 | [ofd-invoice](cmd/ofd-invoice/README.md)：增值税电子发票、铁路电子客票抽取，JSON/CSV/XLSX 汇总、去重与 PDF 合并打印。 |
