@@ -1,4 +1,4 @@
-//go:build !ofd_libwebp || !cgo || !linux
+//go:build (!ofd_libwebp || !cgo || !linux) && !(android && (arm || 386))
 
 package webpcodec
 

@@ -1,3 +1,5 @@
+//go:build !(android && (arm || 386)) || (ofd_libwebp && cgo)
+
 package webpcodec
 
 import (

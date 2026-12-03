@@ -83,7 +83,7 @@ Windows 使用 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zi
 | `package-darwin-arm64` / `package-darwin-amd64`         | Linux 主机交叉编译 macOS 命令行工具，跳过 viewer。                                            |
 | `package-windows-amd64`                                 | Windows x86_64 桌面与命令行工具；需要 MinGW-w64，可设 `WINDOWS_CC`。                          |
 | `package-windows-arm64`                                 | Windows ARM64 需要 LLVM MinGW，可设 `WINDOWS_ARM64_CC`、`WINDOWS_ARM64_CXX`，或 `CC`、`CXX`。 |
-| `package-viewer-android` / `package-viewer-android-zip` | Android APK / APK ZIP，需要 gogio、JDK、Android SDK 与 NDK。                                  |
+| `package-viewer-android` / `package-viewer-android-zip` | Android APK / APK ZIP，需要 gogio、JDK、Android SDK 与 NDK；32 位 Android 暂不支持 WebP 编码。 |
 | `package-wasm-web`                                      | WASM 浏览器阅读器及 Web 资源包。                                                              |
 | `build-viewer-web`                                      | Gio Web 阅读器，需要 gogio；输出到 `cmd/ofd-viewer/wasm/`。                                   |
 
