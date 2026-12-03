@@ -19,6 +19,39 @@ err := doc.Write(ctx, output, creator.CreateOptions{Deterministic: true})
 `ctx` 为非空 `context.Context`，`output` 为 `io.Writer`。完整可运行用法见
 [Go 示例](example_test.go)。
 
+## 阅读入口与 API 分工
+
+| 需求 | 入口与说明 |
+|---|---|
+| 定制页面与默认样式 | 从 `DefaultOptions()` 开始修改，再传给 `New(opts)`；见[页面、主题与单位](#页面主题与单位)。 |
+| 添加普通内容 | `AddParagraph`、`AddHeading`、`AddList`、`AddImage`、`AddTable` 等按调用顺序追加内容。 |
+| 设置富文本、锚点或分页约束 | 直接向 `doc.Blocks` 追加 `Block`；见[内容与分页](#内容与分页)及[内容 ID、文内链接与页码引用](#内容-id文内链接与页码引用)。 |
+| 创建中文文档 | 在 `Options.Fonts` 注册实际字体，再配置主题或 `FallbackFonts`；见[中文与字体](#中文与字体)。 |
+| 预览与保存同一版式 | `Build(ctx)` 一次，复用返回的 `*creator.Document`；见[预览、写出与编辑](#预览写出与编辑)。 |
+| 了解 Go API 与模型约定 | 包级说明见 [doc.go](doc.go)，可在仓库根目录运行 `go doc ./pkg/creator/flow`。 |
+
+`Document` 是创作输入：`Options` 管页面和资源，`Blocks` 管内容顺序，
+`Metadata` 管标题、作者、附加资源和手工导航等信息。
+`Metadata.Pages`、`Metadata.Fonts`、`Metadata.PageSize` 必须留空，
+这些字段由 `Build` 生成；字体与纸张应通过 `Options` 设置。
+
+`New(opts)` 直接采用传入配置，不与 `DefaultOptions()` 逐字段合并。
+`Add*` 方法只追加内容，参数校验、字体读取和分页发生在 `Build` 或 `Write`；
+需要检查文档是否可排版时，应处理这两个方法返回的错误。
+修改创作输入后需重新排版，之前返回的固定页面不会自动更新。
+
+Go API 的 `Block.Kind` 可使用 `flow.KindParagraph`、`flow.KindHeading`、
+`flow.KindTable` 等常量，完整定义见 [kind.go](kind.go)。例如：
+
+```go
+doc.Blocks = append(doc.Blocks, flow.Block{
+    ID: "overview", Kind: flow.KindHeading, Level: 1, Text: "Overview",
+})
+```
+
+`Kind` 字段类型为 `string`，空值表示正文段落；JSON/YAML 清单继续使用
+`type: heading` 等字符串值。
+
 ## 页面、主题与单位
 
 `DefaultOptions()` 使用 A4、四边 20mm 页边距、12pt 正文和 Material 风格主题。
@@ -239,7 +272,8 @@ resources:
 
 ```bash
 go run ./cmd/ofd-creator -i cmd/ofd-creator/examples/flow-gbt9704-recipients.yaml --asset-root "$HOME/.local/share/fonts" --check
-go run ./cmd/ofd-creator -i cmd/ofd-creator/examples/flow-gbt9704-recipients.yaml --asset-root "$HOME/.local/share/fonts" -o /tmp/recipients.ofd --validate
+mkdir -p /tmp/ofd/flow-recipients
+go run ./cmd/ofd-creator -i cmd/ofd-creator/examples/flow-gbt9704-recipients.yaml --asset-root "$HOME/.local/share/fonts" -o /tmp/ofd/flow-recipients/recipients.ofd --validate
 ```
 
 ## 命名样式与显式零值
@@ -632,8 +666,8 @@ Markdown 导入器用它组合 GitHub 风格 Alerts；仍只输出标准文字�
 如果整页容量也无法满足约束，会放宽孤行约束以保证内容继续排版。
 超过整行宽度且无法按 Unicode 规则断开的长词或 URL 会报错，调用方可调整列宽或明确断行。
 
-当前支持水平排列的中文和英文。复杂文字塑形、双向文字、跨页拆分单个单元格、
-浮动环绕暂不支持。
+当前支持水平排列的中文和英文。复杂文字塑形、双向文字和浮动环绕暂不支持。
+普通及 ColSpan 单元格可通过 `SplitRows` 跨页或跨栏续排，正文 RowSpan 单元格不支持拆分。
 
 ## 提示框 Callout
 
@@ -1207,6 +1241,19 @@ flow:
 `doc.Build(ctx)` 返回确定分页后的 `*creator.Document`，可用于预览或补充其他附加结构，
 然后调用 `creator.CreateWithOptions`。预览和保存应复用这份模型。
 `doc.Write` 为便捷入口，每次调用会重新排版。
+
+```go
+model, err := doc.Build(ctx)
+if err != nil {
+    return err
+}
+// 预览使用 model；保存也使用同一份固定页面，避免再次排版。
+return creator.CreateWithOptions(*model, output, creator.CreateOptions{Deterministic: true})
+```
+
+该片段位于返回 `error` 的函数内，`ctx` 与 `output` 由调用方提供。
+`Build` 和 `Write` 均要求非空 `context.Context`；取消错误可用 `errors.Is` 判断。
+`Write` 不关闭输出，写出失败或取消时输出中可能已有部分数据，文件关闭和失败产物处理由调用方负责。
 
 最终文件由标准文字、路径和图片对象组成。保留创作源可继续编辑；
 从 OFD 导出的清单反映已固化的页面，不恢复原来的流式结构。

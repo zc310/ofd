@@ -124,7 +124,7 @@ func (b *Builder) Paragraph(text string, color *creator.Color) {
 	if color != nil {
 		style.Color = color
 	}
-	b.Block("paragraph", 0, text, style)
+	b.Block(flow.KindParagraph, 0, text, style)
 }
 
 // Callout 添加带语义图标的提示框，标题不加入章节大纲。
@@ -190,10 +190,11 @@ func (b *Builder) Heading(level int, text string, color *creator.Color) {
 	if color != nil {
 		style.Color = color
 	}
-	b.Block("heading", level, text, style)
+	b.Block(flow.KindHeading, level, text, style)
 }
 
 // Block 按块级样式添加内容，提前处理长路径和不可显示字符。
+// kind 使用 flow.KindParagraph、flow.KindHeading 等文字块类型常量。
 func (b *Builder) Block(kind string, level int, text string, style flow.TextStyle) {
 	if b.err != nil {
 		return

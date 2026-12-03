@@ -48,7 +48,7 @@ func ExampleDocument_AddTOC() {
 	doc.AddTOC(flow.TOC{Title: "Contents", MaxLevel: 2})
 	doc.AddPageBreak()
 	doc.Blocks = append(doc.Blocks, flow.Block{Runs: []flow.Run{{Text: "Appendix page "}, {PageRef: "appendix"}}})
-	doc.Blocks = append(doc.Blocks, flow.Block{ID: "appendix", Kind: "heading", Level: 1, Text: "Appendix", PageBreakBefore: true})
+	doc.Blocks = append(doc.Blocks, flow.Block{ID: "appendix", Kind: flow.KindHeading, Level: 1, Text: "Appendix", PageBreakBefore: true})
 	model, err := doc.Build(context.Background())
 	if err != nil {
 		panic(err)

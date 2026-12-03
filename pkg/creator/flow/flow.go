@@ -1,11 +1,3 @@
-// Package flow 提供流式创作：按顺序添加内容，自动断行分页并生成标准 OFD。
-//
-// 长度使用毫米，字号使用磅。MaterialTheme、Material2Theme、Material3Theme、Fluent2Theme、CarbonTheme 和 Bootstrap5Theme 提供印刷样式预设。
-// GBT9704Options 提供 GB/T 9704—2012 常规公文基础版式及专用字体和页面配置。
-// 当前支持水平排列的中文、英文、合并表格、图片图注、列表、标题大纲与页底脚注；复杂文字塑形、
-// 浮动环绕暂不支持。默认嵌入 Go 字体，中文需显式提供覆盖
-// 所用字符的字体。缺字或不可断文本越界会返回包含块下标的错误；
-// 格式导入可显式启用 AllowLogicalFonts，将逻辑字体交由阅读端匹配。
 package flow
 
 import (
@@ -26,7 +18,8 @@ import (
 // Run 是段落中的文字片段，支持字体、粗体、斜体、删除线及链接。
 // Text 中的 CRLF 即使跨越相邻片段或空片段，也只表示一次换行。
 type Run struct {
-	Text   string
+	Text string
+	// Font 引用 Options.Fonts 中的资源名；空值继承所在块的字体。
 	Font   string
 	Bold   bool
 	Italic bool
@@ -35,6 +28,7 @@ type Run struct {
 	Code bool
 	// Link 仅设置链接颜色；Href/Target 非空时无需另设。
 	Link bool
+	// Href 为外部链接地址；显示文字由 Text 提供，与 Target 互斥。
 	Href string
 	// Target 指向 Block.ID，与 Href 互斥。
 	Target string
@@ -86,7 +80,8 @@ type NamedStyle struct {
 
 // Theme 定义正文、六级标题、图注、表格及边框的样式。
 type Theme struct {
-	Body        TextStyle
+	Body TextStyle
+	// Headings 按下标 0 至 5 对应一至六级标题，分别覆盖正文样式。
 	Headings    [6]TextStyle
 	Caption     TextStyle
 	Table       TextStyle
@@ -99,7 +94,9 @@ type Theme struct {
 // FallbackFonts 按字符覆盖依次回退。FontFamilies 优先匹配同族样式，
 // BoldFont 等是正文字体族的简写，缺少样式时保留可用的实际字体面。
 type Options struct {
-	PageSize     creator.PageSize
+	// PageSize 是初始纸张尺寸，零值使用 A4；分节可覆盖后续页面。
+	PageSize creator.PageSize
+	// 四边页边距以毫米为单位，零表示无边距；默认配置由 DefaultOptions 提供。
 	MarginTop    float64
 	MarginRight  float64
 	MarginBottom float64
@@ -127,13 +124,17 @@ type Options struct {
 	// 单字体文件只接受 0；排版先提取所选字体面，再测量与嵌入。
 	FontFaces map[string]int
 	// FontFamilies 显式关联同族字体面，粗体与斜体在各自的字体族内匹配。
-	FontFamilies   []FontFamily
-	FallbackFonts  []string
+	FontFamilies []FontFamily
+	// FallbackFonts 按顺序指定缺字时尝试的已注册字体资源。
+	FallbackFonts []string
+	// 以下三个字段关联正文字体族的样式资源；显式 FontFamilies 优先。
 	BoldFont       string
 	ItalicFont     string
 	BoldItalicFont string
-	PageNumbers    bool
-	// Header 与 Footer 是单行页眉页脚，支持 {page} 与 {pages}。
+	// PageNumbers 在页脚文字后追加当前显示编号与物理总页数，公文使用专用页码版式。
+	PageNumbers bool
+	// Header 与 Footer 是单行页眉页脚，支持 {page}、{pages}、{physical_page}、
+	// {section_page}、{section_pages}；分别表示显示编号、物理总页数、物理页码、节内页序与节内总页数。
 	Header string
 	Footer string
 	// GenerateOutlines 按标题层级生成大纲，跳转到标题最终所在页及位置。
@@ -156,16 +157,18 @@ type Footnote struct {
 	Style *TextStyle
 }
 
-// Block 是顺序内容块，Kind 可取 paragraph、heading、recipient、list_item、callout、quote、code、thematic_break、image、table、fixed、toc、section、page_break、column_break。
+// Block 是顺序内容块，Kind 使用 KindParagraph、KindHeading 等常量，空值等同于 KindParagraph。
 // Text 与 Runs 互斥；标题默认跟随后至少两行正文，跨页段落默认前后各留两行。
 // 无法在整页内满足孤行约束时允许放宽，保证排版能够完成。
 type Block struct {
 	// ID 是稳定内容标识，在本文档内唯一，不含空白，不能使用 __flow_ 前缀。
-	ID     string
-	Kind   string
-	Text   string
-	Runs   []Run
-	Level  int
+	ID   string
+	Kind string
+	Text string
+	Runs []Run
+	// Level 是 heading 块的标题级别，范围为 1 至 6。
+	Level int
+	// Marker 是 list_item 的列表标记；空值使用默认圆点。
 	Marker string
 	// Indent 是整块相对当前栏左边缘的缩进（毫米），作用于首行和续行。
 	Indent float64
@@ -179,16 +182,21 @@ type Block struct {
 	// 已知语言按 GitHub 浅色主题高亮；未标注或未知语言为灰色纯文本，不自动检测。
 	// 超长代码行按面板宽度折行，保留原有字符和空白。
 	CodeLang string
-	Style    *TextStyle
+	// Style 在相应内容类型的主题样式之上覆盖；nil 沿用主题。
+	Style *TextStyle
 	// KeepWithNext 让当前完整块尽量与后续开头同栏，连续设置组成跟随链；显式换页或换栏优先。
-	KeepWithNext    bool
-	KeepTogether    bool
+	KeepWithNext bool
+	// KeepTogether 在整块可放入完整一栏时尽量不拆分；超高文字块仍可续排。
+	KeepTogether bool
+	// PageBreakBefore 与 PageBreakAfter 强制在块前后换物理页，从新页第一栏开始。
 	PageBreakBefore bool
 	PageBreakAfter  bool
-	Orphans         int
-	Widows          int
-	Image           *Image
-	Table           *Table
+	// Orphans 与 Widows 分别为段落拆分后前栏、后栏的最少行数；零均表示 2。
+	// 单栏时作用于相邻页面，整栏也无法满足时允许放宽；负数无效。
+	Orphans int
+	Widows  int
+	Image   *Image
+	Table   *Table
 	// Fixed 是作为整体参与分页的固定图元区域。
 	Fixed *Fixed
 	// TOC 配置 Kind="toc" 的自动目录。
@@ -279,14 +287,16 @@ type Fixed struct {
 	CaptionPrefix string
 }
 
-// Table 支持纯文本简写与合并网格。ColumnWidths 与 Columns 均为空时均分版心。
+// Table 支持纯文本简写与合并网格。ColumnWidths 与 Columns 均为空时均分当前栏的可用宽度。
 // 默认按整行或跨行关联行组分页；SplitRows 可启用普通单元格的跨页续排。
 type Table struct {
 	// SplitRows 按完整文字行跨页或跨栏拆分普通及 ColSpan 单元格；正文 RowSpan 不支持。
 	// 各片段独立绘制四边边框、内边距和上下段间距，垂直对齐作用于片段内。
-	SplitRows    bool
-	Header       []string
-	Rows         [][]string
+	SplitRows bool
+	// Header 是纯文本表头，在续页或续栏重复；Rows 是纯文本正文，均不解析 Markdown。
+	Header []string
+	Rows   [][]string
+	// ColumnWidths 按列给出毫米单位的固定宽度，包含单元格左右内边距。
 	ColumnWidths []float64
 	// Grid 与 Header/Rows 互斥。按从左到右的空闲位置放置单元格，
 	// 被跨行或跨列占据的位置不需要占位单元格。
@@ -353,6 +363,7 @@ type TableCell struct {
 
 // Document 保存可继续编辑的创作内容。Metadata 提供文档元数据和附加结构，
 // Pages、Fonts 和 PageSize 由 Build 的排版结果生成，调用方应通过 Options 配置。
+// 添加方法仅追加内容，校验和排版在 Build 或 Write 时执行。
 type Document struct {
 	Metadata creator.Document
 	Options  Options
@@ -421,7 +432,8 @@ func DefaultOptions() Options {
 		}}
 }
 
-// New 创建流式文档。无参数时使用 DefaultOptions；传入选项时以该选项为准。
+// New 创建流式文档。无参数时使用 DefaultOptions；传入选项时仅采用第一个，
+// 不与默认选项逐字段合并。定制配置通常先修改 DefaultOptions 的返回值。
 func New(options ...Options) *Document {
 	opts := DefaultOptions()
 	if len(options) > 0 {
@@ -432,7 +444,7 @@ func New(options ...Options) *Document {
 
 // AddParagraph 添加正文段落，可传入一个块级样式覆盖。
 func (d *Document) AddParagraph(text string, style ...TextStyle) {
-	b := Block{Kind: "paragraph", Text: text}
+	b := Block{Kind: KindParagraph, Text: text}
 	if len(style) > 0 {
 		s := style[0]
 		b.Style = &s
@@ -442,7 +454,7 @@ func (d *Document) AddParagraph(text string, style ...TextStyle) {
 
 // AddHeading 添加 1 至 6 级标题，默认与后续正文开头保持同页。
 func (d *Document) AddHeading(level int, text string) {
-	d.Blocks = append(d.Blocks, Block{Kind: "heading", Level: level, Text: text})
+	d.Blocks = append(d.Blocks, Block{Kind: KindHeading, Level: level, Text: text})
 }
 
 // AddList 添加有序或无序列表，每项支持悬挂缩进与跨页。
@@ -452,30 +464,30 @@ func (d *Document) AddList(ordered bool, items []string) {
 		if ordered {
 			marker = fmt.Sprintf("%d.", i+1)
 		}
-		d.Blocks = append(d.Blocks, Block{Kind: "list_item", Marker: marker, Text: text})
+		d.Blocks = append(d.Blocks, Block{Kind: KindListItem, Marker: marker, Text: text})
 	}
 }
 
 // AddImage 添加图片及图注。
 func (d *Document) AddImage(image Image) {
-	d.Blocks = append(d.Blocks, Block{Kind: "image", Image: &image})
+	d.Blocks = append(d.Blocks, Block{Kind: KindImage, Image: &image})
 }
 
 // AddFixed 添加固定内容块，自动为图元区域与图注预留高度。
 func (d *Document) AddFixed(fixed Fixed) {
-	d.Blocks = append(d.Blocks, Block{Kind: "fixed", Fixed: &fixed})
+	d.Blocks = append(d.Blocks, Block{Kind: KindFixed, Fixed: &fixed})
 }
 
 // AddTable 添加可跨页并重复表头的表格。
 func (d *Document) AddTable(table Table) {
-	d.Blocks = append(d.Blocks, Block{Kind: "table", Table: &table})
+	d.Blocks = append(d.Blocks, Block{Kind: KindTable, Table: &table})
 }
 
 // AddPageBreak 在后续内容之前显式换页，不创建尾部空白页。
-func (d *Document) AddPageBreak() { d.Blocks = append(d.Blocks, Block{Kind: "page_break"}) }
+func (d *Document) AddPageBreak() { d.Blocks = append(d.Blocks, Block{Kind: KindPageBreak}) }
 
 // AddColumnBreak 在后续内容前换栏，最后一栏后换页；单栏时等同换页，不生成空白尾页。
-func (d *Document) AddColumnBreak() { d.Blocks = append(d.Blocks, Block{Kind: "column_break"}) }
+func (d *Document) AddColumnBreak() { d.Blocks = append(d.Blocks, Block{Kind: KindColumnBreak}) }
 
 // AddTOC 添加自动目录，缺省为标题目录，条目及页码都可点击。目录可以跨页或跨栏。
 func (d *Document) AddTOC(options ...TOC) {
@@ -483,7 +495,7 @@ func (d *Document) AddTOC(options ...TOC) {
 	if len(options) > 0 {
 		config = options[0]
 	}
-	d.Blocks = append(d.Blocks, Block{Kind: "toc", TOC: &config})
+	d.Blocks = append(d.Blocks, Block{Kind: KindTOC, TOC: &config})
 }
 
 // AddFigureList 添加带编号图片与固定图元的目录，缺省标题为 Figures，显式空标题可省略标题。
@@ -506,11 +518,13 @@ func (d *Document) AddTableList(title ...string) {
 
 // AddSection 添加分节块，不额外生成空白尾页；节内设置持续作用到下一个分节。
 func (d *Document) AddSection(section Section) {
-	d.Blocks = append(d.Blocks, Block{Kind: "section", Section: &section})
+	d.Blocks = append(d.Blocks, Block{Kind: KindSection, Section: &section})
 }
 
 // Build 完成字体解析、断行与分页，返回供预览和标准 OFD 写出共用的固定版式模型。
 // 排版不修改输入。传入的 context 不得为空，取消错误可用 errors.Is 识别。
+// 目录与页码引用可能触发多轮排版，每次 Build 内复用同一份字体数据快照。
+// 返回模型包含整份文档页面；后续修改 Blocks 或 Options 需要重新 Build 才会生效。
 func (d *Document) Build(ctx context.Context) (*creator.Document, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context 不能为空")
@@ -564,6 +578,7 @@ func (d *Document) Build(ctx context.Context) (*creator.Document, error) {
 			}
 		}
 	}
+	// 公开创作模型转换为内部排版输入，避免内部重排状态进入公开 API。
 	blocks := make([]layoutflow.Block, len(d.Blocks))
 	for i, b := range d.Blocks {
 		block := layoutflow.Block{ID: b.ID, Kind: b.Kind, Text: b.Text, Level: b.Level, Marker: b.Marker, Indent: b.Indent, LeftBorderColor: b.LeftBorderColor, CodeLang: b.CodeLang, KeepWithNext: b.KeepWithNext, KeepTogether: b.KeepTogether,
@@ -689,6 +704,7 @@ func (d *Document) Build(ctx context.Context) (*creator.Document, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 排版结果接回调用方元数据；复制导航切片后追加，避免改写输入的底层数组。
 	meta := d.Metadata
 	if meta.ID == "" {
 		meta.ID = "flow"
@@ -729,6 +745,8 @@ func layoutCellStyle(s *CellStyle) *layoutflow.CellStyle {
 }
 
 // Write 排版后写出标准 OFD，创建选项由调用方指定；传入 Deterministic 可固定 ZIP 元数据。
+// 每次调用都会重新 Build；预览后保存同一版式时，应复用 Build 结果并调用 creator.CreateWithOptions。
+// w 不能为空，由调用方负责关闭；写出错误或取消时可能已有部分数据写入。
 func (d *Document) Write(ctx context.Context, w io.Writer, options creator.CreateOptions) error {
 	if w == nil {
 		return fmt.Errorf("OFD 输出不能为空")

@@ -78,5 +78,5 @@ func officialToLayout(source *Official) *layoutflow.Official {
 // AddRecipient 添加主送机关，顶格排布并尽量与后续正文保持同页；文字应自行包含末尾全角冒号。
 // 首页主送过长导致正文无法出现时，自动按四号仿宋迁移到版记，ID 和链接保留；显式分页优先。
 func (d *Document) AddRecipient(text string) {
-	d.Blocks = append(d.Blocks, Block{Kind: "recipient", Text: text})
+	d.Blocks = append(d.Blocks, Block{Kind: KindRecipient, Text: text})
 }

@@ -50,7 +50,7 @@ type CalloutTheme struct {
 
 // AddCallout 添加提示框。
 func (d *Document) AddCallout(callout Callout) {
-	d.Blocks = append(d.Blocks, Block{Kind: "callout", Callout: &callout})
+	d.Blocks = append(d.Blocks, Block{Kind: KindCallout, Callout: &callout})
 }
 
 var (
@@ -59,10 +59,10 @@ var (
 )
 
 func validateCalloutChild(b Block) error {
-	if b.Kind != "" && b.Kind != "paragraph" && b.Kind != "list_item" && b.Kind != "code" {
+	if b.Kind != "" && b.Kind != KindParagraph && b.Kind != KindListItem && b.Kind != KindCode {
 		return errCalloutChildKind
 	}
-	if b.ID != "" || b.Callout != nil || b.Image != nil || b.Table != nil || b.Fixed != nil || b.TOC != nil || b.Section != nil || b.LeadingIcon != nil || b.LeftBorderColor != nil || b.CodeLang != "" && b.Kind != "code" || b.Level != 0 || b.KeepTogether || b.KeepWithNext || b.PageBreakBefore || b.PageBreakAfter || b.Orphans != 0 || b.Widows != 0 {
+	if b.ID != "" || b.Callout != nil || b.Image != nil || b.Table != nil || b.Fixed != nil || b.TOC != nil || b.Section != nil || b.LeadingIcon != nil || b.LeftBorderColor != nil || b.CodeLang != "" && b.Kind != KindCode || b.Level != 0 || b.KeepTogether || b.KeepWithNext || b.PageBreakBefore || b.PageBreakAfter || b.Orphans != 0 || b.Widows != 0 {
 		return errCalloutChildFields
 	}
 	return nil

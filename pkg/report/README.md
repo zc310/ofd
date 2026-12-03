@@ -104,6 +104,7 @@ func NewReport(ctx context.Context, fonts *report.Fonts) (*report.Builder, error
 ## 布局与错误处理
 
 `Heading`、`Paragraph` 的颜色参数为 `nil` 时沿用主题，可传入 `&report.Red` 等配色。
+通过 `Block` 指定文字块样式时，类型使用 `flow.KindParagraph`、`flow.KindHeading` 等常量。
 `Callout` 支持 `info`、`success`、`warning` 和 `danger`。
 `Tree(report.TreeNode{Text: "根节点", Children: ...})` 添加细虚线矢量树枝与可搜索节点文字，
 不需要字体覆盖 `├─└│`。树形区域使用带内边距的浅灰圆角背景，跨页时每段单独绘制完整背景。
