@@ -33,11 +33,19 @@ var catalog = sync.OnceValue(func() *i18n.Catalog {
 })
 
 func New(languageTag string) (*Localizer, error) {
-	name := localization.CanonicalLanguage(languageTag)
+	name := CanonicalLanguage(languageTag)
 	return &Localizer{language: name}, nil
 }
 
 func (l *Localizer) Language() string { return l.language }
+
+// CanonicalLanguage 保留对比工具支持的繁体中文，其他语言沿用共用回退规则。
+func CanonicalLanguage(value string) string {
+	if i18n.Match([]string{value}, []string{"zh-Hant"}) == "zh-Hant" {
+		return "zh-Hant"
+	}
+	return localization.CanonicalLanguage(value)
+}
 
 func (l *Localizer) Message(id string, data any) string {
 	var args map[string]any
@@ -77,9 +85,9 @@ func RegisterDesktop() { i18n.Register(catalog()) }
 
 // ScriptMessages 只导出离线交互需要的简单占位消息，不包含文档数据或桌面状态。
 func ScriptMessages(locale string) map[string]string {
-	name := "zh-Hans"
-	if localization.CanonicalLanguage(locale) == "en" {
-		name = "en"
+	name := CanonicalLanguage(locale)
+	if name == "zh-CN" {
+		name = "zh-Hans"
 	}
 	data, err := localeFiles.ReadFile("locales/" + name + ".json")
 	if err != nil {

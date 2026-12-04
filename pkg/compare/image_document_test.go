@@ -133,7 +133,7 @@ func TestImageDocumentPDFiumNeedsNoExternalTools(t *testing.T) {
 
 func assertImageDocumentHTML(t *testing.T, report *Report) {
 	t.Helper()
-	for _, language := range []string{"en", "zh-Hans"} {
+	for _, language := range []string{"en", "zh-Hans", "zh-Hant"} {
 		report.Options.Language = language
 		var output bytes.Buffer
 		if err := WriteReport(&output, report, "html"); err != nil {

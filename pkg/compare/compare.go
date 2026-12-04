@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/zc310/ofd/internal/localization"
+	comparelocalization "github.com/zc310/ofd/internal/localization/compare"
 	"github.com/zc310/ofd/internal/version"
 )
 
@@ -16,7 +16,7 @@ const SchemaVersion = "1"
 
 // Options 控制对比范围。零值启用文件、结构和文字对比。
 type Options struct {
-	// Language selects report language (zh-CN or en); unsupported tags fall back to zh-CN.
+	// Language 选择报告语言（zh-CN、zh-Hant 或 en），不支持的语言回退到 zh-CN。
 	Language string `json:"language,omitempty"`
 	// Baseline 是从 0 开始的输入索引，其他文件分别与该基准比较。
 	Baseline int `json:"baseline_index"`
@@ -338,7 +338,7 @@ func Files(ctx context.Context, paths []string, options Options) (*Report, error
 
 //nolint:err113 // 提取既有 OFD 校验流程供 PDF 共用，保留原错误文本。
 func normalizeOptions(options Options) (Options, error) {
-	options.Language = localization.CanonicalLanguage(options.Language)
+	options.Language = comparelocalization.CanonicalLanguage(options.Language)
 	if options.PageMatch == "" {
 		options.PageMatch = "auto"
 	}

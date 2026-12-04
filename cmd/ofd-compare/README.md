@@ -82,7 +82,7 @@ XML 对照统一命名空间前缀、属性顺序和缩进，忽略注释及 XML
 |---|---|---|
 | `-o, --output` | 标准输出 | 报告路径；`-` 写 stdout，禁止覆盖任一输入或它的链接 |
 | `--format` | 按扩展名推断 | `text`、`markdown`、`json`、`html`；stdout／无扩展名为 text |
-| `--lang` | `zh-CN` | 报告语言；目前页面配对依据支持 `zh-CN`、`en`，未知语言回退到 `zh-CN` |
+| `--lang` | `zh-CN` | 报告语言：`zh-CN`、`zh-Hant`（亦接受 `zh-TW`、`zh-HK`、`zh-MO`）、`en`；HTML 包含离线交互提示，文本及 Markdown 仅翻译页面配对依据；未知语言回退到 `zh-CN` |
 | `--baseline` | `1` | 基准在位置参数中的序号 |
 | `--page-match` | `auto` | `auto` 或 `number` |
 | `--page-map` | 无 | 手工页映射，例如 `2:3,4:5`；先于自动配对，仅适用于 `auto` |

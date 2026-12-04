@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	_ "github.com/egoist/mygo/locales/zh-Hant"
 	"github.com/egoist/mygo/ui"
 	messages "github.com/zc310/ofd/internal/localization/compare"
 )
@@ -57,8 +58,8 @@ func (w *window) drawLanguage(c *ui.Context) {
 	if mygo.App.IsReady() {
 		chosen = mygo.App.ChosenLocale()
 	}
-	options := []string{tr("systemLanguage"), "简体中文", "English"}
-	tags := []string{"", "zh-Hans", "en"}
+	options := []string{tr("systemLanguage"), "简体中文", "繁體中文", "English"}
+	tags := []string{"", "zh-Hans", "zh-Hant", "en"}
 	selected := 0
 	if chosen != "" {
 		chosen = i18n.Match([]string{chosen}, tags[1:])

@@ -240,7 +240,7 @@ func TestPlainTextReportEscapesInputAndExportsEveryFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, language := range []string{"zh-Hans", "en"} {
+	for _, language := range []string{"zh-Hans", "zh-Hant", "en"} {
 		report.Options.Language = language
 		for _, format := range []string{"html", "text", "markdown", "json"} {
 			var output bytes.Buffer

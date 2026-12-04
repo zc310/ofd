@@ -111,7 +111,7 @@ func TestTextDocumentSessionKeepsPendingRulesAndInvalidPageDraftApartFromPublish
 
 func TestTextDocumentNativeReviewShowsPagesRulesAndRawTextInCompactThemes(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	for _, locale := range []string{"zh-Hans", "en"} {
+	for _, locale := range []string{"zh-Hans", "zh-Hant", "en"} {
 		t.Setenv("MYGO_LOCALE", locale)
 		for _, format := range []string{"ofd", "pdf"} {
 			d, id := mixedTextDesktop(t, format)

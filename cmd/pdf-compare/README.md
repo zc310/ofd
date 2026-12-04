@@ -2,7 +2,7 @@
 
 比较两份或多份 PDF，支持合同／报告审阅及 PDF 生成、转换和渲染回归。各目标分别与选定基准比较，输入只读。
 
-HTML 报告与 PageDiff 原生界面共用 MyGo i18n 消息目录，命令行默认导出中文；Go API 可通过 `compare.Options.Language` 选择完整的英文 HTML，包括离线交互提示。文档原文和底层诊断保持原样，比较规则及 JSON 机器值不随显示语言变化。
+HTML 报告与 PageDiff 原生界面共用 MyGo i18n 消息目录，命令行默认导出简体中文；Go API 可通过 `compare.Options.Language` 选择繁体中文（`zh-Hant`，亦接受 `zh-TW`、`zh-HK`、`zh-MO`）或英文（`en`）HTML，包括离线交互提示。文档原文和底层诊断保持原样，比较规则及 JSON 机器值不随显示语言变化。
 
 ## 安装与运行
 

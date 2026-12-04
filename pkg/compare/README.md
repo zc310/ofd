@@ -55,7 +55,7 @@ return compare.WriteReport(writer, report, "html")
 
 导入路径：`github.com/zc310/ofd/pkg/compare`。包已注册 canvas 渲染后端，调用方无需额外注册。
 
-`Options.Language` 选择报告语言，支持 `zh-CN`（默认，亦接受 `zh-Hans`）和 `en`；未知语言回退到 `zh-CN`。HTML 的标题、正文标签、比较说明及离线交互提示使用所选语言，与 PageDiff 原生界面共用 MyGo `i18n.Catalog` 和 `internal/localization/compare/locales` 下的 ICU MessageFormat 消息。HTML 导出显式使用报告选项，不读取桌面全局语言；独立报告可以同时使用不同语言。文档文字、文件名、XML 和底层原始诊断保留原样。文本、Markdown 当前仅页面配对依据支持语言选择；JSON 的 `match.method` 等机器值和诊断字段保持原语义。
+`Options.Language` 选择报告语言，支持 `zh-CN`（默认，亦接受 `zh-Hans`）、`zh-Hant`（亦接受 `zh-TW`、`zh-HK`、`zh-MO`）和 `en`；未知语言回退到 `zh-CN`。HTML 的标题、正文标签、比较说明及离线交互提示使用所选语言，与 PageDiff 原生界面共用 MyGo `i18n.Catalog` 和 `internal/localization/compare/locales` 下的 ICU MessageFormat 消息。HTML 导出显式使用报告选项，不读取桌面全局语言；独立报告可以同时使用不同语言。文档文字、文件名、XML 和底层原始诊断保留原样。文本、Markdown 当前仅页面配对依据支持语言选择；JSON 的 `match.method` 等机器值和诊断字段保持原语义。
 
 
 `Options` 的零值启用文件、XML、页面文字比较，`Visual` 为 false；CLI 默认启用视觉比较。`Options.Baseline` 是从 0 开始的输入索引，报告顶层 `baseline`、`target`、页面序号均从 1 开始。配置快照 `options.baseline_index` 保留 API 的零起点语义。JSON 格式版本为 `schema_version: "1"`。

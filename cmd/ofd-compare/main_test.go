@@ -93,12 +93,18 @@ func TestCLIPageSelectionAndRegionOptions(t *testing.T) {
 
 func TestCLILanguageSelectsLocalizedReportText(t *testing.T) {
 	a := inputFile(t, 30)
-	var out, errout bytes.Buffer
-	if code := run([]string{"--visual=false", "--lang", "en", "--format", "text", a, a}, &out, &errout); code != 0 {
-		t.Fatalf("%d %s", code, &errout)
-	}
-	if !strings.Contains(out.String(), "Page content is identical") {
-		t.Fatal("--lang did not localize page matching explanation")
+	for _, sample := range []struct{ language, format, want string }{
+		{"en", "text", "Page content is identical"},
+		{"zh-Hant", "text", "頁面內容摘要相同"},
+		{"zh-TW", "html", "OFD 對比報告"},
+	} {
+		var out, errout bytes.Buffer
+		if code := run([]string{"--visual=false", "--lang", sample.language, "--format", sample.format, a, a}, &out, &errout); code != 0 {
+			t.Fatalf("%d %s", code, &errout)
+		}
+		if !strings.Contains(out.String(), sample.want) {
+			t.Fatal("报告没有使用所选语言", sample.language, sample.want)
+		}
 	}
 }
 

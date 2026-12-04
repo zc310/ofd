@@ -29,6 +29,18 @@ func TestLanguageChangePreservesReportPositionModeAndFilters(t *testing.T) {
 	if !tester.HasText("重新比较") {
 		t.Fatal("初始中文界面缺少重新比较按钮")
 	}
+	t.Setenv("MYGO_LOCALE", "zh-Hant")
+	tester.Frame()
+	if !tester.HasText("重新比較") || !tester.HasText("下一處差異") ||
+		!tester.HasText("檔案已就緒，點擊「重新比較」。") {
+		t.Fatal("繁体界面或状态提示未更新", tester.Texts())
+	}
+	if w.review.report != report || w.reportID != 1 || w.cancel != nil ||
+		w.review.page != 1 || w.review.picture.mode != 1 || w.review.picture.zoom != 2.5 ||
+		w.review.picture.region != 1 || !w.review.changedOnly || w.review.fileStatus != "moved" ||
+		w.review.fileQuery != "a.xml" {
+		t.Fatal("切换繁体中文改动了比较数据或审阅状态")
+	}
 	t.Setenv("MYGO_LOCALE", "en")
 	tester.Frame()
 	if !tester.HasText("Compare again") || !tester.HasText("Next difference") ||
@@ -56,7 +68,7 @@ func TestLanguageChangePreservesReportPositionModeAndFilters(t *testing.T) {
 func TestExportLanguageUsesSharedMessagesWithoutMutatingReport(t *testing.T) {
 	w, _ := windowWithPreviousPair(t)
 	originalLanguage := w.review.report.Options.Language
-	for _, language := range []string{"en", "zh-Hans", "en"} {
+	for _, language := range []string{"en", "zh-Hans", "zh-Hant", "zh-TW", "en"} {
 		path := filepath.Join(t.TempDir(), "report.html")
 		if err := w.session.saveLanguage(1, path, language); err != nil {
 			t.Fatal(err)
@@ -72,6 +84,23 @@ func TestExportLanguageUsesSharedMessagesWithoutMutatingReport(t *testing.T) {
 		}
 		if w.review.report.Options.Language != originalLanguage {
 			t.Fatal("导出语言写回了已发布报告")
+		}
+	}
+}
+
+func TestWelcomeOffersAllLanguagesInCompactThemes(t *testing.T) {
+	for _, locale := range []string{"zh-Hans", "zh-Hant", "en"} {
+		t.Setenv("MYGO_LOCALE", locale)
+		for _, dark := range []bool{false, true} {
+			w := &window{}
+			tester := ui.NewTester(w.draw, 780, 480)
+			tester.SetDark(dark)
+			for _, option := range []string{tr("systemLanguage"), "简体中文", "繁體中文", "English"} {
+				bounds, ok := tester.Find(option)
+				if !ok || bounds.X < 0 || bounds.X+bounds.W > 780 || bounds.Y < 0 || bounds.Y+bounds.H > 480 {
+					t.Fatal("紧凑首页未完整显示语言选项", locale, option, bounds)
+				}
+			}
 		}
 	}
 }
