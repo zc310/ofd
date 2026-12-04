@@ -46,9 +46,9 @@ func launch(paths []string) error {
 		}
 		w.inputsReady()
 	}
-	mygo.App.SetName("PageDiff")
+	mygo.App.SetName("zc310.PageDiff")
 	return runDesktop(func() {
-		w.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("appTitle"), Width: 1180, Height: 860, MinWidth: 780, MinHeight: 480, Content: ui.View(w.draw)})
+		w.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("appTitle"), Width: 840, Height: 870, MinWidth: 780, MinHeight: 480, StateKey: "pagediff-main", TitleBarStyle: mygo.TitleBarHidden, Content: ui.View(w.draw)})
 		mygo.App.OnLocaleChanged(func(string) {
 			w.win.SetTitle(tr("appTitle"))
 			if w.aboutWindow != nil {
@@ -153,9 +153,11 @@ func (w *window) drawContent(c *ui.Context) {
 		padding, gap = 8, 4
 	}
 	ui.Column(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(padding, 16).Gap(gap).
+		ui.Column(c).FillWidth().Padding(0, 0, padding, 0).Gap(gap).
 			Background(reportHeader(dark)).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
+			bar := c.TitleBar()
+			ui.Row(c).FillWidth().MinHeight(max(bar.Height, 32)).Padding(padding, max(16, bar.Right), 0, max(16, bar.Left)).
+				AlignItems(ui.Center).Wrap().Gap(10).DragWindow().Children(func() {
 				ui.Column(c).Gap(1).Children(func() {
 					ui.Text(c, "PageDiff").FontSize(25).Bold().TextColor(reportHeaderText(dark))
 					if !compact {
@@ -182,7 +184,7 @@ func (w *window) drawContent(c *ui.Context) {
 					w.about()
 				}
 			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+			ui.Row(c).FillWidth().Padding(0, 16).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 				for i, role := range []string{tr("baseline"), tr("target")} {
 					if i == 1 {
 						if w.headerAction(c, ui.Button(c, ""), kubai.ArrowLeftRight(), tr("swap"), busy || names == [2]string{}, false).Clicked() {
@@ -205,7 +207,7 @@ func (w *window) drawContent(c *ui.Context) {
 			if w.reportID != 0 && !w.session.reportMatchesInputs() {
 				message = tr("previousResult", "message", message)
 			}
-			status := ui.Text(c, message).TextColor(reportHeaderMuted(dark))
+			status := ui.Text(c, message).Padding(0, 16).TextColor(reportHeaderMuted(dark))
 			if compact {
 				status.SingleLine().Tooltip(message)
 			} else {

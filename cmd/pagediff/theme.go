@@ -62,35 +62,35 @@ func reportHeader(dark bool) ui.Color {
 	if dark {
 		return ui.Hex("#0b2532")
 	}
-	return ui.Hex("#163c50")
+	return ui.Hex("#eaf1f5")
 }
 
 func reportHeaderText(dark bool) ui.Color {
 	if dark {
 		return ui.Hex("#e9f1f5")
 	}
-	return ui.Hex("#ffffff")
+	return ui.Hex("#172c3c")
 }
 
 func reportHeaderMuted(dark bool) ui.Color {
 	if dark {
 		return ui.Hex("#9fb4c0")
 	}
-	return ui.Hex("#c4d8e3")
+	return ui.Hex("#526b7c")
 }
 
 func reportHeaderSurface(dark bool) ui.Color {
 	if dark {
 		return ui.RGBA(255, 255, 255, 0.08)
 	}
-	return ui.RGBA(255, 255, 255, 0.12)
+	return ui.Hex("#ffffff")
 }
 
 func reportHeaderBorder(dark bool) ui.Color {
 	if dark {
 		return ui.RGBA(255, 255, 255, 0.18)
 	}
-	return ui.RGBA(255, 255, 255, 0.28)
+	return ui.Hex("#d5e1e8")
 }
 
 // statusColors 返回状态徽章的前景和背景色，与 HTML 报告的状态底色对应。

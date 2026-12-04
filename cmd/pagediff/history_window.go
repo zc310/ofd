@@ -24,8 +24,10 @@ func (w *window) drawHistory(c *ui.Context) {
 		w.showHistory = false
 	}
 	theme := c.Theme()
-	ui.Column(c).Fill().Padding(18, 24).Gap(12).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+	ui.Column(c).Fill().Padding(0, 24, 18, 24).Gap(12).Children(func() {
+		bar := c.TitleBar()
+		ui.Row(c).FillWidth().MinHeight(max(bar.Height, 32)).Padding(18, max(0, bar.Right-24), 0, max(0, bar.Left-24)).
+			AlignItems(ui.Center).Gap(12).DragWindow().Children(func() {
 			if iconButton(c, ui.Button(c, ""), kubai.ArrowLeft(), tr("backToComparison"), false).Clicked() {
 				w.showHistory = false
 			}
