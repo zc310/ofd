@@ -34,6 +34,7 @@ type pdfSnapshot struct {
 	settings     *PDFSettings
 	words        map[int][]pdfWord
 	rotations    map[int]int
+	visualPages  map[int]Page
 	pdfium       *pdfiumDocument
 }
 
@@ -70,7 +71,7 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 	}
 	s := &snapshot{
 		dir:   dir,
-		input: Input{Name: filename, Documents: 1, Files: []File{}, Directories: []string{}, Pages: []Page{}},
+		input: Input{Name: filename, Format: "pdf", Documents: 1, Files: []File{}, Directories: []string{}, Pages: []Page{}},
 		pdf:   &pdfSnapshot{filename: filepath.Join(dir, "input.pdf"), name: filename, options: options, tools: tools, settings: settings, words: map[int][]pdfWord{}, rotations: map[int]int{}},
 	}
 	defer func() {
@@ -100,10 +101,14 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 	for number := 1; number <= count; number++ {
 		page := Page{Number: number, Document: 1, PageInDocument: number}
 		if pageSelected(ranges, number) {
-			s.pdf.progress("text", number)
-			page, err = s.pdf.extractPage(ctx, number)
-			if err != nil {
-				return nil, fmt.Errorf("第 %d 页: %w", number, err)
+			if options.visualOnly {
+				page = s.pdf.visualPages[number]
+			} else {
+				s.pdf.progress("text", number)
+				page, err = s.pdf.extractPage(ctx, number)
+				if err != nil {
+					return nil, fmt.Errorf("第 %d 页: %w", number, err)
+				}
 			}
 		}
 		if err := reserveData(options.Options, page); err != nil {
@@ -176,6 +181,11 @@ func inspectPDFSnapshot(ctx context.Context, s *snapshot) error {
 		}
 	}
 	s.input.Metadata = []DocumentInfo{metadata}
+	ranges, err := ParsePageRanges(s.pdf.options.Pages)
+	if err != nil {
+		return err
+	}
+	s.pdf.visualPages = map[int]Page{}
 	for number := 1; number <= doc.PageCount; number++ {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -188,6 +198,24 @@ func inspectPDFSnapshot(ctx context.Context, s *snapshot) error {
 			return fmt.Errorf("%w: 页面旋转角度无效", errPDFInput)
 		}
 		s.pdf.rotations[number] = (attrs.Rotate%360 + 360) % 360
+		if s.pdf.options.visualOnly && pageSelected(ranges, number) {
+			box := attrs.CropBox
+			if box == nil {
+				box = attrs.MediaBox
+			}
+			if box == nil {
+				return fmt.Errorf("%w: 页面缺少尺寸", errPDFInput)
+			}
+			width, height := box.Width()*25.4/72, box.Height()*25.4/72
+			if !finitePDFNumber(width) || !finitePDFNumber(height) || width <= 0 || height <= 0 {
+				return fmt.Errorf("%w: 页面尺寸无效", errPDFInput)
+			}
+			if s.pdf.rotations[number] == 90 || s.pdf.rotations[number] == 270 {
+				width, height = height, width
+			}
+			s.pdf.visualPages[number] = Page{Number: number, Document: 1, PageInDocument: number,
+				Width: width, Height: height, Rotation: s.pdf.rotations[number], Selected: true}
+		}
 	}
 	return ctx.Err()
 }

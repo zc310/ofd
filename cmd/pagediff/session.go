@@ -16,22 +16,59 @@ import (
 )
 
 var (
-	errInput     = errors.New("请选择两份普通 OFD 或 PDF 文件")
+	errInput     = errors.New("请选择两份 OFD、PDF、PNG 或 JPEG 普通文件")
 	errBusy      = errors.New("比较正在进行，请先取消或等待完成")
 	errNoReport  = errors.New("请先完成这两份文件的比较")
 	errOverwrite = errors.New("报告路径不能指向输入文档")
 )
 
+func imageFileName(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg":
+		return true
+	default:
+		return false
+	}
+}
+
+func mixedImageInputs(paths [2]string) bool {
+	document := paths[0]
+	if imageFileName(paths[0]) {
+		document = paths[1]
+	} else if !imageFileName(paths[1]) {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(document))
+	return ext == ".ofd" || ext == ".pdf"
+}
+
+type imageDocumentOptions struct {
+	page int
+	dpi  float64
+}
+
+func (o imageDocumentOptions) defaults() imageDocumentOptions {
+	if o.page == 0 {
+		o.page = 1
+	}
+	if o.dpi == 0 {
+		o.dpi = 144
+	}
+	return o
+}
+
 // Desktop 保存当前窗口的输入和最后一次成功的比较结果。
 type Desktop struct {
-	mu            sync.Mutex
-	paths         [2]string
-	busy          bool
-	report        *compare.Report
-	reportPaths   [2]string // 最后一次成功比较的输入，与待比较文件分开保存。
-	pdfBackend    string
-	reportBackend string
-	id            uint64
+	mu                  sync.Mutex
+	paths               [2]string
+	busy                bool
+	report              *compare.Report
+	reportPaths         [2]string // 最后一次成功比较的输入，与待比较文件分开保存。
+	pdfBackend          string
+	reportBackend       string
+	imageDocument       imageDocumentOptions
+	reportImageDocument imageDocumentOptions
+	id                  uint64
 }
 
 func (d *Desktop) setFiles(slot int, paths []string) error {
@@ -40,7 +77,7 @@ func (d *Desktop) setFiles(slot int, paths []string) error {
 	}
 	for _, path := range paths {
 		ext := strings.ToLower(filepath.Ext(path))
-		if ext != ".ofd" && ext != ".pdf" {
+		if ext != ".ofd" && ext != ".pdf" && ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
 			return errInput
 		}
 		info, err := os.Stat(path)
@@ -72,13 +109,38 @@ func (d *Desktop) clearFiles() error {
 	}
 	d.paths, d.reportPaths = [2]string{}, [2]string{}
 	d.report = nil
+	d.imageDocument = imageDocumentOptions{}
 	return nil
 }
 
 func (d *Desktop) reportMatchesInputs() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.report != nil && d.paths == d.reportPaths && (d.report.PDF == nil || d.backend() == d.reportBackend)
+	if d.report == nil || d.paths != d.reportPaths || (d.report.PDF != nil && d.backend() != d.reportBackend) {
+		return false
+	}
+	return d.report.Image == nil || d.report.Image.DocumentInput == 0 ||
+		d.imageDocument.defaults() == d.reportImageDocument
+}
+
+func (d *Desktop) imageDocumentOptions() imageDocumentOptions {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.imageDocument.defaults()
+}
+
+func (d *Desktop) setImageDocumentOptions(page int, dpi float64) error {
+	selected, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{DocumentPage: page, DPI: dpi})
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.busy {
+		return errBusy
+	}
+	d.imageDocument = imageDocumentOptions{page: selected.DocumentPage, dpi: selected.DPI}
+	return nil
 }
 
 // backend 在持有会话锁时读取当前选择，零值对应默认后端。
@@ -121,6 +183,29 @@ func (d *Desktop) Names() [2]string {
 	return names
 }
 
+// selectionDirectory 优先使用当前侧文件的目录，当前侧为空时使用另一侧。
+// 末尾保留路径分隔符，让文件选择框将其视为目录而非预选文件名。
+func (d *Desktop) selectionDirectory(slot int) string {
+	if slot < 0 || slot >= len(d.paths) {
+		return ""
+	}
+	d.mu.Lock()
+	path := d.paths[slot]
+	if path == "" {
+		path = d.paths[1-slot]
+	}
+	d.mu.Unlock()
+	if path == "" {
+		return ""
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	separator := string(os.PathSeparator)
+	return strings.TrimSuffix(filepath.Dir(absolute), separator) + separator
+}
+
 func (d *Desktop) absolutePaths() ([2]string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -159,13 +244,16 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	}
 	d.busy = true
 	backend := d.backend()
+	imageOptions := d.imageDocument.defaults()
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
 		d.busy = false
 		d.mu.Unlock()
 	}()
-	report, err := compare.DocumentPair(ctx, paths[0], paths[1], &compare.DocumentPairOptions{PDFBackend: backend, OnProgress: progress})
+	report, err := compare.DocumentPair(ctx, paths[0], paths[1], &compare.DocumentPairOptions{
+		PDFBackend: backend, OnProgress: progress, DocumentPage: imageOptions.page, DPI: imageOptions.dpi,
+	})
 	if err != nil {
 		return 0, err
 	}
@@ -181,6 +269,7 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	d.report = report
 	d.reportPaths = paths
 	d.reportBackend = backend
+	d.reportImageDocument = imageOptions
 	return d.id, nil
 }
 

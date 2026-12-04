@@ -10,33 +10,38 @@
 <header>
   <h1>{{title}}</h1>
   <div>{{msg "before"}} {{.Baseline}} · {{(input .Baseline).Name}}</div>
+  {{if .Image}}<small>{{msg "tool"}} {{.ToolVersion}} · {{msg "imageSettings" "tolerance" .Options.PixelTolerance}}</small>{{else}}
   <small>{{msg "tool"}} {{.ToolVersion}} · {{msg "pageMatching"}} {{.Options.PageMatch}} · {{msg "pageScope"}} {{scope .Options.Pages}} ·
     {{if .Options.Visual}}{{msg "visualSettings" "dpi" .Options.DPI "tolerance" .Options.PixelTolerance}}{{else}}{{msg "visualDisabled"}}{{end}}
-  </small>
+  </small>{{end}}
+  {{if .Image}}{{if .Image.DocumentInput}}<div class="image-document-settings">{{msg "documentPage"}}: {{.Image.DocumentPage}} · {{msg "renderDPI"}}: {{.Options.DPI}} DPI · {{(input .Image.DocumentInput).Name}}</div>{{end}}{{end}}
   {{if .Options.PageMap}}<div>{{msg "manualMap" "map" .Options.PageMap}}</div>{{end}}
-  {{if .PDF}}<div>{{msg "pdfMode"}}: {{if eq .PDF.Profile "review"}}{{msg "reviewMode"}}{{else}}{{msg "regressionMode"}}{{end}}</div>{{end}}
+  {{if and .PDF (not .Image)}}<div>{{msg "pdfMode"}}: {{if eq .PDF.Profile "review"}}{{msg "reviewMode"}}{{else}}{{msg "regressionMode"}}{{end}}</div>{{end}}
   {{if .PDF}}<div>{{msg "pdfBackend"}}: {{.PDF.Backend}}</div>{{end}}
 </header>
 <main>
-  {{if and .PDF (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}
+  {{if and .PDF (not .Image) (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}
   <section class="pdf-verdict">
     <h2>{{if and .Equal .PDFStructure .PDFStructure.Equal $.Options.Visual}}{{msg "identicalPages" "count" (len .Pages)}}{{if .PDFStructure.CreationDateOnly}}{{msg "creationDateOnly"}}{{end}}{{else if or (not .Equal) (and .PDFStructure (not .PDFStructure.Equal))}}{{msg "pageDifferences"}}{{else}}{{msg "selectedPagesEqual"}}{{end}}</h2>
     <p>{{msg "baseline"}} {{(input $.Baseline).Name}} → {{msg "target"}} {{(input .Target).Name}}</p>
     {{if .PDFStructure}}{{if not .PDFStructure.FileBytesEqual}}{{if not .PDFStructure.CreationDateOnly}}{{msg "fileBytesDifferent"}}{{end}}{{end}}{{end}}
     {{with .PDFStructure}}{{with .CreationDateOnly}}{{template "dateChange" .}}{{end}}{{end}}
   </section>{{end}}{{end}}
-  {{if and (not .PDF) (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}<section class="pdf-verdict"><h2>{{if not .PagesEqual}}{{msg "pageDifferences"}}{{else if not .Equal}}{{msg "packageChanged"}}{{else if $.CrossFormat}}{{msg "selectedPagesEqual"}}{{else}}{{msg "packageEqual"}}{{end}}</h2></section>{{end}}{{end}}
+  {{if and (or .Image (not .PDF)) (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}<section class="pdf-verdict"><h2>{{if $.Image}}{{if .Equal}}{{msg "imagesEqual"}}{{else}}{{msg "imagesDifferent"}}{{end}}{{else if not .PagesEqual}}{{msg "pageDifferences"}}{{else if not .Equal}}{{msg "packageChanged"}}{{else if $.CrossFormat}}{{msg "selectedPagesEqual"}}{{else}}{{msg "packageEqual"}}{{end}}</h2></section>{{end}}{{end}}
   <nav aria-label="{{msg "differenceNavigation"}}">
     <label>{{msg "target"}} <select id="target">{{range .Comparisons}}<option value="target-{{.Target}}">{{(input .Target).Name}}</option>{{end}}</select></label>
-    <label><input id="changed-only" type="checkbox" checked>{{msg "changedOnly"}}</label>
+    <label {{if .Image}}hidden{{end}}><input id="changed-only" type="checkbox" {{if not .Image}}checked{{end}}>{{msg "changedOnly"}}</label>
     <button id="previous" type="button">{{msg "previousDifference"}}</button>
     <button id="next" type="button">{{msg "nextDifference"}}</button>
-    {{range .Comparisons}}<label class="page-jump" data-target="target-{{.Target}}">{{msg "jumpToPage"}} <select><option value="">{{msg "selectPagePair"}}</option>{{range $i,$p := .Pages}}<option value="{{$i}}">{{if .Before}}{{.Before}}{{else}}—{{end}} → {{if .After}}{{.After}}{{else}}—{{end}}</option>{{end}}</select></label>{{end}}
+    {{range .Comparisons}}<label {{if $.Image}}hidden{{end}} class="page-jump" data-target="target-{{.Target}}">{{msg "jumpToPage"}} <select><option value="">{{msg "selectPagePair"}}</option>{{range $i,$p := .Pages}}<option value="{{$i}}">{{if .Before}}{{.Before}}{{else}}—{{end}} → {{if .After}}{{.After}}{{else}}—{{end}}</option>{{end}}</select></label>{{end}}
     <span id="position" aria-live="polite"></span>
   </nav>
   <section>
     <h2>{{msg "inputOverview"}}</h2>
-    <table>
+    {{if .Image}}<table class="image-inputs">
+      <thead><tr><th>{{msg "file"}}</th><th>{{msg "size"}}</th><th>{{msg "type"}}</th><th>{{msg "dimensions"}}</th><th>SHA-256</th></tr></thead>
+      <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Format}}</td><td>{{range .Pages}}{{if .Selected}}{{.PixelWidth}} × {{.PixelHeight}} px{{end}}{{end}}</td><td><code>{{.SHA256}}</code></td></tr>{{end}}</tbody>
+    </table><p>{{if .Image.DocumentInput}}{{msg "imageDocumentComparisonNote"}}{{else}}{{msg "imageComparisonNote"}}{{end}}</p>{{else}}<table>
       <thead><tr><th>{{msg "file"}}</th><th>{{msg "size"}}</th><th>{{msg "documents"}}</th><th>{{msg "totalPagesSelected"}}</th>{{if not .CrossFormat}}<th>{{if .PDF}}SHA-256{{else}}{{msg "packageFiles"}}{{end}}</th>{{end}}</tr></thead>
       <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Documents}}</td><td>{{len .Pages}} / {{selectedCount .}}</td>{{if not $.CrossFormat}}<td>{{if $.PDF}}<code>{{.SHA256}}</code>{{else}}{{len .Files}}{{end}}</td>{{end}}</tr>{{end}}</tbody>
     </table>
@@ -51,7 +56,7 @@
       <p class="muted">{{msg "ignoreNote"}}</p>
       {{range .PDF.Warnings}}<pre class="match-review">{{diagnostic .}}</pre>{{end}}
     </details>
-    {{else}}<p class="muted">{{msg "ofdComparisonNote"}}</p>{{end}}
+    {{else}}<p class="muted">{{msg "ofdComparisonNote"}}</p>{{end}}{{end}}
   </section>
   {{with .Environment}}<section>
     <details class="render-environment"><summary>{{msg "environment"}}</summary>
@@ -61,45 +66,49 @@
       {{range $format,$renderer := .Renderers}}<p>{{$format}} {{msg "renderer"}}: {{diagnostic $renderer}}</p>{{end}}
       {{if not $.Options.Visual}}<p>{{msg "visualDisabled"}}</p>{{end}}
       {{range $tool,$version := .Tools}}<p>{{$tool}}：{{$version}}</p>{{end}}
-      <p>{{msg "fontSource"}}: {{.Fonts.Source}} · {{if eq .Fonts.Status "available"}}{{msg "availableFonts" "count" (len .Fonts.Catalog)}}{{else}}{{msg "fontsUnavailable"}}{{end}}</p>
+       {{if or (not $.Image) $.Image.DocumentInput}}<p>{{msg "fontSource"}}: {{.Fonts.Source}} · {{if eq .Fonts.Status "available"}}{{msg "availableFonts" "count" (len .Fonts.Catalog)}}{{else}}{{msg "fontsUnavailable"}}{{end}}</p>
       {{if .Fonts.CatalogSHA256}}<p>{{msg "fontListHash"}}: <code>{{.Fonts.CatalogSHA256}}</code></p>{{end}}
       <p class="muted">{{diagnostic .Fonts.Note}}</p>
       {{with .Fonts.Catalog}}<details class="font-catalog"><summary>{{msg "fontList"}}</summary>
         <table><thead><tr><th>{{msg "fontFamily"}}</th><th>{{msg "fontStyle"}}</th></tr></thead><tbody>{{range .}}<tr><td>{{.Family}}</td><td>{{.Style}}</td></tr>{{end}}</tbody></table>
-      </details>{{end}}
+       </details>{{end}}{{end}}
     </details>
   </section>{{end}}
-  <section>
+  {{if not .Image}}<section>
     <details><summary>{{msg "metadata"}}</summary>
       {{range .Inputs}}<h3>{{.Name}}</h3><table>
         <thead><tr><th>{{msg "documentID"}}</th><th>{{msg "title"}}</th><th>{{msg "author"}}</th><th>{{msg "subject"}}</th><th>{{msg "creator"}}</th></tr></thead>
         <tbody>{{range .Metadata}}<tr><td>{{.Number}} / {{.ID}}</td><td>{{.Title}}</td><td>{{.Author}}</td><td>{{.Subject}}</td><td>{{.Creator}}</td></tr>{{end}}</tbody>
       </table>{{end}}
     </details>
-  </section>
+  </section>{{end}}
   {{$base := input .Baseline}}
   {{range .Comparisons}}{{$target := input .Target}}{{$targetNumber := .Target}}
   <div class="comparison" id="target-{{.Target}}">
     <section>
       <h2>{{$target.Name}}</h2>
-      <p>{{if .Equal}}{{if or $.PDF $.CrossFormat}}{{msg "selectedPagesMatch"}}{{else}}{{msg "packagePagesMatch"}}{{end}}{{else}}{{msg "detectedDifferences"}}{{end}} · {{msg "selectedPages"}}: {{if .PagesEqual}}{{msg "unchanged"}}{{else}}{{msg "changed"}}{{end}}</p>
+      {{if not $.Image}}<p>{{if .Equal}}{{if or $.PDF $.CrossFormat}}{{msg "selectedPagesMatch"}}{{else}}{{msg "packagePagesMatch"}}{{end}}{{else}}{{msg "detectedDifferences"}}{{end}} · {{msg "selectedPages"}}: {{if .PagesEqual}}{{msg "unchanged"}}{{else}}{{msg "changed"}}{{end}}</p>{{end}}
       {{range coverageWarnings .}}<p class="coverage-warning" role="note">{{.}}</p>{{end}}
       {{$structure := .PDFStructure}}{{if .PDFStructure}}<p>{{msg "allChecks"}}: {{if and .Equal .PDFStructure.Equal}}{{msg "unchanged"}}{{else}}{{msg "changed"}}{{end}}</p>{{end}}
       {{with .PDFStructure}}<p>{{msg "fileBytes"}}: {{if .FileBytesEqual}}{{msg "unchanged"}}{{else}}{{msg "different"}}{{end}} · {{msg "pdfStructure"}}: {{if .Equal}}{{msg "unchanged"}}{{else}}{{msg "different"}}{{end}} · {{msg "structurePages" "count" .ChangedPages}}</p>
       {{if gt (len $.Comparisons) 1}}{{with .CreationDateOnly}}{{template "dateChange" .}}{{end}}{{end}}
       {{if .DetailsHidden}}<p>{{msg "structureHidden"}}</p>{{end}}{{end}}
       <div class="metrics">
-        {{if not (or $.PDF $.CrossFormat)}}
+        {{if $.HasPackageComparison}}
         <div><strong>{{.Summary.FilesModified}}</strong>{{msg "modifiedFiles"}}</div>
         <div><strong>{{.Summary.FilesAdded}} / {{.Summary.FilesRemoved}}</strong>{{msg "addedRemovedFiles"}}</div>
         <div><strong>{{.Summary.FilesMoved}}</strong>{{msg "movedFiles"}}</div>
         {{end}}
-        <div><strong>{{.Summary.PagesModified}}</strong>{{msg "changedPages"}}</div>
+        {{if $.Image}}{{with index .Pages 0}}{{with .Visual}}
+        <div><strong>{{.ChangedPixels}}</strong>{{msg "changedPixels"}}</div>
+        <div><strong>{{.TotalPixels}}</strong>{{msg "totalPixels"}}</div>
+        <div><strong>{{.RegionCount}}</strong>{{msg "differenceRegions"}}</div>
+        {{end}}{{end}}{{else}}<div><strong>{{.Summary.PagesModified}}</strong>{{msg "changedPages"}}</div>
         <div><strong>{{.Summary.PagesAdded}} / {{.Summary.PagesRemoved}}</strong>{{msg "addedRemovedPages"}}</div>
-        <div><strong>{{.Summary.VisualPagesChanged}}</strong>{{msg "visualChangedPages"}}</div>
+        <div><strong>{{.Summary.VisualPagesChanged}}</strong>{{msg "visualChangedPages"}}</div>{{end}}
       </div>
     </section>
-    {{if not (or $.PDF $.CrossFormat)}}<section>
+    {{if $.HasPackageComparison}}<section>
       <h3>{{msg "directories"}}</h3>
       <div class="columns">
         <div><b>{{msg "beforeDirectories"}}</b><pre>{{range $base.Directories}}{{.}}/
@@ -168,9 +177,9 @@
         <p class="file-empty hidden" role="status">{{msg "emptyFileFilter"}}</p>
       </details>
     </section>
-    {{end}}<h2>{{msg "pageComparison"}}</h2>
-    <p class="muted">{{msg "matchingNote"}}</p>
-    {{if not $.CrossFormat}}<section>
+    {{end}}<h2>{{if $.Image}}{{msg "imageReview"}}{{else}}{{msg "pageComparison"}}{{end}}</h2>
+    {{if not $.Image}}<p class="muted">{{msg "matchingNote"}}</p>{{end}}
+    {{if and (not $.Image) (not $.CrossFormat)}}<section>
       <details class="page-map-editor" data-target="{{$targetNumber}}" data-target-pages="{{selectedNumbers $target}}" data-pages="{{$.Options.Pages}}">
         <summary>{{msg "pageMapEditor"}}</summary>
         <p>{{msg "before"}}: {{$base.Name}}<br>{{msg "target"}}: {{$target.Name}}</p>
@@ -218,18 +227,19 @@
     {{range .Pages}}
     {{$page := .}}
     <article class="page" data-pair="{{.Before}}-{{.After}}" data-changed="{{if or (ne .Status "unchanged") .Moved (and .PDFStructure (not .PDFStructure.Equal))}}true{{else}}false{{end}}">
-      <h3>{{msg "baselinePage"}} {{if .Before}}{{.Before}}{{else}}—{{end}} → {{msg "currentPage"}} {{if .After}}{{.After}}{{else}}—{{end}}
+      <h3>{{if $.Image}}{{msg "imageReview"}}{{else}}{{msg "baselinePage"}} {{if .Before}}{{.Before}}{{else}}—{{end}} → {{msg "currentPage"}} {{if .After}}{{.After}}{{else}}—{{end}}{{end}}
         <span class="badge {{.Status}}">{{status .Status}}</span>{{if .Moved}}<span class="badge moved">{{msg "pageNumberChanged"}}</span>{{end}}
       </h3>
-      <p>{{msg "textChange"}}: {{if .TextChanged}}{{msg "yes"}}{{else}}{{msg "no"}}{{end}} · {{msg "rotationChange"}}: {{if .SizeChanged}}{{msg "yes"}}{{else}}{{msg "no"}}{{end}}</p>
-      {{if .Match.Method}}<p class="page-match" data-match-method="{{.Match.Method}}">{{msg "matchReason" "reason" (matchDescription .Match)}}</p>
+      {{if $.Image}}<p>{{msg "dimensionsChanged"}}: {{if .SizeChanged}}{{msg "yes"}}{{else}}{{msg "no"}}{{end}}</p>{{else}}
+      <p>{{msg "textChange"}}: {{if .TextChanged}}{{msg "yes"}}{{else}}{{msg "no"}}{{end}} · {{msg "rotationChange"}}: {{if .SizeChanged}}{{msg "yes"}}{{else}}{{msg "no"}}{{end}}</p>{{end}}
+      {{if and (not $.Image) .Match.Method}}<p class="page-match" data-match-method="{{.Match.Method}}">{{msg "matchReason" "reason" (matchDescription .Match)}}</p>
         {{if eq .Match.Method "sequence"}}<p class="match-review">{{msg "sequenceNote"}}</p>{{end}}
         {{if eq .Match.Method "text_similarity"}}<p class="muted">{{msg "similarityNote"}}</p>{{end}}
       {{end}}
       {{$before := text $base .Before}}{{$after := text $target .After}}
       <div class="page-views" aria-label="{{msg "pageView"}}">
         {{if .Visual}}<button type="button" data-view="visual">{{msg "visual"}}</button>{{end}}
-        <button type="button" data-view="text">{{msg "text"}}</button>
+        {{if $.HasTextComparison}}<button type="button" data-view="text">{{msg "text"}}</button>{{end}}
         {{if .PDFStructure}}<button type="button" data-view="structure">{{msg "structure"}}</button>{{end}}
       </div>
       {{with .PDFStructure}}<details class="pdf-structure" data-different="{{not .Equal}}"><summary>{{msg "pdfStructure"}} · {{if .Equal}}{{msg "unchanged"}}{{else}}{{msg "changed"}}{{end}}</summary>
@@ -240,14 +250,14 @@
       {{range .ResourceChanges}}{{with index $structure.ResourceChanges (sub . 1)}}<p><code>{{.Path}}</code> ({{.BeforeRef}} → {{.AfterRef}})　{{value .Before}} → {{value .After}} · {{msg "referencingPages"}} {{range .Pages}}{{.Before}}→{{.After}} {{end}}</p>{{end}}{{end}}
       <div class="columns"><div>{{range .BeforeSources}}<div>{{.Path}}</div>{{template "pdfSource" (index $structure.Sources (sub .ID 1))}}{{end}}</div><div>{{range .AfterSources}}<div>{{.Path}}</div>{{template "pdfSource" (index $structure.Sources (sub .ID 1))}}{{end}}</div></div>
       </details>{{end}}
-      <details class="text-diff" {{if .TextDiff}}open{{end}}>
+      {{if $.HasTextComparison}}<details class="text-diff" {{if .TextDiff}}open{{end}}>
         <summary>{{msg "pageText"}}</summary>
         {{if .TextDiffCoarse}}<p class="muted">{{msg "textFullCoarse"}}</p>{{end}}
         <div class="columns">
           <div><b>{{msg "before"}}</b><pre>{{if .TextDiff}}{{range .TextDiff}}{{if eq .Kind "delete"}}<del>{{.Text}}</del>{{else if eq .Kind "equal"}}{{.Text}}{{end}}{{end}}{{else}}{{$before}}{{end}}</pre></div>
           <div><b>{{msg "after"}}</b><pre>{{if .TextDiff}}{{range .TextDiff}}{{if eq .Kind "insert"}}<ins>{{.Text}}</ins>{{else if eq .Kind "equal"}}{{.Text}}{{end}}{{end}}{{else}}{{$after}}{{end}}</pre></div>
         </div>
-      </details>
+      </details>{{end}}
       {{with .Visual}}
       <div class="visual-panel">
       <p>{{msg "visualStatistics" "pixels" .ChangedPixels "total" .TotalPixels "ratio" (percent .Ratio) "regions" .RegionCount}}</p>
@@ -255,8 +265,8 @@
       {{if .RegionsTruncated}}<p class="muted">{{msg "limitedRegions" "count" (len .Regions)}}</p>{{end}}
       {{if .DiffPNG}}
       <div class="visuals">
-          <div>{{msg "before"}}{{if .BeforePNG}}<div class="diff-map" {{if $.PDF}}{{$source := page $base $page.Before}}data-pdf-page="{{$page.Before}}" data-width-mm="{{$source.Width}}" data-height-mm="{{$source.Height}}"{{end}}><img data-image="before" loading="lazy" alt="{{msg "baselinePageImage"}}" src="{{imageURL .BeforePNG}}">{{if $.PDF}}{{$source := page $base $page.Before}}<svg class="text-region-map before" viewBox="0 0 {{$source.Width}} {{$source.Height}}" aria-label="{{msg "baselineTextRegions"}}">{{range textRegions $page "before"}}<rect x="{{index .Bounds 0}}" y="{{index .Bounds 1}}" width="{{subFloat (index .Bounds 2) (index .Bounds 0)}}" height="{{subFloat (index .Bounds 3) (index .Bounds 1)}}"></rect>{{end}}</svg>{{end}}</div>{{end}}</div>
-          <div>{{msg "after"}}{{if .AfterPNG}}<div class="diff-map" {{if $.PDF}}{{$source := page $target $page.After}}data-pdf-page="{{$page.After}}" data-width-mm="{{$source.Width}}" data-height-mm="{{$source.Height}}"{{end}}><img data-image="after" loading="lazy" alt="{{msg "currentPageImage"}}" src="{{imageURL .AfterPNG}}">{{if $.PDF}}{{$source := page $target $page.After}}<svg class="text-region-map after" viewBox="0 0 {{$source.Width}} {{$source.Height}}" aria-label="{{msg "targetTextRegions"}}">{{range textRegions $page "after"}}<rect x="{{index .Bounds 0}}" y="{{index .Bounds 1}}" width="{{subFloat (index .Bounds 2) (index .Bounds 0)}}" height="{{subFloat (index .Bounds 3) (index .Bounds 1)}}"></rect>{{end}}</svg>{{end}}</div>{{end}}</div>
+          <div>{{msg "before"}}{{if .BeforePNG}}<div class="diff-map" {{if and $.PDF $.HasTextComparison}}{{$source := page $base $page.Before}}data-pdf-page="{{$page.Before}}" data-width-mm="{{$source.Width}}" data-height-mm="{{$source.Height}}"{{end}}><img data-image="before" loading="lazy" alt="{{msg "baselinePageImage"}}" src="{{imageURL .BeforePNG}}">{{if and $.PDF $.HasTextComparison}}{{$source := page $base $page.Before}}<svg class="text-region-map before" viewBox="0 0 {{$source.Width}} {{$source.Height}}" aria-label="{{msg "baselineTextRegions"}}">{{range textRegions $page "before"}}<rect x="{{index .Bounds 0}}" y="{{index .Bounds 1}}" width="{{subFloat (index .Bounds 2) (index .Bounds 0)}}" height="{{subFloat (index .Bounds 3) (index .Bounds 1)}}"></rect>{{end}}</svg>{{end}}</div>{{end}}</div>
+          <div>{{msg "after"}}{{if .AfterPNG}}<div class="diff-map" {{if and $.PDF $.HasTextComparison}}{{$source := page $target $page.After}}data-pdf-page="{{$page.After}}" data-width-mm="{{$source.Width}}" data-height-mm="{{$source.Height}}"{{end}}><img data-image="after" loading="lazy" alt="{{msg "currentPageImage"}}" src="{{imageURL .AfterPNG}}">{{if and $.PDF $.HasTextComparison}}{{$source := page $target $page.After}}<svg class="text-region-map after" viewBox="0 0 {{$source.Width}} {{$source.Height}}" aria-label="{{msg "targetTextRegions"}}">{{range textRegions $page "after"}}<rect x="{{index .Bounds 0}}" y="{{index .Bounds 1}}" width="{{subFloat (index .Bounds 2) (index .Bounds 0)}}" height="{{subFloat (index .Bounds 3) (index .Bounds 1)}}"></rect>{{end}}</svg>{{end}}</div>{{end}}</div>
         <div>{{msg "difference"}}<div class="diff-map">
           <img data-image="diff" loading="lazy" alt="{{msg "pageDifference"}}" src="{{imageURL .DiffPNG}}">
           <svg class="region-map" viewBox="0 0 {{.Width}} {{.Height}}" role="group" aria-label="{{msg "zoomableRegions"}}">
@@ -295,7 +305,7 @@
     {{end}}
   </div>
   {{end}}
-  <footer>{{if .CrossFormat}}{{msg "crossFooter"}}{{else if .PDF}}{{msg "pdfFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</footer>
+  <footer>{{if .Image}}{{if .Image.DocumentInput}}{{msg "imageDocumentComparisonNote"}}{{else}}{{msg "imageComparisonNote"}}{{end}}{{else if .CrossFormat}}{{msg "crossFooter"}}{{else if .PDF}}{{msg "pdfFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</footer>
 </main>
 <script>{{script}}</script>
 </body>

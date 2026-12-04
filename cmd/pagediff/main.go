@@ -1,48 +1,65 @@
 //go:build (linux && !android) || darwin || windows
 
-// PageDiff 在原生窗口中比较 OFD 和 PDF 并导出离线报告。
+// PageDiff 在原生窗口中比较 OFD/PDF 文档或 PNG/JPEG 图片并导出离线报告。
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
-	"strings"
 
 	"github.com/zc310/ofd/internal/version"
+	"github.com/zc310/ofd/pkg/compare"
 )
 
 func main() {
 	os.Exit(command(os.Args[1:], os.Stdout, os.Stderr, launch))
 }
 
-func command(args []string, out, diagnostics io.Writer, start func([]string) error) int {
+func command(args []string, out, diagnostics io.Writer, start func([]string, compare.DocumentPairOptions) error) int {
 	usage := tr("usage")
-	if len(args) == 1 {
-		switch args[0] {
-		case "--help", "-h":
-			fmt.Fprintln(out, usage)
-			return 0
-		case "--version", "-v":
-			fmt.Fprintln(out, "PageDiff v"+version.Version)
-			return 0
-		}
-	}
-	if len(args) > 0 && args[0] == "--" {
-		args = args[1:]
-	} else {
-		for _, arg := range args {
-			if strings.HasPrefix(arg, "-") {
-				fmt.Fprintln(diagnostics, usage)
-				return 2
-			}
-		}
-	}
-	if len(args) != 0 && len(args) != 2 {
+	flags := flag.NewFlagSet("pagediff", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var help, showVersion bool
+	flags.BoolVar(&help, "help", false, "")
+	flags.BoolVar(&help, "h", false, "")
+	flags.BoolVar(&showVersion, "version", false, "")
+	flags.BoolVar(&showVersion, "v", false, "")
+	page := flags.Int("page", 1, "")
+	dpi := flags.Float64("dpi", 144, "")
+	if err := flags.Parse(args); err != nil {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
-	if err := start(args); err != nil {
+	if help {
+		fmt.Fprintln(out, usage)
+		return 0
+	}
+	if showVersion {
+		fmt.Fprintln(out, "PageDiff v"+version.Version)
+		return 0
+	}
+	paths := flags.Args()
+	invalid := len(paths) != 0 && len(paths) != 2
+	if *page < 1 || *dpi < 10 || math.IsNaN(*dpi) || math.IsInf(*dpi, 0) {
+		invalid = true
+	}
+	selected, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{DocumentPage: *page, DPI: *dpi})
+	if err != nil {
+		invalid = true
+	}
+	flags.Visit(func(f *flag.Flag) {
+		if (f.Name == "page" || f.Name == "dpi") && (len(paths) != 2 || !mixedImageInputs([2]string{paths[0], paths[1]})) {
+			invalid = true
+		}
+	})
+	if invalid {
+		fmt.Fprintln(diagnostics, usage)
+		return 2
+	}
+	if err := start(paths, selected); err != nil {
 		fmt.Fprintln(diagnostics, err)
 		return 1
 	}

@@ -1,4 +1,4 @@
-// Package compare 提供 OFD 包内文件、XML 结构，以及 OFD/PDF 页面文字和画面的对比能力。
+// Package compare 提供 OFD 包内文件、XML 结构、OFD/PDF 页面文字和画面，以及 PNG/JPEG 图片的对比能力。
 package compare
 
 import (
@@ -64,26 +64,31 @@ type Options struct {
 	previews         bool
 	previewUnchanged bool
 	pagesOnly        bool
+	visualOnly       bool
 	progress         func(PDFProgress)
 }
 
 // Report 记录各目标相对 Inputs[Baseline-1] 的差异。报告中的输入和页面序号
 // 从 1 开始；页面或文件在一侧不存在时，省略对应字段。
 type Report struct {
-	CrossFormat   bool         `json:"cross_format,omitempty"`
-	SchemaVersion string       `json:"schema_version"`
-	ToolVersion   string       `json:"tool_version"`
-	Baseline      int          `json:"baseline"`
-	Options       Options      `json:"options"`
-	Inputs        []Input      `json:"inputs"`
-	Comparisons   []Comparison `json:"comparisons"`
-	// Environment 记录 OFD、PDF 和跨格式比较实际使用的环境。
+	// Image 非空表示至少一侧为图片，仅比较画面像素和尺寸，不检查文字或文档结构。
+	Image         *ImageSettings `json:"image,omitempty"`
+	CrossFormat   bool           `json:"cross_format,omitempty"`
+	SchemaVersion string         `json:"schema_version"`
+	ToolVersion   string         `json:"tool_version"`
+	Baseline      int            `json:"baseline"`
+	Options       Options        `json:"options"`
+	Inputs        []Input        `json:"inputs"`
+	Comparisons   []Comparison   `json:"comparisons"`
+	// Environment 记录文档或图片比较实际使用的环境。
 	Environment *Environment `json:"environment,omitempty"`
-	// PDF 仅在 PDFFiles 生成的报告中存在，记录模式和实际比较环境。
+	// PDF 在涉及 PDF 的文档报告中存在，记录模式和实际比较环境。
 	PDF *PDFSettings `json:"pdf,omitempty"`
 }
 
 type Input struct {
+	// Format 标记实际输入格式：ofd、pdf、png 或 jpeg。
+	Format      string         `json:"format,omitempty"`
 	Name        string         `json:"name"`
 	Size        int64          `json:"size"`
 	SHA256      string         `json:"sha256,omitempty"`
@@ -113,6 +118,10 @@ type File struct {
 }
 
 type Page struct {
+	// PixelWidth、PixelHeight 用于原始图片及混合比较中实际渲染的文档页。
+	// 原始图片没有毫米尺寸；文档页保留其物理尺寸。
+	PixelWidth     int     `json:"pixel_width,omitempty"`
+	PixelHeight    int     `json:"pixel_height,omitempty"`
 	Number         int     `json:"number"`
 	Document       int     `json:"document"`
 	PageInDocument int     `json:"page_in_document"`
@@ -125,6 +134,14 @@ type Page struct {
 	// 不提取文字、尺寸或内容摘要，也不参与配对和渲染。
 	Selected bool `json:"selected"`
 }
+
+// HasPackageComparison 表示报告是否检查了 OFD 包内文件和 XML。
+func (r *Report) HasPackageComparison() bool {
+	return r.Image == nil && r.PDF == nil && !r.CrossFormat
+}
+
+// HasTextComparison 表示报告是否比较提取文字；原始图片没有文字提取或 OCR。
+func (r *Report) HasTextComparison() bool { return r.Image == nil }
 
 type Comparison struct {
 	PDFStructure       *PDFStructureResult `json:"pdf_structure,omitempty"`

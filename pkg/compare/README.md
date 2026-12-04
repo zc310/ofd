@@ -1,6 +1,21 @@
-# OFD 与 PDF 对比 API
+# 文档与图片对比 API
 
 `compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，以 144 DPI 按页序比较。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
+
+`DocumentPair` 也接受两张 `.png`、`.jpg` 或 `.jpeg` 图片（扩展名不区分大小写，两侧可以不同），以及图片与 OFD/PDF 指定页的双向画面对比。图片按原始像素、左上角对齐，白底合成后比较 RGB 及尺寸，不缩放、不使用图片 DPI 或 EXIF 方向、不提取文字或进行 OCR。文件编码、压缩方式和元数据不参与相同判定。两张原始图片之间的比较不初始化 PDF 后端或调用外部工具，`PDFBackend` 不适用。
+
+含图片的报告以 `Report.Image`（JSON `image`）记录 `alignment: "top-left"` 和 `background: "white"`。两侧都是图片时，`Report.PDF` 为 nil，`Options.DPI` 为 0（不适用）。`Input.Format` 记录实际编码 `png`／`jpeg`（文档为 `ofd`／`pdf`），每张图片作为一个页对输入，`Page.PixelWidth`／`PixelHeight`（JSON `pixel_width`／`pixel_height`）记录原始或实际渲染的像素尺寸；原始图片的毫米尺寸为零。`CrossFormat` 在两侧图片编码不同或图片与文档混合时为 true，不能据此推断是 OFD/PDF。使用 `HasPackageComparison()`、`HasTextComparison()` 判断是否包含包内或文字检查，避免通过 `PDF == nil` 推断是 OFD。相同画面保留基准缩略图，变化画面保存两侧预览与差异图；原生界面和 HTML 共用这些结果。
+
+图片与文档比较使用 `DocumentPairOptions.DocumentPage` 和 `DPI` 指定原始文档页码及渲染分辨率，零值默认第 1 页和 144 DPI。`NormalizeDocumentPairOptions` 可预先补全默认值并校验数值，页码范围 1–10000，DPI 范围 10–300；实际页码不存在时返回读取错误，不回退到其他页。这两个选项不改变文档之间或图片之间的比较规则。图片不缩放，文档按所选 DPI 渲染，按两侧实际像素尺寸判定尺寸变化，不将页码不同当作移动页面。文档跳过文字提取、包内文件和结构比较，结论仅覆盖所选页画面与像素尺寸。
+
+混合报告的 `Image.DocumentInput`（JSON `document_input`）从 1 开始标识文档一侧，`Image.DocumentPage`（`document_page`）保存原始全局页码，`Options.DPI` 保存实际文档渲染 DPI。文档输入仅将所选页标为 `Selected`，页面列表和 `PageChange.Before`／`After` 保留原始页码，渲染页同时保留毫米和实际像素尺寸。涉及 PDF 时，`Report.PDF` 记录实际后端，`TextNormalization` 为 `not_applicable`，没有结构结果；Poppler 只发现并调用 `pdftoppm`，不要求 `pdftotext`。环境记录实际文档渲染器、图片解码器及字体信息，工具失败不自动切换后端。含图片的 HTML 不提供文字、结构、页映射或忽略区域编辑器。
+
+```go
+report, err := compare.DocumentPair(ctx, "reference.png", "actual.pdf",
+    &compare.DocumentPairOptions{DocumentPage: 2, DPI: 144, PDFBackend: "pdfium"})
+```
+
+图片同样先复制快照，`Input.Size` 和 `SHA256` 对应实际复制的原始字节，结束或失败后清理。单份最多 512 MiB，单张和配对图像共同覆盖范围最多 1000 万像素，累计最多 10 亿像素，预览和报告预算与文档共用。像素尺寸在解码前检查；差异区域按单像素八邻域聚合，最多展示 200 处。`Environment` 记录平台、Go 及标准库解码器版本；两张原始图片之间的比较将字体标为不适用。图片进度包含 `snapshot`、`inspect` 和 `compare` 阶段，混合比较还会发送文档 `render` 事件，取消保留标准上下文错误的可识别性。
 
 `Files` 接受两份或多份本地 OFD 路径，每个目标与选定基准比较。输入只读，每份输入先复制到系统临时目录中的独立快照，文字、包内文件摘要、XML 和渲染均读取同一份副本。`Input.Name` 保留原始路径，`Size` 和 `SHA256` 对应实际复制的字节；快照完成后的源文件覆盖或替换不影响本次读取。成功、失败或取消后均释放解析器和渲染字体资源并删除快照；逐个处理目标，最多同时保留基准和一个目标快照。单份原始 OFD 限制为 512 MiB，复制过程支持取消。
 

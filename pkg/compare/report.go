@@ -119,6 +119,12 @@ func (v reportView) writeText(w io.Writer) error {
 		fmt.Fprintf(&b, "PDF 后端：%s\n", r.PDF.Backend)
 	}
 	switch {
+	case r.Image != nil:
+		fmt.Fprintln(&b, "按原始像素、左上角对齐、白底合成后比较尺寸与画面；不缩放、不提取文字或比较结构。")
+		if r.Image.DocumentInput != 0 {
+			fmt.Fprintf(&b, "文档输入：%d；原始页码：%d；渲染 DPI：%g（仅用于文档，图片不缩放）\n",
+				r.Image.DocumentInput, r.Image.DocumentPage, r.Options.DPI)
+		}
 	case r.CrossFormat:
 		fmt.Fprintf(&b, "跨格式按页序比较文字、可见尺寸和 %g DPI 画面。\n", r.Options.DPI)
 	case r.PDF == nil:
@@ -156,10 +162,12 @@ func (v reportView) writeText(w io.Writer) error {
 		for _, tool := range slices.Sorted(maps.Keys(env.Tools)) {
 			fmt.Fprintf(&b, "工具 %s：%s\n", tool, env.Tools[tool])
 		}
-		fmt.Fprintf(&b, "字体来源：%s；状态：%s；可用字体：%d\n", env.Fonts.Source, env.Fonts.Status, len(env.Fonts.Catalog))
-		fmt.Fprintf(&b, "字体列表 SHA-256：%s\n%s\n", env.Fonts.CatalogSHA256, env.Fonts.Note)
-		for _, face := range env.Fonts.Catalog {
-			fmt.Fprintf(&b, "  %s\t%s\n", face.Family, face.Style)
+		if r.Image == nil || r.Image.DocumentInput != 0 {
+			fmt.Fprintf(&b, "字体来源：%s；状态：%s；可用字体：%d\n", env.Fonts.Source, env.Fonts.Status, len(env.Fonts.Catalog))
+			fmt.Fprintf(&b, "字体列表 SHA-256：%s\n%s\n", env.Fonts.CatalogSHA256, env.Fonts.Note)
+			for _, face := range env.Fonts.Catalog {
+				fmt.Fprintf(&b, "  %s\t%s\n", face.Family, face.Style)
+			}
 		}
 	}
 	if r.Options.PageMap != "" {
@@ -169,8 +177,17 @@ func (v reportView) writeText(w io.Writer) error {
 		if output.err != nil {
 			return output.err
 		}
-		fmt.Fprintf(&b, "输入 %d：%s；%d B；%d 个文档体；%d 页\n", i+1, input.Name, input.Size, input.Documents, len(input.Pages))
-		fmt.Fprintf(&b, "  参与比较：%d 页\n", selectedPageCount(input))
+		if r.Image != nil {
+			fmt.Fprintf(&b, "输入 %d：%s；%d B；%s\n", i+1, input.Name, input.Size, input.Format)
+			for _, page := range input.Pages {
+				if page.Selected {
+					fmt.Fprintf(&b, "  原始页码 %d：%d × %d px\n", page.Number, page.PixelWidth, page.PixelHeight)
+				}
+			}
+		} else {
+			fmt.Fprintf(&b, "输入 %d：%s；%d B；%d 个文档体；%d 页\n", i+1, input.Name, input.Size, input.Documents, len(input.Pages))
+			fmt.Fprintf(&b, "  参与比较：%d 页\n", selectedPageCount(input))
+		}
 		if input.SHA256 != "" {
 			fmt.Fprintf(&b, "  SHA-256：%s\n", input.SHA256)
 		}
@@ -195,7 +212,7 @@ func (v reportView) writeText(w io.Writer) error {
 				fmt.Fprintln(&b, "结构按整页比较，可能包含框内差异。已隐藏结构明细。")
 			}
 		}
-		if r.PDF == nil && !r.CrossFormat {
+		if r.HasPackageComparison() {
 			fmt.Fprintf(&b, "文件：新增 %d，删除 %d，修改 %d，移动 %d\n", c.Summary.FilesAdded, c.Summary.FilesRemoved, c.Summary.FilesModified, c.Summary.FilesMoved)
 		}
 		fmt.Fprintf(&b, "页面：新增 %d，删除 %d，修改 %d，页码变化 %d，画面变化 %d\n", c.Summary.PagesAdded, c.Summary.PagesRemoved, c.Summary.PagesModified, c.Summary.PagesMoved, c.Summary.VisualPagesChanged)
@@ -286,7 +303,11 @@ func (v reportView) writeText(w io.Writer) error {
 			if p.Status == "unchanged" && !p.Moved {
 				continue
 			}
-			fmt.Fprintf(&b, "  页面 %d → %d [%s] 页码变化=%v 文字变化=%v 尺寸变化=%v\n", p.Before, p.After, p.Status, p.Moved, p.TextChanged, p.SizeChanged)
+			if r.Image != nil {
+				fmt.Fprintf(&b, "  图片 [%s] 尺寸变化=%v\n", p.Status, p.SizeChanged)
+			} else {
+				fmt.Fprintf(&b, "  页面 %d → %d [%s] 页码变化=%v 文字变化=%v 尺寸变化=%v\n", p.Before, p.After, p.Status, p.Moved, p.TextChanged, p.SizeChanged)
+			}
 			if p.TextChanged || p.Before == 0 || p.After == 0 {
 				before, after := pageText(r.Inputs[r.Baseline-1], p.Before), pageText(r.Inputs[c.Target-1], p.After)
 				fmt.Fprintf(&b, "    原文: %q\n    新文: %q\n", before, after)
@@ -461,9 +482,15 @@ func (v reportView) writeHTML(w io.Writer) error {
 		"language":         func() string { return v.localizer.Language() },
 		"title": func() string {
 			id := "ofdReportTitle"
-			if r.CrossFormat {
+			switch {
+			case r.Image != nil:
+				id = "imageReportTitle"
+				if r.Image.DocumentInput != 0 {
+					id = "imageDocumentReportTitle"
+				}
+			case r.CrossFormat:
 				id = "crossReportTitle"
-			} else if r.PDF != nil {
+			case r.PDF != nil:
 				id = "pdfReportTitle"
 			}
 			return message(id)
@@ -612,6 +639,12 @@ func (v reportView) coverageWarnings(comparison Comparison) []string {
 }
 
 func reportTitle(report *Report) string {
+	if report.Image != nil {
+		if report.Image.DocumentInput != 0 {
+			return "图片与文档画面对比报告"
+		}
+		return "图片对比报告"
+	}
 	if report.CrossFormat {
 		return "OFD / PDF 跨格式对比报告"
 	}

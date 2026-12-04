@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"image"
 	"image/color"
 	"io"
 	"os"
@@ -33,6 +34,7 @@ type snapshot struct {
 	renderers map[int]*render.Document
 	cache     *pageCache
 	pdf       *pdfSnapshot
+	image     *image.RGBA
 }
 
 type pageRef struct {
@@ -86,6 +88,7 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 		return nil, err
 	}
 	s := &snapshot{dir: dir, files: map[string]*File{}, renderers: map[int]*render.Document{}, input: Input{Name: filename, Files: []File{}, Directories: []string{}, Pages: []Page{}}}
+	s.input.Format = "ofd"
 	defer func() {
 		if err != nil {
 			s.close()
@@ -212,13 +215,16 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 			if err != nil {
 				return nil, err
 			}
-			extracted, err := textdoc.ExtractPositionedPage(ctx, rd, page, render.TextQueryOptions{})
-			if err != nil {
-				return nil, fmt.Errorf("第 %d 文档体第 %d 页文字: %w", di+1, pi+1, err)
-			}
-			text, err := textdoc.ReadingText(ctx, extracted.Entries)
-			if err != nil {
-				return nil, err
+			var text string
+			if !options.visualOnly {
+				extracted, err := textdoc.ExtractPositionedPage(ctx, rd, page, render.TextQueryOptions{})
+				if err != nil {
+					return nil, fmt.Errorf("第 %d 文档体第 %d 页文字: %w", di+1, pi+1, err)
+				}
+				text, err = textdoc.ReadingText(ctx, extracted.Entries)
+				if err != nil {
+					return nil, err
+				}
 			}
 			s.input.Pages = append(s.input.Pages, Page{Number: number, Document: di + 1, PageInDocument: pi + 1, Width: box.Width, Height: box.Height, Text: text, ContentSHA256: contentHash, Selected: true})
 			if err := reserveData(options, s.input.Pages[len(s.input.Pages)-1]); err != nil {

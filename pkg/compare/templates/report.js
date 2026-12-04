@@ -167,7 +167,7 @@ function focusDifference(target) {
     const text = page.querySelector('.text-diff');
     if (text) text.open = true;
     const structure = page.querySelector('.pdf-structure[data-different="true"]');
-    if (page.querySelector('.page-views')) showPageView(page, structure ? 'structure' : 'text');
+    if (page.querySelector('.page-views')) showPageView(page, structure ? 'structure' : text ? 'text' : 'visual');
     if (structure) structure.open = true;
   }
 }

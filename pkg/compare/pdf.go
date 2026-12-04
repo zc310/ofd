@@ -179,7 +179,7 @@ func PDFFiles(ctx context.Context, paths []string, options PDFOptions) (*Report,
 	}
 	settings := newPDFSettings(options)
 	options.progress("tools", "", 0, 0)
-	tools, err := discoverPDFTools(ctx, options.Visual, options.Backend, settings)
+	tools, err := discoverPDFTools(ctx, true, options.Visual, options.Backend, settings)
 	if err != nil {
 		return nil, err
 	}

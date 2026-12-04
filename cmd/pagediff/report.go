@@ -58,7 +58,7 @@ func (v *nativeReport) setReport(report *compare.Report, preserve bool) {
 	if v.section == reportPages && v.page < 0 {
 		v.section = reportOverview
 	}
-	if v.section == reportFiles && (v.report.PDF != nil || v.report.CrossFormat) {
+	if v.section == reportFiles && !v.report.HasPackageComparison() {
 		v.section = reportOverview
 	}
 }
@@ -236,7 +236,10 @@ func (v *nativeReport) drawNavigation(c *ui.Context) {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 			section := v.section
 			sections := []string{tr("overview"), tr("pageReview")}
-			if v.report.PDF == nil && !v.report.CrossFormat {
+			if v.report.Image != nil {
+				sections[1] = tr("imageReview")
+			}
+			if v.report.HasPackageComparison() {
 				sections = append(sections, tr("internalFiles"))
 			}
 			if ui.Segmented(c, &section, sections...).Changed() {
@@ -250,10 +253,14 @@ func (v *nativeReport) drawNavigation(c *ui.Context) {
 				v.step(1)
 			}
 			if changed > 0 {
-				ui.Text(c, tr("changedPagesCount", "count", changed)).TextColor(t.Warning).Bold()
+				label := tr("changedPagesCount", "count", changed)
+				if v.report.Image != nil {
+					label = tr("imagesDifferent")
+				}
+				ui.Text(c, label).TextColor(t.Warning).Bold()
 			}
 		})
-		if v.section == reportPages {
+		if v.section == reportPages && v.report.Image == nil {
 			v.drawPageBar(c, pages)
 		}
 	})
@@ -366,7 +373,9 @@ func (v *nativeReport) drawOverview(c *ui.Context) {
 		v.drawInputs(c)
 		v.drawDirectories(c)
 		v.drawConditions(c)
-		v.drawPageDirectory(c)
+		if v.report.Image == nil {
+			v.drawPageDirectory(c)
+		}
 		v.drawMetadata(c)
 		v.drawEnvironment(c)
 		if structure := result.PDFStructure; structure != nil {
@@ -410,13 +419,16 @@ func (v *nativeReport) drawVerdict(c *ui.Context) {
 			if first < 0 && len(result.Pages) > 0 {
 				first, label = 0, tr("viewPage")
 			}
+			if report.Image != nil {
+				label = tr("viewImage")
+			}
 			if first >= 0 && ui.PrimaryButton(c, label).Clicked() {
 				v.choosePage(first)
 				if visual := result.Pages[first].Visual; visual != nil && len(visual.Regions) > 0 {
 					v.picture.focus(visual, 0)
 				}
 			}
-			if report.PDF == nil && !report.CrossFormat && ui.Button(c, tr("viewInternalFiles")).Clicked() {
+			if report.HasPackageComparison() && ui.Button(c, tr("viewInternalFiles")).Clicked() {
 				v.choosePage(-2)
 			}
 		})
@@ -440,7 +452,7 @@ func (v *nativeReport) drawMetrics(c *ui.Context) {
 	summary := result.Summary
 	type metric struct{ label, value string }
 	metrics := make([]metric, 0, 6)
-	if v.report.PDF == nil && !v.report.CrossFormat {
+	if v.report.HasPackageComparison() {
 		metrics = append(metrics,
 			metric{tr("modifiedFiles"), strconv.Itoa(summary.FilesModified)},
 			metric{tr("addedRemovedFiles"), fmt.Sprintf("%d / %d", summary.FilesAdded, summary.FilesRemoved)},
@@ -452,6 +464,14 @@ func (v *nativeReport) drawMetrics(c *ui.Context) {
 		metric{tr("addedRemovedPages"), fmt.Sprintf("%d / %d", summary.PagesAdded, summary.PagesRemoved)},
 		metric{tr("visualChangedPages"), strconv.Itoa(summary.VisualPagesChanged)},
 	)
+	if v.report.Image != nil {
+		visual := result.Pages[0].Visual
+		metrics = []metric{
+			{tr("changedPixels"), strconv.FormatInt(visual.ChangedPixels, 10)},
+			{tr("totalPixels"), strconv.FormatInt(visual.TotalPixels, 10)},
+			{tr("differenceRegions"), strconv.Itoa(visual.RegionCount)},
+		}
+	}
 	ui.Grid(c).Columns(3).Gap(12).Children(func() {
 		for i, metric := range metrics {
 			ui.Column(c).Key(i).Padding(16).Gap(2).Background(reportSurfaceAlt(t.Dark)).
@@ -474,6 +494,10 @@ func selectedPages(input compare.Input) int {
 }
 
 func (v *nativeReport) drawInputs(c *ui.Context) {
+	if v.report.Image != nil {
+		v.drawImageInputs(c)
+		return
+	}
 	t := c.Theme()
 	report := v.report
 	columns := []ui.TableColumn{
@@ -526,7 +550,7 @@ func shortHash(hash string) string {
 }
 
 func (v *nativeReport) drawDirectories(c *ui.Context) {
-	if v.report.PDF != nil || v.report.CrossFormat {
+	if !v.report.HasPackageComparison() {
 		return
 	}
 	baseline := v.report.Inputs[v.report.Baseline-1].Directories
@@ -594,6 +618,15 @@ func (v *nativeReport) drawConditions(c *ui.Context) {
 			{tr("visualComparison"), visual},
 		}
 		switch {
+		case report.Image != nil:
+			rows = append(rows[:0],
+				[2]string{tr("comparisonScope"), tr("imageScope")},
+				[2]string{tr("visualComparison"), tr("imageSettings", "tolerance", report.Options.PixelTolerance)},
+			)
+			if report.Image.DocumentInput != 0 {
+				rows = append(rows, [2]string{tr("documentPage"), strconv.Itoa(report.Image.DocumentPage)},
+					[2]string{tr("renderDPI"), fmt.Sprintf("%g DPI", report.Options.DPI)})
+			}
 		case report.CrossFormat:
 			rows = append(rows, [2]string{tr("comparisonScope"), tr("crossScope")})
 		case report.PDF != nil:
@@ -602,13 +635,15 @@ func (v *nativeReport) drawConditions(c *ui.Context) {
 			rows = append(rows, [2]string{tr("packageComparison"), tr("packageScope")})
 		}
 		if report.PDF != nil {
-			rows = append(rows, [2]string{tr("pdfMode"), report.PDF.Profile})
 			rows = append(rows, [2]string{tr("pdfBackend"), report.PDF.Backend})
-			ignored := tr("noIgnoreRegions")
-			if len(report.PDF.IgnoreRegions) > 0 {
-				ignored = tr("ignoreRegionsCount", "count", len(report.PDF.IgnoreRegions))
+			if report.Image == nil {
+				rows = append(rows, [2]string{tr("pdfMode"), report.PDF.Profile})
+				ignored := tr("noIgnoreRegions")
+				if len(report.PDF.IgnoreRegions) > 0 {
+					ignored = tr("ignoreRegionsCount", "count", len(report.PDF.IgnoreRegions))
+				}
+				rows = append(rows, [2]string{tr("ignoreRegions"), ignored})
 			}
-			rows = append(rows, [2]string{tr("ignoreRegions"), ignored})
 		}
 		for i, row := range rows {
 			ui.Row(c).Key(i).FillWidth().Wrap().Gap(12).Children(func() {
@@ -773,6 +808,9 @@ func (v *nativeReport) drawEnvironment(c *ui.Context) {
 			for _, name := range slices.Sorted(maps.Keys(env.Tools)) {
 				selectable(c, name+"："+env.Tools[name])
 			}
+			if v.report.Image != nil && v.report.Image.DocumentInput == 0 {
+				return
+			}
 			selectable(c, diagnostic(env.Fonts.Note))
 			selectable(c, tr("fontHash", "hash", env.Fonts.CatalogSHA256))
 			if len(env.Fonts.Catalog) > 0 {
@@ -794,6 +832,12 @@ func (v *nativeReport) drawEnvironment(c *ui.Context) {
 
 func reportVerdict(report *compare.Report) string {
 	result := report.Comparisons[0]
+	if report.Image != nil {
+		if result.Equal {
+			return tr("imagesEqual")
+		}
+		return tr("imagesDifferent")
+	}
 	if report.PDF != nil {
 		structureEqual := result.PDFStructure != nil && result.PDFStructure.Equal
 		if result.Equal && structureEqual && report.Options.Visual {
@@ -827,6 +871,26 @@ func (v *nativeReport) drawPage(c *ui.Context) {
 		return
 	}
 	page := &pages[v.page]
+	if v.report.Image != nil {
+		v.drawReportStage(c, func() {
+			reportSurfaceCard(c).Children(func() {
+				if compactReport(c) {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+						ui.Text(c, tr("imageReview")).Bold()
+						ui.Text(c, imageDimensions(v.report.Inputs[0])+" → "+imageDimensions(v.report.Inputs[1])).
+							SingleLine().TextColor(c.Theme().TextMuted)
+					})
+					return
+				}
+				reportSectionTitle(c, tr("imageReview"), "")
+				for _, input := range v.report.Inputs {
+					ui.Text(c, input.Name+" · "+imageDimensions(input)).Wrap()
+				}
+			})
+			v.picture.draw(c, v.report, page)
+		})
+		return
+	}
 	v.drawReportStage(c, func() {
 		if compactReport(c) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Padding(6, 10).
@@ -884,6 +948,40 @@ func (v *nativeReport) drawPage(c *ui.Context) {
 				v.drawStructure(c, page)
 			}
 		})
+	})
+}
+
+func imageDimensions(input compare.Input) string {
+	for _, page := range input.Pages {
+		if !page.Selected {
+			continue
+		}
+		size := fmt.Sprintf("%d × %d px", page.PixelWidth, page.PixelHeight)
+		if input.Format == "ofd" || input.Format == "pdf" {
+			return tr("renderedPageDimensions", "page", page.Number, "size", size)
+		}
+		return size
+	}
+	return "—"
+}
+
+func (v *nativeReport) drawImageInputs(c *ui.Context) {
+	columns := []ui.TableColumn{
+		{Title: tr("file")}, {Title: tr("size"), Width: 100},
+		{Title: tr("type"), Width: 80}, {Title: tr("dimensions"), Width: 160},
+	}
+	reportSurfaceCard(c).Children(func() {
+		reportSectionTitle(c, tr("inputImages"), "")
+		ui.Table(c, nil, columns, len(v.report.Inputs), func(row, col int) {
+			input := v.report.Inputs[row]
+			values := []string{input.Name, fmt.Sprintf("%d B", input.Size), strings.ToUpper(input.Format), imageDimensions(input)}
+			ui.Text(c, values[col]).FontSize(13).SingleLine()
+		}).FillWidth().Height(float32(44 + len(v.report.Inputs)*46))
+		note := "imageComparisonNote"
+		if v.report.Image.DocumentInput != 0 {
+			note = "imageDocumentComparisonNote"
+		}
+		reportMuted(c, tr(note))
 	})
 }
 

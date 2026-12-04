@@ -45,7 +45,7 @@ func displayError(err error) string {
 			return tr(entry.id)
 		}
 	}
-	return err.Error()
+	return diagnostic(err.Error())
 }
 
 func errorMessage(err error) message {

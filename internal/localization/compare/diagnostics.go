@@ -9,6 +9,7 @@ func Diagnostic(locale, text string) string {
 		"fontNotCollected", "fontCommandFailed", "fontInvalidList", "fontCatalogNote",
 		"xmlAnalysisUnavailable", "xmlSourceTooLarge", "xmlOneSideOnly", "xmlAnalysisTooLarge",
 		"visualCoverage", "visualStructureCoverage",
+		"imageDocumentOptionsError",
 	} {
 		if text == Text("zh-Hans", id) {
 			return Text(locale, id)

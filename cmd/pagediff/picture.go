@@ -203,6 +203,11 @@ func (view *pagePicture) draw(c *ui.Context, report *compare.Report, page *compa
 		}
 		switch view.mode {
 		case 0:
+			if report.Image != nil {
+				view.paintPane(p, picturePane(r, true, 0), visual, report, page, 0, tr("baseline"))
+				view.paintPane(p, picturePane(r, true, 1), visual, report, page, 1, tr("target"))
+				return
+			}
 			view.paintPane(p, picturePane(r, true, 0), visual, report, page, 0,
 				tr("beforePageTitle", "page", numberLabel(page.Before)))
 			view.paintPane(p, picturePane(r, true, 1), visual, report, page, 1,
@@ -269,8 +274,12 @@ func (view *pagePicture) paintPane(p *ui.Painter, pane ui.Rect, visual *compare.
 				}
 				if number > 0 && number <= len(input.Pages) {
 					size := input.Pages[number-1]
-					w = float32(math.Ceil(size.Width * report.Options.DPI / 25.4))
-					h = float32(math.Ceil(size.Height * report.Options.DPI / 25.4))
+					if size.PixelWidth > 0 && size.PixelHeight > 0 {
+						w, h = float32(size.PixelWidth), float32(size.PixelHeight)
+					} else {
+						w = float32(math.Ceil(size.Width * report.Options.DPI / 25.4))
+						h = float32(math.Ceil(size.Height * report.Options.DPI / 25.4))
+					}
 				}
 			}
 			p.ImageRegion(bitmap, ui.Rect{}, ui.Rect{X: x, Y: y, W: w * scale, H: h * scale},

@@ -114,6 +114,9 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			p.Moved = p.Before != p.After
 			p.TextChanged = a.Text != b.Text
 			p.SizeChanged = a.Width != b.Width || a.Height != b.Height || a.Rotation != b.Rotation
+			if base.image != nil && target.image != nil {
+				p.SizeChanged = a.PixelWidth != b.PixelWidth || a.PixelHeight != b.PixelHeight
+			}
 			if options.pagesOnly {
 				// PDF 点与毫米互换会引入舍入差异，跨格式比较可见尺寸到 0.001 mm。
 				p.SizeChanged = math.Abs(a.Width-b.Width) > 0.001 || math.Abs(a.Height-b.Height) > 0.001

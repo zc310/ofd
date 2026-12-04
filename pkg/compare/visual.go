@@ -20,6 +20,9 @@ func renderPage(ctx context.Context, s *snapshot, number int, options Options, r
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if s.image != nil {
+		return s.image, nil
+	}
 	if img := s.cache.get(number); img != nil {
 		return img, nil
 	}
@@ -62,11 +65,18 @@ func compareVisual(ctx context.Context, a, b *snapshot, ai, bi int, options Opti
 	if err != nil {
 		return nil, err
 	}
+	if a.pdf != nil && a.pdf.options.PreviewUnchanged {
+		options.previewUnchanged = true
+	}
+	return compareImageVisual(ctx, before, after, options)
+}
+
+func compareImageVisual(ctx context.Context, before, after *image.RGBA, options Options) (*VisualChange, error) {
 	result, err := compareImages(ctx, before, after, options)
 	if err != nil {
 		return nil, err
 	}
-	if (options.previewUnchanged || (a.pdf != nil && a.pdf.options.PreviewUnchanged)) && result.BeforePNG == "" && before != nil && after != nil {
+	if options.previewUnchanged && result.BeforePNG == "" && before != nil && after != nil {
 		w, h := before.Bounds().Dx(), before.Bounds().Dy()
 		long := max(w, h, 640)
 		thumb := image.NewRGBA(image.Rect(0, 0, max(1, w*640/long), max(1, h*640/long)))
@@ -93,7 +103,7 @@ func compareImages(ctx context.Context, before, after *image.RGBA, options Optio
 		return result, nil
 	}
 	var grid *regionGrid
-	bounds := image.Rect(w, h, 0, 0)
+	bounds := image.Rectangle{Min: image.Pt(w, h)}
 	for y := 0; y < h; y++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err

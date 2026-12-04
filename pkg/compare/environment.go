@@ -41,11 +41,7 @@ type FontFace struct {
 }
 
 func collectEnvironment(ctx context.Context, visual, ofd bool, tools map[string]string) (*Environment, error) {
-	env := &Environment{
-		Platform: runtime.GOOS + "/" + runtime.GOARCH, GoVersion: runtime.Version(),
-		Renderers: map[string]string{}, Tools: map[string]string{},
-		Fonts: FontEnvironment{Source: "fontconfig", Status: "unavailable", Note: "未获取 Fontconfig 字体清单；复现时请固定系统字体环境。"},
-	}
+	env := baseEnvironment()
 	maps.Copy(env.Tools, tools)
 	if visual {
 		if ofd {
@@ -56,6 +52,16 @@ func collectEnvironment(ctx context.Context, visual, ofd bool, tools map[string]
 		} else if version := tools["pdftoppm"]; version != "" {
 			env.Renderers["PDF"] = "Poppler · " + version
 		}
+	}
+	return collectFonts(ctx, env)
+}
+
+// 基础环境无需外部工具，原始图片比较也能记录解码器使用的 Go 版本。
+func baseEnvironment() *Environment {
+	env := &Environment{
+		Platform: runtime.GOOS + "/" + runtime.GOARCH, GoVersion: runtime.Version(),
+		Renderers: map[string]string{}, Tools: map[string]string{},
+		Fonts: FontEnvironment{Source: "fontconfig", Status: "unavailable", Note: "未获取 Fontconfig 字体清单；复现时请固定系统字体环境。"},
 	}
 	if build, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range build.Settings {
@@ -70,6 +76,10 @@ func collectEnvironment(ctx context.Context, visual, ofd bool, tools map[string]
 			}
 		}
 	}
+	return env
+}
+
+func collectFonts(ctx context.Context, env *Environment) (*Environment, error) {
 	fontList, err := exec.LookPath("fc-list")
 	if err != nil {
 		return env, ctx.Err()

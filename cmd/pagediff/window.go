@@ -35,12 +35,15 @@ type window struct {
 	backendNotice   message
 }
 
-func launch(paths []string) error {
+func launch(paths []string, options compare.DocumentPairOptions) error {
 	icon, iconPNG, err := loadAppIcon()
 	if err != nil {
 		return fmt.Errorf("%s: %w", tr("loadIcon"), err)
 	}
 	w := &window{icon: icon, iconPNG: iconPNG, status: msg("welcome")}
+	if err := w.session.setImageDocumentOptions(options.DocumentPage, options.DPI); err != nil {
+		return err
+	}
 	if len(paths) > 0 {
 		if err := w.session.setFiles(0, paths); err != nil {
 			return err
@@ -199,6 +202,9 @@ func (w *window) drawContent(c *ui.Context) {
 					}
 					w.fileChip(c, i, role, name, busy, dark)
 				}
+				if imageFileName(names[0]) && imageFileName(names[1]) {
+					return
+				}
 				ui.Column(c).Gap(1).Children(func() {
 					if !compact {
 						ui.Text(c, tr("pdfBackend")).FontSize(11).TextColor(reportHeaderMuted(dark))
@@ -217,6 +223,9 @@ func (w *window) drawContent(c *ui.Context) {
 					}
 				})
 			})
+			if mixedImageInputs(names) {
+				w.drawImageDocumentOptions(c, busy)
+			}
 			message := ""
 			if w.status != nil {
 				message = w.status()
@@ -224,7 +233,7 @@ func (w *window) drawContent(c *ui.Context) {
 			if w.reportID != 0 && !w.session.reportMatchesInputs() {
 				message = tr("previousResult", "message", message)
 			}
-			if w.backendNotice != nil {
+			if w.backendNotice != nil && (!imageFileName(names[0]) || !imageFileName(names[1])) {
 				message = w.backendNotice() + " " + message
 			}
 			status := ui.Text(c, message).Padding(0, 16).TextColor(reportHeaderMuted(dark))
@@ -244,6 +253,26 @@ func (w *window) drawContent(c *ui.Context) {
 				w.drawWelcome(c)
 			}
 		})
+	})
+}
+
+func (w *window) drawImageDocumentOptions(c *ui.Context, busy bool) {
+	selected := w.session.imageDocumentOptions()
+	page, dpi := float64(selected.page), selected.dpi
+	ui.Row(c).FillWidth().Padding(0, 16).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, tr("documentPage")).FontSize(12).TextColor(reportHeaderMuted(c.Theme().Dark))
+		pageInput := ui.NumberInput(c.Key("document-page"), &page, 1, 10000, 1).
+			Width(100).Label(tr("documentPage")).Disabled(busy)
+		ui.Text(c, tr("renderDPI")).FontSize(12).TextColor(reportHeaderMuted(c.Theme().Dark))
+		dpiInput := ui.NumberInput(c.Key("document-dpi"), &dpi, 10, 300, 1).
+			Width(160).Shrink(0).Label(tr("renderDPI")).Disabled(busy)
+		if pageInput.Changed() || dpiInput.Changed() {
+			if err := w.session.setImageDocumentOptions(int(page), dpi); err != nil {
+				w.status = errorMessage(err)
+			} else {
+				w.inputsReady()
+			}
+		}
 	})
 }
 
@@ -351,12 +380,13 @@ func (w *window) newComparison() {
 }
 
 func (w *window) pick(slot int) {
+	directory := w.session.selectionDirectory(slot)
 	w.dialog = true
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancelPick = cancel
 	go func() {
-		path, err := zenity.SelectFile(zenity.Context(ctx),
-			zenity.FileFilter{Name: "OFD / PDF", Patterns: []string{"*.ofd", "*.pdf"}, CaseFold: true})
+		path, err := zenity.SelectFile(zenity.Context(ctx), zenity.Filename(directory),
+			zenity.FileFilter{Name: "OFD / PDF / PNG / JPEG", Patterns: []string{"*.ofd", "*.pdf", "*.png", "*.jpg", "*.jpeg"}, CaseFold: true})
 		if ctx.Err() != nil {
 			return
 		}

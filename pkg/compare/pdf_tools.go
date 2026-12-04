@@ -14,7 +14,7 @@ type pdfTools struct {
 	pdfium       *pdfiumRuntime
 }
 
-func discoverPDFTools(ctx context.Context, visual bool, backend string, settings *PDFSettings) (pdfTools, error) {
+func discoverPDFTools(ctx context.Context, text, visual bool, backend string, settings *PDFSettings) (pdfTools, error) {
 	var tools pdfTools
 	settings.Backend = backend
 	if backend == "pdfium" {
@@ -33,7 +33,13 @@ func discoverPDFTools(ctx context.Context, visual bool, backend string, settings
 	required := []struct {
 		name string
 		path *string
-	}{{"pdftotext", &tools.text}}
+	}{}
+	if text {
+		required = append(required, struct {
+			name string
+			path *string
+		}{"pdftotext", &tools.text})
+	}
 	if visual {
 		required = append(required, struct {
 			name string
