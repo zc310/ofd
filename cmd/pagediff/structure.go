@@ -92,6 +92,8 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 			reportSurfaceCard(c).Children(func() {
 				reportSectionTitle(c, tr("structureDetails"), "")
 				switch {
+				case v.report.PageSelection != nil:
+					reportMuted(c, tr("documentSelectionNote"))
 				case v.report.CrossFormat:
 					reportMuted(c, tr("crossStructureNote"))
 				case v.report.PDF == nil:

@@ -135,6 +135,9 @@ func TestWindowInvalidSelectionLeavesPreviousPairAndReport(t *testing.T) {
 func TestWindowPDFBackendSwitchWaitsForComparisonAndMarksPreviousResult(t *testing.T) {
 	w, _ := windowWithPreviousPair(t)
 	w.session.report.PDF = &compare.PDFSettings{Backend: "poppler"}
+	for i := range w.session.report.Inputs {
+		w.session.report.Inputs[i].Format = "pdf"
+	}
 	w.session.reportBackend = "poppler"
 	tester := ui.NewTester(w.draw, 840, 870)
 	if !tester.HasText("PDF 后端") {

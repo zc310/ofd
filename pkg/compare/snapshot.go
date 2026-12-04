@@ -233,6 +233,13 @@ func openSnapshot(ctx context.Context, filename string, options Options) (_ *sna
 			s.pages = append(s.pages, pageRef{doc: di, page: page})
 		}
 	}
+	if options.documentSelection != nil {
+		for _, r := range ranges {
+			if r.Last > len(s.input.Pages) {
+				return nil, fmt.Errorf("%w: 页范围 %q 超过实际总页数 %d", ErrDocumentSelection, options.Pages, len(s.input.Pages))
+			}
+		}
+	}
 	if len(ranges) > 0 && len(selectedPages(s.input.Pages, options.Pages)) == 0 {
 		return nil, fmt.Errorf("指定页范围 %q 在文件 %q 中未选中任何页面", options.Pages, filename)
 	}

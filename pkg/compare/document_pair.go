@@ -15,6 +15,9 @@ var errTextPairFormat = errors.New("文本仅支持与 TXT、PDF 或 OFD 比较�
 
 // DocumentPairOptions 设置桌面式文档、图片或文本比较的选项及进度通知。
 type DocumentPairOptions struct {
+	// PageSelection 非空时只比较选定页的文字和画面，不检查整包文件或文档结构。
+	// 仅适用于 OFD/PDF 文档之间；两侧使用独立的原始页范围或明确页对。
+	PageSelection *DocumentPageSelection
 	// TextEncodings 分别指定两侧 TXT 编码；空值为 auto。
 	TextEncodings [2]string
 	// TextMode 为 strict 或 content。TXT 之间默认 strict，TXT 与文档默认 content。
@@ -25,7 +28,8 @@ type DocumentPairOptions struct {
 	// 原始图片之间的比较不使用此选项。
 	PDFBackend string
 	OnProgress func(PDFProgress)
-	// DocumentPage、DPI 仅用于图片与文档的画面对比，零值分别为第 1 页和 144 DPI。
+	// DocumentPage 用于图片与文档的画面对比；DPI 同时用于文档之间的画面对比。
+	// 零值分别为第 1 页和 144 DPI。
 	// 页码是文档从 1 开始的全局页码；图片始终使用原始像素，不缩放。
 	DocumentPage int
 	DPI          float64
@@ -34,6 +38,11 @@ type DocumentPairOptions struct {
 // NormalizeDocumentPairOptions 补全文档选页、DPI 和文本编码的默认值并校验，不读取输入。
 // PDF 后端是否适用及其校验由实际输入组合决定。
 func NormalizeDocumentPairOptions(options DocumentPairOptions) (DocumentPairOptions, error) {
+	selection, err := normalizeDocumentSelection(options.PageSelection)
+	if err != nil {
+		return options, err
+	}
+	options.PageSelection = selection
 	mode, err := normalizeTextMode(options.TextMode)
 	if err != nil {
 		return options, err
@@ -63,7 +72,7 @@ func NormalizeDocumentPairOptions(options DocumentPairOptions) (DocumentPairOpti
 }
 
 // DocumentPair 比较文档、图片或文本，并支持 TXT 与文档全文及图片与文档指定页。
-// 文档按页序以 144 DPI 比较；图片按原始像素比较，不应用 DPI 或缩放。
+// 文档默认整篇按页序以 144 DPI 比较，可设置 DPI 或 PageSelection；图片保持原始像素。
 // 文档同格式检查对应的内部结构，跨格式只比较可见页面和提取文字；图片只比较尺寸和像素。
 // TXT 默认严格比较，TXT 与文档默认按内容比较；均只核对文字，不生成 TXT 文档页或执行 OCR。
 // 每份输入先复制为独立快照，后续源文件更新不影响已复制的输入。
@@ -94,6 +103,9 @@ func DocumentPair(ctx context.Context, baseline, target string, settings *Docume
 		selected = *settings
 	}
 	options := Options{Visual: true, PageMatch: "number", DPI: 144, previewUnchanged: true, progress: selected.OnProgress}
+	if selected.PageSelection != nil && (texts[0] || texts[1] || pictures[0] || pictures[1]) {
+		return nil, fmt.Errorf("%w: 双侧选页仅适用于 OFD/PDF 文档之间", ErrDocumentSelection)
+	}
 	if texts[0] || texts[1] {
 		if pictures[0] || pictures[1] {
 			return nil, errTextPairFormat
@@ -109,28 +121,45 @@ func DocumentPair(ctx context.Context, baseline, target string, settings *Docume
 		}
 		return imageDocumentPair(ctx, paths, pictures, selected)
 	}
+	selected, err := NormalizeDocumentPairOptions(selected)
+	if err != nil {
+		return nil, err
+	}
+	options.DPI = selected.DPI
+	options.documentSelection = selected.PageSelection
 	pdf, err := NormalizePDFOptions(PDFOptions{
 		Options: options, Profile: "regression", Backend: selected.PDFBackend,
-		Structure: !ofd[0] && !ofd[1], OnProgress: selected.OnProgress,
+		Structure: selected.PageSelection == nil && !ofd[0] && !ofd[1], OnProgress: selected.OnProgress,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if ofd[0] && ofd[1] {
+	if ofd[0] && ofd[1] && selected.PageSelection == nil {
 		return Files(ctx, paths, options)
 	}
 	if pdf.Structure {
 		return PDFFiles(ctx, paths, pdf)
 	}
 	pdf.pagesOnly = true
+	return documentPagePair(ctx, paths, ofd, pdf)
+}
+
+func documentPagePair(ctx context.Context, paths []string, ofd [2]bool, pdf PDFOptions) (*Report, error) {
 	pdfSettings := newPDFSettings(pdf)
-	pdf.progress("tools", "", 0, 0)
-	tools, err := discoverPDFTools(ctx, true, true, pdf.Backend, pdfSettings)
-	if err != nil {
-		return nil, err
+	if pdf.documentSelection != nil {
+		pdfSettings.TextNormalization = "positioned_lines"
 	}
-	defer tools.close()
-	env, err := collectEnvironment(ctx, true, true, pdfSettings.Tools)
+	pdf.progress("tools", "", 0, 0)
+	var tools pdfTools
+	var err error
+	if !ofd[0] || !ofd[1] {
+		tools, err = discoverPDFTools(ctx, true, true, pdf.Backend, pdfSettings)
+		if err != nil {
+			return nil, err
+		}
+		defer tools.close()
+	}
+	env, err := collectEnvironment(ctx, true, ofd[0] || ofd[1], pdfSettings.Tools)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +168,17 @@ func DocumentPair(ctx context.Context, baseline, target string, settings *Docume
 	}
 	applyPDFEnvironment(pdfSettings, env)
 	var inputs [2]*snapshot
+	var ranges [2]string
+	if pdf.documentSelection != nil {
+		ranges = documentSelectionRanges(pdf.documentSelection)
+	}
 	for i, path := range paths {
+		inputOptions := pdf
+		inputOptions.Pages = ranges[i]
 		if ofd[i] {
-			inputs[i], err = openSnapshot(ctx, path, pdf.Options)
+			inputs[i], err = openSnapshot(ctx, path, inputOptions.Options)
 		} else {
-			inputs[i], err = openPDFSnapshot(ctx, path, pdf, tools, pdfSettings)
+			inputs[i], err = openPDFSnapshot(ctx, path, inputOptions, tools, pdfSettings)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("读取 %q: %w", path, err)
@@ -158,8 +193,11 @@ func DocumentPair(ctx context.Context, baseline, target string, settings *Docume
 	c.Target = 2
 	report := newReport(paths, pdf.Options)
 	report.Environment = env
-	report.CrossFormat = true
-	report.PDF = pdfSettings
+	report.CrossFormat = ofd[0] != ofd[1]
+	report.PageSelection = pdf.documentSelection
+	if !ofd[0] || !ofd[1] {
+		report.PDF = pdfSettings
+	}
 	report.Inputs[0], report.Inputs[1] = inputs[0].input, inputs[1].input
 	report.Comparisons = []Comparison{c}
 	return report, ctx.Err()

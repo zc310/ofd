@@ -21,7 +21,26 @@ report, err = compare.DocumentPair(ctx, "manuscript.txt", "published.pdf",
     &compare.DocumentPairOptions{PDFBackend: "pdfium", TextMode: "content", TextPages: "2-3"})
 ```
 
-`compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，以 144 DPI 按页序比较。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
+`compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，默认以 144 DPI 整篇按页序比较，可用 `DPI` 指定 10–300。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
+
+`DocumentPairOptions.PageSelection` 非空时启用文档局部比较：
+
+- `DocumentPageSelection{Mode: "ranges", Pages: [2]string{"10-20", "12-22"}}` 分别选择两侧原始全局页码，再按顺序配对；模式空值等同 `ranges`，任一范围空值为该侧全部页。范围排序、合并后使用，端点须在 1–10000 且实际存在；多出的选中页列为新增或删除。
+- `DocumentPageSelection{Mode: "pairs", Pairs: "2:5,3:6"}` 严格只比较所列页对，保留列出顺序，不自动匹配剩余页。两侧页码不能重复，不能同时设置 `Pages`。
+- 局部比较保留文字、可见尺寸和画面，跳过整包文件/XML 和 PDF 结构分析；未选页不加载内容或渲染。指定的原始页码差异不标为移动。`Report.PageSelection`（JSON `page_selection`）记录实际范围，`HasPackageComparison()` 为 false，所有报告说明结论仅覆盖选中页。
+- `PlanDocumentPages([2]int{100, 120}, selection)` 在已知总页数时生成实际页对和两侧选中数量；`DocumentPageCount(ctx, path)` 只检查目录和总页数，不调用 Poppler 或提取、渲染页面。二者供预览使用，实际比较仍以独立快照重新校验。选页参数错误可通过 `errors.Is(err, compare.ErrDocumentSelection)` 识别。
+
+```go
+report, err := compare.DocumentPair(ctx, "before.pdf", "after.ofd",
+    &compare.DocumentPairOptions{
+        PDFBackend: "pdfium", DPI: 96,
+        PageSelection: &compare.DocumentPageSelection{
+            Mode: "ranges", Pages: [2]string{"10-20", "12-22"},
+        },
+    })
+```
+
+选页不改变单份原始输入 512 MiB、10000 页和解析器资源限制。降低 DPI 可减少单页像素，缩小范围可减少累计像素及预览；不自动降精度、截断或跳过失败页。该设置仅用于文档之间，不能用于图片或 TXT 组合。
 
 `DocumentPair` 也接受两张 `.png`、`.jpg`、`.jpeg` 或 `.webp` 图片（扩展名不区分大小写，两侧可以不同），以及图片与 OFD/PDF 指定页的双向画面对比。图片按原始像素、左上角对齐，白底合成后比较 RGB 及尺寸，不缩放、不使用图片 DPI 或 EXIF 方向、不提取文字或进行 OCR。文件编码、压缩方式和元数据不参与相同判定。两张原始图片之间的比较不初始化 PDF 后端或调用外部工具，`PDFBackend` 不适用。
 
@@ -29,7 +48,7 @@ WebP 使用 `golang.org/x/image/webp` 解码，支持静态有损、无损及透
 
 含图片的报告以 `Report.Image`（JSON `image`）记录 `alignment: "top-left"` 和 `background: "white"`。两侧都是图片时，`Report.PDF` 为 nil，`Options.DPI` 为 0（不适用）。`Input.Format` 记录实际编码 `png`／`jpeg`／`webp`（文档为 `ofd`／`pdf`），每张图片作为一个页对输入，`Page.PixelWidth`／`PixelHeight`（JSON `pixel_width`／`pixel_height`）记录原始或实际渲染的像素尺寸；原始图片的毫米尺寸为零。`CrossFormat` 在两侧图片编码不同或图片与文档混合时为 true，不能据此推断是 OFD/PDF。使用 `HasPackageComparison()`、`HasTextComparison()` 判断是否包含包内或文字检查，避免通过 `PDF == nil` 推断是 OFD。相同画面保留基准缩略图，变化画面保存两侧预览与差异图；原生界面和 HTML 共用这些结果。
 
-图片与文档比较使用 `DocumentPairOptions.DocumentPage` 和 `DPI` 指定原始文档页码及渲染分辨率，零值默认第 1 页和 144 DPI。`NormalizeDocumentPairOptions` 可预先补全默认值并校验数值，页码范围 1–10000，DPI 范围 10–300；实际页码不存在时返回读取错误，不回退到其他页。这两个选项不改变文档之间或图片之间的比较规则。图片不缩放，文档按所选 DPI 渲染，按两侧实际像素尺寸判定尺寸变化，不将页码不同当作移动页面。文档跳过文字提取、包内文件和结构比较，结论仅覆盖所选页画面与像素尺寸。
+图片与文档比较使用 `DocumentPairOptions.DocumentPage` 和 `DPI` 指定原始文档页码及渲染分辨率，零值默认第 1 页和 144 DPI。`NormalizeDocumentPairOptions` 可预先补全默认值并校验数值，页码范围 1–10000，DPI 范围 10–300；实际页码不存在时返回读取错误，不回退到其他页。`DocumentPage` 不改变文档之间的选页；`DPI` 同时用于文档之间的画面对比。图片不缩放，文档按所选 DPI 渲染，按两侧实际像素尺寸判定尺寸变化，不将页码不同当作移动页面。文档跳过文字提取、包内文件和结构比较，结论仅覆盖所选页画面与像素尺寸。
 
 混合报告的 `Image.DocumentInput`（JSON `document_input`）从 1 开始标识文档一侧，`Image.DocumentPage`（`document_page`）保存原始全局页码，`Options.DPI` 保存实际文档渲染 DPI。文档输入仅将所选页标为 `Selected`，页面列表和 `PageChange.Before`／`After` 保留原始页码，渲染页同时保留毫米和实际像素尺寸。涉及 PDF 时，`Report.PDF` 记录实际后端，`TextNormalization` 为 `not_applicable`，没有结构结果；Poppler 只发现并调用 `pdftoppm`，不要求 `pdftotext`。环境记录实际文档渲染器、图片解码器及字体信息，工具失败不自动切换后端。含图片的 HTML 不提供文字、结构、页映射或忽略区域编辑器。
 

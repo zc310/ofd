@@ -58,19 +58,22 @@ type Options struct {
 	// ImageWriter 可将每张 PNG 写入外部存储并返回相对图片 URL。
 	// 返回地址必须为安全的相对路径；零值将图片以 base64 内嵌。
 	// 外部图片的创建和失败清理由调用方负责，写入错误会终止比较。
-	ImageWriter      func([]byte) (string, error) `json:"-"`
-	images           *imageStore
-	dataBudget       *byteBudget
-	previews         bool
-	previewUnchanged bool
-	pagesOnly        bool
-	visualOnly       bool
-	progress         func(PDFProgress)
+	ImageWriter       func([]byte) (string, error) `json:"-"`
+	images            *imageStore
+	dataBudget        *byteBudget
+	previews          bool
+	previewUnchanged  bool
+	pagesOnly         bool
+	visualOnly        bool
+	progress          func(PDFProgress)
+	documentSelection *DocumentPageSelection
 }
 
 // Report 记录各目标相对 Inputs[Baseline-1] 的差异。报告中的输入和页面序号
 // 从 1 开始；页面或文件在一侧不存在时，省略对应字段。
 type Report struct {
+	// PageSelection 非空时结论只覆盖两侧指定页的文字和画面，不包含整包或结构检查。
+	PageSelection *DocumentPageSelection `json:"page_selection,omitempty"`
 	// Text 非空表示全文文字比较，结论仅覆盖所选规则下的解码或提取文字。
 	Text *TextSettings `json:"text,omitempty"`
 	// Image 非空表示至少一侧为图片，仅比较画面像素和尺寸，不检查文字或文档结构。
@@ -133,14 +136,14 @@ type Page struct {
 	Text           string  `json:"text"`
 	ContentSHA256  string  `json:"content_sha256"`
 	Rotation       int     `json:"rotation,omitempty"`
-	// Selected 标记是否属于 Options.Pages。未选中的页面只保留序号，
+	// Selected 标记是否属于 Options.Pages 或 DocumentPair 的单侧选页范围。未选页只保留序号，
 	// 不提取文字、尺寸或内容摘要，也不参与配对和渲染。
 	Selected bool `json:"selected"`
 }
 
 // HasPackageComparison 表示报告是否检查了 OFD 包内文件和 XML。
 func (r *Report) HasPackageComparison() bool {
-	return r.Text == nil && r.Image == nil && r.PDF == nil && !r.CrossFormat
+	return r.Text == nil && r.Image == nil && r.PDF == nil && !r.CrossFormat && r.PageSelection == nil
 }
 
 // HasTextComparison 表示报告是否比较全文或提取文字；原始图片没有文字提取或 OCR。

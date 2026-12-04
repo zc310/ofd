@@ -2,7 +2,18 @@
 
 Linux 的窗口、任务栏和“关于”使用同一份 [SVG 图标](share/io.github.zc310.pagediff.svg)，窗口管理器使用启动时生成的 PNG。安装包将 SVG 放到 `/usr/share/icons/hicolor/scalable/apps/io.github.zc310.pagediff.svg`，菜单入口为 `/usr/share/applications/io.github.zc310.pagediff.desktop`，中文名称为「文档与图片对比」。应用 ID 和窗口类别统一使用 `io.github.zc310.pagediff`，用于桌面关联启动菜单和任务栏。
 
-在 Linux、Windows 和 macOS 桌面比较 TXT 文本、OFD/PDF 文档或 PNG/JPEG/WebP 图片，支持文本之间、文本与文档、文档之间、图片之间，以及图片与文档指定页之间的双向比较。文档之间按页序配对，在 144 DPI 下比较画面；图片保持原始像素。窗口与报告全部使用 MyGo 原生界面，不加载系统 WebView。窗口直接读取比较结果，点击导出时才从同一份结果生成离线 HTML。
+在 Linux、Windows 和 macOS 桌面比较 TXT 文本、OFD/PDF 文档或 PNG/JPEG/WebP 图片，支持文本之间、文本与文档、文档之间、图片之间，以及图片与文档指定页之间的双向比较。文档之间默认整篇按页序配对，在 144 DPI 下比较画面，也可选择两侧页范围或指定页对；图片保持原始像素。窗口与报告全部使用 MyGo 原生界面，不加载系统 WebView。窗口直接读取比较结果，点击导出时才从同一份结果生成离线 HTML。
+
+两份输入都是 PDF/OFD 时，左右文件之间的交换图标下方提供「比较设置」图标，悬停可查看名称和当前条件：
+
+- 「整份文档」保留原有检查：OFD 包内文件/XML、PDF 内部结构，以及页面文字和画面；跨格式仍只比较页面。
+- 「页范围」分别填写「基准页范围」「对比页范围」，支持 `1-10,15,20-25`，留空表示该侧全部页面。范围按原始页码排序、去重后依次配对，例如 `10-20` 对 `12-22` 为 `10↔12、11↔13……`。数量不同时，多出的选中页列为新增或删除，未选页不参与。
+- 「指定页对」逐行填写两侧原始页码，可添加、删除；只比较列出的页对，不自动补配其他页面。两侧各自的页码不能重复。交换文件时同时交换范围和页对方向。
+- 文档渲染 DPI 可设为 10–300，默认 144。设置弹层在后台读取两侧总页数，显示实际比较数量和前 8 组对应关系；越界、重复、无效范围或未填完的页对会报错。开始时按本次独立快照重新校验。
+
+页范围和指定页对只提取、渲染选中页面，并比较文字、可见尺寸和画面，跳过整包文件、XML 和 PDF 内部结构；报告明确记录这项范围。主动指定的对应关系不因两侧原始页码不同而标为移动。修改设置只更新待比较条件，旧报告继续显示和导出；失败或取消保留旧结果。「新一组」恢复整篇、144 DPI。
+
+选页可减少累计渲染像素、预览和报告体积，但原文件仍受单份 512 MiB、10000 页以及解析器资源限制。单页像素超限时降低 DPI；累计像素或预览超限时缩小页范围。选页不能绕过文件加载限制，程序不会自动降低 DPI 或跳过页面。
 
 TXT 全文比较支持 `.txt`（扩展名不区分大小写），默认使用「严格」规则：按行对齐、显示双方原始行号，并在修改行内按 Unicode 字符标出增删内容。连续相同行超过 8 行时默认保留首尾各 3 行上下文，中间可以展开；支持上一处／下一处连续差异导航、选择复制、复制任一侧全文和离线 HTML。`↵` 表示换行，复制全文不包含行号或标记。严格规则只去掉文件开头的编码 BOM，并将 CRLF、CR、LF 统一为 LF；空格、大小写、标点、空行和末尾换行均参与比较。
 
@@ -46,6 +57,10 @@ go run ./cmd/pagediff
 go run ./cmd/pagediff -- before.pdf after.pdf
 go run ./cmd/pagediff -- before.ofd after.ofd
 go run ./cmd/pagediff -- before.ofd after.pdf
+# 两侧独立选页，按选中页顺序配对；只比较这些页的文字和画面
+go run ./cmd/pagediff --pages-before 10-20 --pages-after 12-22 --dpi 96 -- before.pdf after.ofd
+# 严格只比较指定的两对原始页面
+go run ./cmd/pagediff --page-pairs 2:5,3:6 --dpi 72 -- before.ofd after.pdf
 go run ./cmd/pagediff -- before.png after.jpg
 go run ./cmd/pagediff -- before.webp after.png
 go run ./cmd/pagediff -- before.txt after.txt
@@ -53,7 +68,7 @@ go run ./cmd/pagediff --encoding-before gb18030 --encoding-after utf-8 -- before
 go run ./cmd/pagediff -- manuscript.txt published.pdf
 go run ./cmd/pagediff --text-pages 2-3 --text-mode content -- published.ofd manuscript.txt
 go run ./cmd/pagediff --text-mode strict --encoding-before gb18030 -- manuscript.txt published.pdf
-# 选页与 DPI 仅用于图片与文档混合比较，选项放在文件名前
+# --page 仅用于图片与文档混合比较，选项放在文件名前
 go run ./cmd/pagediff --page 2 --dpi 144 -- reference.png actual.pdf
 go run ./cmd/pagediff --page 3 --dpi 96 -- reference.ofd actual.jpg
 go run ./cmd/pagediff --page 2 --dpi 144 -- reference.webp actual.pdf
@@ -138,7 +153,7 @@ sudo dnf install ./pagediff-版本-1.x86_64.rpm
 
 再次选择文件时，文件选择框默认打开当前侧已选文件所在的目录；当前侧还没有文件时，使用另一侧文件的目录。两侧都没有文件时使用系统默认位置。
 
-页头的历史记录和关于按钮仅显示图标，悬停时显示文字提示。
+页头的交换、比较设置、重新比较任务列表和关于按钮仅显示图标，悬停时显示文字提示。较矮窗口的新一组和导出也收为图标，保留主比较按钮的文字，给审阅画面留出空间；当前选页及 DPI 显示在状态行。
 
 界面及离线 HTML 报告支持简体中文、繁体中文和英文，默认自动跟随系统首选语言；台湾、香港、澳门的中文语言设置自动匹配繁体中文，没有匹配语言时回退到简体中文。首页中间的欢迎区提供居中的「跟随系统 / 简体中文 / 繁體中文 / English」选项，页头和历史页不显示语言列表。手动选择立即生效，由 MyGo 保存并在下次启动时恢复；选择「跟随系统」清除手动选择。完成比较后可点「新一组」回到首页。导出使用点击导出时的界面语言，包括报告内离线交互提示；文档原文和文件名保持原样。
 
@@ -163,9 +178,11 @@ MYGO_LOCALE=zh-Hans go run ./cmd/pagediff
 
 结构视图中的 PDF 绘图指令和内部 XML 使用只读的行对齐差异视图，支持选择复制和展开相同行；结构字段与资源明细仍单独列出。
 
-成功比较后，「历史记录」在主窗口显示两份文件的绝对路径和最近比较时间，可点「返回对比」或按 Esc 返回报告。点击记录会重新读取当前文件并比较；文件不存在时需重新选择。相同顺序的文件对只保留最近一次记录，可在列表中删除。历史不保存报告，需要留存当时结果时请导出 HTML。Linux 记录保存在 `$XDG_DATA_HOME/zc310/pagediff/history.json`，未设置绝对路径时使用 `~/.local/share/zc310/pagediff/history.json`；macOS 使用 `~/Library/Application Support/zc310/pagediff/history.json`，Windows 使用 `%AppData%\zc310\pagediff\history.json`。
+成功比较后，可从首页或页头时钟图标打开「重新比较」任务列表，查看两份文件的绝对路径、最近成功时间及比较条件摘要；点「返回对比」或按 Esc 返回报告。每条任务保存实际使用的页范围或指定页对、DPI、PDF 后端，以及适用的文档页码、TXT 编码和文本规则。只保存成功比较的条件，编辑草稿、失败和取消不会更新记录。
 
-历史不保存文档页码、DPI、TXT 编码、文本规则或文字比较页范围；重开文件组时使用当前窗口里的条件。需要保留当时条件与结果时请导出 HTML。
+「重新比较」恢复该任务的原条件并读取最新文件；「调整后比较」恢复文件和条件，打开设置，点击「开始比较」后才运行。原先只比较前 5 页的任务不会自动改成整篇；文件更新导致页码越界时会报错，保留上次报告。同顺序文件与相同条件只更新时间，不同范围或条件分别保留；删除只移除该任务。旧记录标注「未记录比较条件」，只提供「设置后比较」：加载文件并恢复默认条件，确认设置后再开始。文件不存在时保持原会话并提示错误。
+
+历史不保存报告，需要留存当时结果时请导出 HTML。Linux 记录保存在 `$XDG_DATA_HOME/zc310/pagediff/history.json`，未设置绝对路径时使用 `~/.local/share/zc310/pagediff/history.json`；macOS 使用 `~/Library/Application Support/zc310/pagediff/history.json`，Windows 使用 `%AppData%\zc310\pagediff\history.json`。
 
 报告的“渲染环境”显示平台、Go 版本、实际渲染器版本和可用的构建提交信息。涉及 PDF 时记录所选后端实现版本，PDFium 使用 go-pdfium 模块版本标识；比较条件另列实际后端。系统安装 `fc-list` 时，还包含 Fontconfig 版本、可展开的字体家族／样式清单及 SHA-256。系统字体信息不可用时会注明原因。字体清单不等于页面实际使用记录，摘要不覆盖字体文件字节或匹配配置；复现时还应固定原始输入、字体文件和比较条件。
 

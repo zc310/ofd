@@ -98,6 +98,13 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 	if err != nil {
 		return nil, err
 	}
+	if options.documentSelection != nil {
+		for _, r := range ranges {
+			if r.Last > count {
+				return nil, fmt.Errorf("%w: 页范围 %q 超过实际总页数 %d", ErrDocumentSelection, options.Pages, count)
+			}
+		}
+	}
 	for number := 1; number <= count; number++ {
 		page := Page{Number: number, Document: 1, PageInDocument: number}
 		if pageSelected(ranges, number) {
@@ -189,6 +196,9 @@ func inspectPDFSnapshot(ctx context.Context, s *snapshot) error {
 	for number := 1; number <= doc.PageCount; number++ {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if s.pdf.options.documentSelection != nil && !pageSelected(ranges, number) {
+			continue
 		}
 		_, _, attrs, err := doc.PageDict(ctx, number, false)
 		if err != nil {

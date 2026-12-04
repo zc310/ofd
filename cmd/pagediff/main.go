@@ -33,6 +33,9 @@ func command(args []string, out, diagnostics io.Writer, start func([]string, com
 	encodingAfter := flags.String("encoding-after", "auto", "")
 	textMode := flags.String("text-mode", "", "")
 	textPages := flags.String("text-pages", "", "")
+	beforePages := flags.String("pages-before", "", "")
+	afterPages := flags.String("pages-after", "", "")
+	pagePairs := flags.String("page-pairs", "", "")
 	if err := flags.Parse(args); err != nil {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
@@ -47,18 +50,45 @@ func command(args []string, out, diagnostics io.Writer, start func([]string, com
 	}
 	paths := flags.Args()
 	invalid := len(paths) != 0 && len(paths) != 2
+	var rangesSet, pairsSet bool
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "pages-before" || f.Name == "pages-after" {
+			rangesSet = true
+		}
+		if f.Name == "page-pairs" {
+			pairsSet = true
+		}
+	})
+	var selection *compare.DocumentPageSelection
+	if rangesSet {
+		selection = &compare.DocumentPageSelection{Mode: "ranges", Pages: [2]string{*beforePages, *afterPages}}
+	}
+	if pairsSet {
+		selection = &compare.DocumentPageSelection{Mode: "pairs", Pairs: *pagePairs}
+		if rangesSet {
+			invalid = true
+		}
+	}
 	if *page < 1 || *dpi < 10 || math.IsNaN(*dpi) || math.IsInf(*dpi, 0) {
 		invalid = true
 	}
 	selected, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{
 		DocumentPage: *page, DPI: *dpi, TextEncodings: [2]string{*encodingBefore, *encodingAfter},
 		TextMode: *textMode, TextPages: *textPages,
+		PageSelection: selection,
 	})
 	if err != nil {
 		invalid = true
 	}
 	flags.Visit(func(f *flag.Flag) {
-		if (f.Name == "page" || f.Name == "dpi") && (len(paths) != 2 || !mixedImageInputs([2]string{paths[0], paths[1]})) {
+		if f.Name == "page" && (len(paths) != 2 || !mixedImageInputs([2]string{paths[0], paths[1]})) {
+			invalid = true
+		}
+		if f.Name == "dpi" && (len(paths) != 2 || (!mixedImageInputs([2]string{paths[0], paths[1]}) && !documentInputs([2]string{paths[0], paths[1]}))) {
+			invalid = true
+		}
+		if (f.Name == "pages-before" || f.Name == "pages-after" || f.Name == "page-pairs") &&
+			(len(paths) != 2 || !documentInputs([2]string{paths[0], paths[1]})) {
 			invalid = true
 		}
 		if f.Name == "encoding-before" && (len(paths) != 2 || !textFileName(paths[0])) {

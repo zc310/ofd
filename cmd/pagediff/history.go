@@ -12,8 +12,36 @@ import (
 )
 
 type historyEntry struct {
-	Paths [2]string `json:"paths"`
-	Time  time.Time `json:"time"`
+	Paths   [2]string       `json:"paths"`
+	Time    time.Time       `json:"time"`
+	Options *historyOptions `json:"options,omitempty"` // nil 表示旧记录未保存比较条件。
+}
+
+// 仅保存实际参与成功比较的选项；使用值字段，便于按文件和条件去重。
+type historyOptions struct {
+	PDFBackend    string    `json:"pdf_backend,omitempty"`
+	Mode          string    `json:"document_mode,omitempty"`
+	Pages         [2]string `json:"document_pages,omitzero"`
+	Pairs         string    `json:"page_pairs,omitempty"`
+	DPI           float64   `json:"dpi,omitempty"`
+	DocumentPage  int       `json:"document_page,omitempty"`
+	TextEncodings [2]string `json:"text_encodings,omitzero"`
+	TextMode      string    `json:"text_mode,omitempty"`
+	TextPages     string    `json:"text_pages,omitempty"`
+}
+
+type historyIdentity struct {
+	Paths      [2]string
+	Options    historyOptions
+	HasOptions bool
+}
+
+func (entry historyEntry) identity() historyIdentity {
+	id := historyIdentity{Paths: entry.Paths, HasOptions: entry.Options != nil}
+	if entry.Options != nil {
+		id.Options = *entry.Options
+	}
+	return id
 }
 
 // 使用锁和原子替换，避免多个窗口同时更新时丢失记录。
@@ -74,12 +102,12 @@ func loadHistory() ([]historyEntry, error) {
 	return withHistory(func(entries []historyEntry) ([]historyEntry, error) { return entries, nil }, false)
 }
 
-func recordHistory(paths [2]string, at time.Time) error {
+func recordHistory(entry historyEntry) error {
 	_, err := withHistory(func(entries []historyEntry) ([]historyEntry, error) {
-		result := []historyEntry{{Paths: paths, Time: at}}
-		for _, entry := range entries {
-			if entry.Paths != paths {
-				result = append(result, entry)
+		result := []historyEntry{entry}
+		for _, previous := range entries {
+			if previous.identity() != entry.identity() {
+				result = append(result, previous)
 			}
 		}
 		return result, nil
@@ -87,12 +115,12 @@ func recordHistory(paths [2]string, at time.Time) error {
 	return err
 }
 
-func removeHistory(paths [2]string) ([]historyEntry, error) {
+func removeHistory(entry historyEntry) ([]historyEntry, error) {
 	return withHistory(func(entries []historyEntry) ([]historyEntry, error) {
 		result := make([]historyEntry, 0, len(entries))
-		for _, entry := range entries {
-			if entry.Paths != paths {
-				result = append(result, entry)
+		for _, previous := range entries {
+			if previous.identity() != entry.identity() {
+				result = append(result, previous)
 			}
 		}
 		return result, nil

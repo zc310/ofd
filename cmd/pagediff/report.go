@@ -429,6 +429,9 @@ func (v *nativeReport) drawVerdict(c *ui.Context) {
 		status, statusLabel = "modified", tr("differences")
 	}
 	reportSurfaceCard(c).Padding(24).Children(func() {
+		if report.PageSelection != nil {
+			reportCareNote(c, tr("documentSelectionNote"))
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(12).Children(func() {
 			ui.Text(c, reportVerdict(report)).FontSize(28).Bold().Wrap().Balance()
 			ui.Row(c).Grow(1)
@@ -553,7 +556,7 @@ func (v *nativeReport) drawInputs(c *ui.Context) {
 				ui.Text(c, fmt.Sprintf("%d / %d", len(input.Pages), selectedPages(input))).FontSize(13)
 			case 4:
 				text := tr("packageFileCount", "count", len(input.Files))
-				if report.PDF != nil {
+				if report.PDF != nil || report.PageSelection != nil {
 					text = shortHash(input.SHA256)
 				} else if report.CrossFormat {
 					text = tr("crossFormat")
@@ -643,6 +646,24 @@ func (v *nativeReport) drawConditions(c *ui.Context) {
 			{tr("visualComparison"), visual},
 		}
 		switch {
+		case report.PageSelection != nil:
+			selection := report.PageSelection
+			before, after := selection.Pages[0], selection.Pages[1]
+			if before == "" {
+				before = tr("allPages")
+			}
+			if after == "" {
+				after = tr("allPages")
+			}
+			rows = append(rows[:0], [2]string{tr("comparisonScope"), tr("documentSelectionNote")},
+				[2]string{tr("visualComparison"), visual})
+			if selection.Mode == "pairs" {
+				rows = append(rows, [2]string{tr("documentPairs"), selection.Pairs})
+			} else {
+				rows = append(rows, [2]string{tr("documentBeforePages"), before},
+					[2]string{tr("documentAfterPages"), after},
+					[2]string{tr("pageMatching"), tr("numberMatch")})
+			}
 		case report.Image != nil:
 			rows = append(rows[:0],
 				[2]string{tr("comparisonScope"), tr("imageScope")},
@@ -889,7 +910,7 @@ func reportVerdict(report *compare.Report) string {
 	if !result.Equal {
 		return tr("packageChanged")
 	}
-	if report.CrossFormat {
+	if report.CrossFormat || report.PageSelection != nil {
 		return tr("selectedPagesEqual")
 	}
 	return tr("packageEqual")

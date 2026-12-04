@@ -11,7 +11,25 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 	if base.pdf != nil && base.pdf.structure != nil {
 		c.PDFStructure = &PDFStructureResult{Equal: true, FileBytesEqual: base.input.SHA256 == target.input.SHA256, DetailsHidden: len(base.pdf.options.IgnoreRegions) > 0}
 	}
-	pairs, err := matchPages(ctx, selectedPages(base.input.Pages, options.Pages), selectedPages(target.input.Pages, options.Pages), options)
+	var pairs []pagePairMatch
+	var err error
+	if options.documentSelection == nil {
+		pairs, err = matchPages(ctx, selectedPages(base.input.Pages, options.Pages), selectedPages(target.input.Pages, options.Pages), options)
+	} else {
+		var plan DocumentPagePlan
+		plan, err = PlanDocumentPages([2]int{len(base.input.Pages), len(target.input.Pages)}, options.documentSelection)
+		pairs = make([]pagePairMatch, 0, len(plan.Pairs))
+		for _, pair := range plan.Pairs {
+			method := "number"
+			if options.documentSelection.Mode == "pairs" {
+				method = "manual"
+			}
+			if pair.Before == 0 || pair.After == 0 {
+				method = "unmatched"
+			}
+			pairs = append(pairs, pagePairMatch{Before: pair.Before, After: pair.After, Info: PageMatchInfo{Method: method}})
+		}
+	}
 	if err != nil {
 		return c, err
 	}
@@ -111,7 +129,7 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 			c.Summary.PagesRemoved++
 		default:
 			a, b := base.input.Pages[p.Before-1], target.input.Pages[p.After-1]
-			p.Moved = p.Before != p.After
+			p.Moved = p.Before != p.After && options.documentSelection == nil
 			p.TextChanged = a.Text != b.Text
 			p.SizeChanged = a.Width != b.Width || a.Height != b.Height || a.Rotation != b.Rotation
 			if base.image != nil && target.image != nil {

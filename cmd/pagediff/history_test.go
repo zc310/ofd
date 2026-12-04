@@ -54,7 +54,7 @@ func TestHistoryPersistsAndUpdatesOrderedPairs(t *testing.T) {
 	reverse := [2]string{"/b.ofd", "/a.pdf"}
 	now := time.Now().UTC().Truncate(time.Second)
 	for _, pair := range [][2]string{first, reverse, first} {
-		if err := recordHistory(pair, now); err != nil {
+		if err := recordHistory(historyEntry{Paths: pair, Time: now, Options: &historyOptions{Mode: "all", DPI: 144}}); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(time.Second)
@@ -67,7 +67,7 @@ func TestHistoryPersistsAndUpdatesOrderedPairs(t *testing.T) {
 	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatalf("历史文件权限不正确：%v，%v", info, err)
 	}
-	entries, err = removeHistory(first)
+	entries, err = removeHistory(entries[0])
 	if err != nil || len(entries) != 1 || entries[0].Paths != reverse {
 		t.Fatalf("删除记录失败：%+v，%v", entries, err)
 	}
@@ -79,7 +79,7 @@ func TestHistoryConcurrentUpdatesAndCorruptFile(t *testing.T) {
 	errs := make(chan error, 2)
 	for _, pair := range [][2]string{{"/a.pdf", "/b.pdf"}, {"/c.pdf", "/d.pdf"}} {
 		wg.Go(func() {
-			errs <- recordHistory(pair, time.Now())
+			errs <- recordHistory(historyEntry{Paths: pair, Time: time.Now(), Options: &historyOptions{Mode: "all", DPI: 144}})
 		})
 	}
 	wg.Wait()
@@ -97,7 +97,7 @@ func TestHistoryConcurrentUpdatesAndCorruptFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordHistory([2]string{"/e.pdf", "/f.pdf"}, time.Now()); err == nil {
+	if err := recordHistory(historyEntry{Paths: [2]string{"/e.pdf", "/f.pdf"}, Time: time.Now()}); err == nil {
 		t.Fatal("损坏的历史文件不应被覆盖")
 	}
 	data, err := os.ReadFile(path)

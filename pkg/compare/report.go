@@ -122,11 +122,23 @@ func (v reportView) writeText(w io.Writer) error {
 	} else {
 		fmt.Fprintf(&b, "%s\n", title)
 	}
-	fmt.Fprintf(&b, "基准：%d · %s\n视觉对比：%v；页面匹配：%s\n", r.Baseline, r.Inputs[r.Baseline-1].Name, r.Options.Visual, r.Options.PageMatch)
+	matching := r.Options.PageMatch
+	if r.PageSelection != nil && r.PageSelection.Mode == "pairs" {
+		matching = v.localizer.Message("documentPairs", nil)
+	}
+	fmt.Fprintf(&b, "基准：%d · %s\n视觉对比：%v；页面匹配：%s\n", r.Baseline, r.Inputs[r.Baseline-1].Name, r.Options.Visual, matching)
 	if r.PDF != nil {
 		fmt.Fprintf(&b, "PDF 后端：%s\n", r.PDF.Backend)
 	}
 	switch {
+	case r.PageSelection != nil:
+		fmt.Fprintln(&b, v.localizer.Message("documentSelectionNote", nil))
+		if r.PageSelection.Mode == "pairs" {
+			fmt.Fprintf(&b, "指定页对：%s\n", r.PageSelection.Pairs)
+		} else {
+			fmt.Fprintf(&b, "基准页范围：%s；对比页范围：%s\n", pageScope(r.PageSelection.Pages[0]), pageScope(r.PageSelection.Pages[1]))
+		}
+		fmt.Fprintf(&b, "渲染：%g DPI\n", r.Options.DPI)
 	case r.Image != nil:
 		fmt.Fprintln(&b, "按原始像素、左上角对齐、白底合成后比较尺寸与画面；不缩放、不提取文字或比较结构。")
 		if r.Image.DocumentInput != 0 {

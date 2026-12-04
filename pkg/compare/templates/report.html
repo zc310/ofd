@@ -11,11 +11,15 @@
   <h1>{{title}}</h1>
   <div>{{msg "before"}} {{.Baseline}} · {{(input .Baseline).Name}}</div>
   {{if .Image}}<small>{{msg "tool"}} {{.ToolVersion}} · {{msg "imageSettings" "tolerance" .Options.PixelTolerance}}</small>{{else}}
-  <small>{{msg "tool"}} {{.ToolVersion}} · {{msg "pageMatching"}} {{.Options.PageMatch}} · {{msg "pageScope"}} {{scope .Options.Pages}} ·
+   <small>{{msg "tool"}} {{.ToolVersion}} · {{msg "pageMatching"}} {{if and .PageSelection (eq .PageSelection.Mode "pairs")}}{{msg "documentPairs"}}{{else}}{{.Options.PageMatch}}{{end}} · {{if not .PageSelection}}{{msg "pageScope"}} {{scope .Options.Pages}} ·{{end}}
     {{if .Options.Visual}}{{msg "visualSettings" "dpi" .Options.DPI "tolerance" .Options.PixelTolerance}}{{else}}{{msg "visualDisabled"}}{{end}}
   </small>{{end}}
   {{if .Image}}{{if .Image.DocumentInput}}<div class="image-document-settings">{{msg "documentPage"}}: {{.Image.DocumentPage}} · {{msg "renderDPI"}}: {{.Options.DPI}} DPI · {{(input .Image.DocumentInput).Name}}</div>{{end}}{{end}}
   {{if .Options.PageMap}}<div>{{msg "manualMap" "map" .Options.PageMap}}</div>{{end}}
+  {{with .PageSelection}}<div class="document-page-selection">
+    {{if eq .Mode "pairs"}}{{msg "documentPairs"}}: {{.Pairs}}{{else}}{{msg "documentBeforePages"}}: {{scope (index .Pages 0)}} · {{msg "documentAfterPages"}}: {{scope (index .Pages 1)}}{{end}}
+    <p>{{msg "documentSelectionNote"}}</p>
+  </div>{{end}}
   {{if and .PDF (not .Image)}}<div>{{msg "pdfMode"}}: {{if eq .PDF.Profile "review"}}{{msg "reviewMode"}}{{else}}{{msg "regressionMode"}}{{end}}</div>{{end}}
   {{if .PDF}}<div>{{msg "pdfBackend"}}: {{.PDF.Backend}}</div>{{end}}
 </header>
@@ -27,7 +31,7 @@
     {{if .PDFStructure}}{{if not .PDFStructure.FileBytesEqual}}{{if not .PDFStructure.CreationDateOnly}}{{msg "fileBytesDifferent"}}{{end}}{{end}}{{end}}
     {{with .PDFStructure}}{{with .CreationDateOnly}}{{template "dateChange" .}}{{end}}{{end}}
   </section>{{end}}{{end}}
-  {{if and (or .Image (not .PDF)) (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}<section class="pdf-verdict"><h2>{{if $.Image}}{{if .Equal}}{{msg "imagesEqual"}}{{else}}{{msg "imagesDifferent"}}{{end}}{{else if not .PagesEqual}}{{msg "pageDifferences"}}{{else if not .Equal}}{{msg "packageChanged"}}{{else if $.CrossFormat}}{{msg "selectedPagesEqual"}}{{else}}{{msg "packageEqual"}}{{end}}</h2></section>{{end}}{{end}}
+   {{if and (or .Image (not .PDF)) (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}<section class="pdf-verdict"><h2>{{if $.Image}}{{if .Equal}}{{msg "imagesEqual"}}{{else}}{{msg "imagesDifferent"}}{{end}}{{else if not .PagesEqual}}{{msg "pageDifferences"}}{{else if not .Equal}}{{msg "packageChanged"}}{{else if or $.CrossFormat $.PageSelection}}{{msg "selectedPagesEqual"}}{{else}}{{msg "packageEqual"}}{{end}}</h2></section>{{end}}{{end}}
   <nav aria-label="{{msg "differenceNavigation"}}">
     <label>{{msg "target"}} <select id="target">{{range .Comparisons}}<option value="target-{{.Target}}">{{(input .Target).Name}}</option>{{end}}</select></label>
     <label {{if .Image}}hidden{{end}}><input id="changed-only" type="checkbox" {{if not .Image}}checked{{end}}>{{msg "changedOnly"}}</label>
@@ -42,10 +46,11 @@
       <thead><tr><th>{{msg "file"}}</th><th>{{msg "size"}}</th><th>{{msg "type"}}</th><th>{{msg "dimensions"}}</th><th>SHA-256</th></tr></thead>
       <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Format}}</td><td>{{range .Pages}}{{if .Selected}}{{.PixelWidth}} × {{.PixelHeight}} px{{end}}{{end}}</td><td><code>{{.SHA256}}</code></td></tr>{{end}}</tbody>
     </table><p>{{if .Image.DocumentInput}}{{msg "imageDocumentComparisonNote"}}{{else}}{{msg "imageComparisonNote"}}{{end}}</p>{{else}}<table>
-      <thead><tr><th>{{msg "file"}}</th><th>{{msg "size"}}</th><th>{{msg "documents"}}</th><th>{{msg "totalPagesSelected"}}</th>{{if not .CrossFormat}}<th>{{if .PDF}}SHA-256{{else}}{{msg "packageFiles"}}{{end}}</th>{{end}}</tr></thead>
-      <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Documents}}</td><td>{{len .Pages}} / {{selectedCount .}}</td>{{if not $.CrossFormat}}<td>{{if $.PDF}}<code>{{.SHA256}}</code>{{else}}{{len .Files}}{{end}}</td>{{end}}</tr>{{end}}</tbody>
+      <thead><tr><th>{{msg "file"}}</th><th>{{msg "size"}}</th><th>{{msg "documents"}}</th><th>{{msg "totalPagesSelected"}}</th>{{if not .CrossFormat}}<th>{{if or .PDF .PageSelection}}SHA-256{{else}}{{msg "packageFiles"}}{{end}}</th>{{end}}</tr></thead>
+      <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Documents}}</td><td>{{len .Pages}} / {{selectedCount .}}</td>{{if not $.CrossFormat}}<td>{{if or $.PDF $.PageSelection}}<code>{{.SHA256}}</code>{{else}}{{len .Files}}{{end}}</td>{{end}}</tr>{{end}}</tbody>
     </table>
-    {{if .CrossFormat}}<p>{{msg "crossComparisonNote"}}</p>
+     {{if .PageSelection}}<p>{{msg "documentSelectionNote"}}</p>
+     {{else if .CrossFormat}}<p>{{msg "crossComparisonNote"}}</p>
     {{else if .PDF}}<p class="muted">{{msg "pdfComparisonNote"}}</p>
     <details class="pdf-settings"><summary>{{msg "environmentIgnoreRules"}}</summary>
       {{if not .Environment}}
@@ -87,7 +92,7 @@
   <div class="comparison" id="target-{{.Target}}">
     <section>
       <h2>{{$target.Name}}</h2>
-      {{if not $.Image}}<p>{{if .Equal}}{{if or $.PDF $.CrossFormat}}{{msg "selectedPagesMatch"}}{{else}}{{msg "packagePagesMatch"}}{{end}}{{else}}{{msg "detectedDifferences"}}{{end}} · {{msg "selectedPages"}}: {{if .PagesEqual}}{{msg "unchanged"}}{{else}}{{msg "changed"}}{{end}}</p>{{end}}
+       {{if not $.Image}}<p>{{if .Equal}}{{if or $.PDF $.CrossFormat $.PageSelection}}{{msg "selectedPagesMatch"}}{{else}}{{msg "packagePagesMatch"}}{{end}}{{else}}{{msg "detectedDifferences"}}{{end}} · {{msg "selectedPages"}}: {{if .PagesEqual}}{{msg "unchanged"}}{{else}}{{msg "changed"}}{{end}}</p>{{end}}
       {{range coverageWarnings .}}<p class="coverage-warning" role="note">{{.}}</p>{{end}}
       {{$structure := .PDFStructure}}{{if .PDFStructure}}<p>{{msg "allChecks"}}: {{if and .Equal .PDFStructure.Equal}}{{msg "unchanged"}}{{else}}{{msg "changed"}}{{end}}</p>{{end}}
       {{with .PDFStructure}}<p>{{msg "fileBytes"}}: {{if .FileBytesEqual}}{{msg "unchanged"}}{{else}}{{msg "different"}}{{end}} · {{msg "pdfStructure"}}: {{if .Equal}}{{msg "unchanged"}}{{else}}{{msg "different"}}{{end}} · {{msg "structurePages" "count" .ChangedPages}}</p>
@@ -179,7 +184,7 @@
     </section>
     {{end}}<h2>{{if $.Image}}{{msg "imageReview"}}{{else}}{{msg "pageComparison"}}{{end}}</h2>
     {{if not $.Image}}<p class="muted">{{msg "matchingNote"}}</p>{{end}}
-    {{if and (not $.Image) (not $.CrossFormat)}}<section>
+    {{if and (not $.Image) (not $.CrossFormat) (not $.PageSelection)}}<section>
       <details class="page-map-editor" data-target="{{$targetNumber}}" data-target-pages="{{selectedNumbers $target}}" data-pages="{{$.Options.Pages}}">
         <summary>{{msg "pageMapEditor"}}</summary>
         <p>{{msg "before"}}: {{$base.Name}}<br>{{msg "target"}}: {{$target.Name}}</p>
@@ -203,7 +208,7 @@
         <p class="muted">{{msg "pageMapExportNote"}}</p>
       </details>
     </section>{{end}}
-    {{if and $.PDF (not $.CrossFormat)}}
+    {{if and $.PDF (not $.CrossFormat) (not $.PageSelection)}}
     <section>
       <details class="ignore-editor" data-target="{{$targetNumber}}">
         <summary>{{msg "ignoreEditor"}}</summary>
@@ -305,7 +310,7 @@
     {{end}}
   </div>
   {{end}}
-  <footer>{{if .Image}}{{if .Image.DocumentInput}}{{msg "imageDocumentComparisonNote"}}{{else}}{{msg "imageComparisonNote"}}{{end}}{{else if .CrossFormat}}{{msg "crossFooter"}}{{else if .PDF}}{{msg "pdfFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</footer>
+  <footer>{{if .PageSelection}}{{msg "documentSelectionNote"}}{{else if .Image}}{{if .Image.DocumentInput}}{{msg "imageDocumentComparisonNote"}}{{else}}{{msg "imageComparisonNote"}}{{end}}{{else if .CrossFormat}}{{msg "crossFooter"}}{{else if .PDF}}{{msg "pdfFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</footer>
 </main>
 <script>{{script}}</script>
 </body>

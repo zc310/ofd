@@ -18,22 +18,31 @@ import (
 
 // 窗口状态在主线程更新，耗时的比较和保存使用独立协程。
 type window struct {
-	session         Desktop
-	win             *mygo.Window
-	showAbout       bool
-	showHistory     bool
-	historyEntries  []historyEntry
-	historyStatus   message
-	icon            *ui.SVG
-	iconPNG         []byte
-	openWindowMenu  func(bounds ui.Rect, keyboard bool)
-	review          nativeReport
-	reportID        uint64
-	cancel          context.CancelFunc
-	cancelPick      context.CancelFunc
-	dialog, closing bool
-	status          message
-	backendNotice   message
+	session               Desktop
+	win                   *mygo.Window
+	showAbout             bool
+	showHistory           bool
+	historyEntries        []historyEntry
+	historyStatus         message
+	showHistorySettings   bool
+	reviewHistory         bool
+	historyOptionsMissing bool
+	icon                  *ui.SVG
+	iconPNG               []byte
+	openWindowMenu        func(bounds ui.Rect, keyboard bool)
+	showDocumentSettings  bool
+	pagePreviewCounts     [2]int
+	pagePreviewError      error
+	pagePreviewLoading    bool
+	pagePreviewJobs       int
+	cancelPagePreview     context.CancelFunc
+	review                nativeReport
+	reportID              uint64
+	cancel                context.CancelFunc
+	cancelPick            context.CancelFunc
+	dialog, closing       bool
+	status                message
+	backendNotice         message
 }
 
 func launch(paths []string, options compare.DocumentPairOptions) error {
@@ -49,6 +58,9 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 		return err
 	}
 	if err := w.session.setTextComparisonOptions(options.TextMode, options.TextPages); err != nil {
+		return err
+	}
+	if err := w.session.setDocumentOptions(options); err != nil {
 		return err
 	}
 	if len(paths) > 0 {
@@ -84,6 +96,11 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 			w.win.Invalidate()
 		})
 		w.win.OnClose(func(e *mygo.CloseEvent) {
+			if w.pagePreviewJobs > 0 {
+				e.PreventDefault()
+				w.closing = true
+			}
+			w.stopPagePreview()
 			if w.cancelPick != nil {
 				w.cancelPick()
 			}
@@ -150,6 +167,8 @@ func (w *window) draw(c *ui.Context) {
 	ui.Themed(c, reportTheme(c.Theme().Dark)).Fill().Children(func() {
 		w.drawContent(c)
 		w.drawAbout(c)
+		w.drawHistorySettings(c)
+		w.drawDocumentSettings(c)
 	})
 }
 
@@ -183,7 +202,7 @@ func (w *window) drawContent(c *ui.Context) {
 					})
 				})
 				ui.Row(c).Grow(1)
-				if !busy && w.headerAction(c, ui.Button(c, ""), kubai.FolderOpen(), tr("newComparison"), false, false).Clicked() {
+				if !busy && w.headerAction(c, ui.Button(c, ""), kubai.FolderOpen(), tr("newComparison"), false, false, compact).Clicked() {
 					w.newComparison()
 				}
 				if w.headerAction(c, ui.PrimaryButton(c, ""), kubai.RotateCw(), w.compareActionLabel(), busy || names[0] == "" || names[1] == "", true).Clicked() {
@@ -192,7 +211,7 @@ func (w *window) drawContent(c *ui.Context) {
 				if w.cancel != nil && w.headerAction(c, ui.Button(c, ""), kubai.CircleX(), tr("cancelComparison"), false, false).Clicked() {
 					w.cancel()
 				}
-				if w.headerAction(c, ui.Button(c, ""), kubai.FileDown(), tr("exportHTML"), busy || w.reportID == 0, false).Clicked() {
+				if w.headerAction(c, ui.Button(c, ""), kubai.FileDown(), tr("exportHTML"), busy || w.reportID == 0, false, compact).Clicked() {
 					w.export()
 				}
 				if w.headerAction(c, ui.Button(c, ""), kubai.History(), tr("history"), busy, false, true).Clicked() {
@@ -205,11 +224,20 @@ func (w *window) drawContent(c *ui.Context) {
 			ui.Row(c).FillWidth().Padding(0, 16).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 				for i, role := range []string{tr("baseline"), tr("target")} {
 					if i == 1 {
-						if w.headerAction(c, ui.Button(c, ""), kubai.ArrowLeftRight(), tr("swap"), busy || names == [2]string{}, false).Clicked() {
-							if err := w.session.Swap(); err == nil {
-								w.inputsReady()
+						ui.Column(c).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
+							button := w.headerAction(c, ui.Button(c, ""), kubai.ArrowLeftRight(), tr("swap"), busy || names == [2]string{}, false, true)
+							if documentInputs(names) {
+								button.Size(34, 26).Padding(3, 8)
 							}
-						}
+							if button.Clicked() {
+								if err := w.session.Swap(); err == nil {
+									w.inputsReady()
+								}
+							}
+							if documentInputs(names) {
+								w.drawDocumentSettingsButton(c, busy)
+							}
+						})
 					}
 					name := names[i]
 					if name == "" {
@@ -253,6 +281,9 @@ func (w *window) drawContent(c *ui.Context) {
 			}
 			if w.backendNotice != nil && !standaloneInputs(names) {
 				message = w.backendNotice() + " " + message
+			}
+			if documentInputs(names) {
+				message += " · " + documentOptionsSummary(w.session.documentOptions())
 			}
 			status := ui.Text(c, message).Padding(0, 16).TextColor(reportHeaderMuted(dark))
 			if compact {
@@ -364,6 +395,8 @@ func (w *window) selectFiles(slot int, paths []string) {
 		w.status = errorMessage(err)
 		return
 	}
+	w.stopPagePreview()
+	w.pagePreviewCounts = [2]int{}
 	w.showHistory = false
 	w.inputsReady()
 }
@@ -393,6 +426,10 @@ func (w *window) newComparison() {
 		return
 	}
 	w.clearReport()
+	w.stopPagePreview()
+	w.showDocumentSettings = false
+	w.showHistorySettings, w.reviewHistory, w.historyOptionsMissing = false, false, false
+	w.pagePreviewCounts = [2]int{}
 	w.showHistory = false
 	w.status = msg("newInputs")
 }
@@ -436,7 +473,6 @@ func (w *window) start() {
 	}
 	w.showHistory = false
 	ctx, cancel := context.WithCancel(context.Background())
-	paths, pathErr := w.session.absolutePaths()
 	w.cancel = cancel
 	w.status = msg("preparing")
 	previous := w.reportID != 0
@@ -460,9 +496,10 @@ func (w *window) start() {
 		})
 		var historyErr error
 		if err == nil {
-			historyErr = pathErr
+			var entry historyEntry
+			entry, historyErr = w.session.completedHistory(id, time.Now())
 			if historyErr == nil {
-				historyErr = recordHistory(paths, time.Now())
+				historyErr = recordHistory(entry)
 			}
 		}
 		mygo.RunOnMain(func() {
