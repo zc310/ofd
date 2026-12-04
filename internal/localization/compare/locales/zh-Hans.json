@@ -65,6 +65,7 @@
   "stageTools": "检查 Poppler",
   "stagePDFium": "初始化 PDFium",
   "pdfBackend": "PDF 后端",
+  "pdfBackendAutoSelected": "未找到 Poppler 工具（{tools}），已自动选择内嵌 PDFium。",
   "stageSnapshot": "复制输入",
   "stageInspect": "读取文档信息",
   "stageText": "提取文字",

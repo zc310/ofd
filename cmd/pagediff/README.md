@@ -4,7 +4,7 @@ Linux 的窗口、任务栏和“关于”使用同一份 [SVG 图标](share/io.
 
 在 Linux、Windows 和 macOS 桌面比较 OFD 和 PDF。两侧可任意组合，按页序配对，在 144 DPI 下比较画面。窗口与报告全部使用 MyGo 原生界面，不加载系统 WebView。窗口直接读取比较结果，点击导出时才从同一份结果生成离线 HTML。
 
-页头的「PDF 后端」可选择 Poppler（默认）或 PDFium。PDFium 随程序内嵌，无需安装外部 PDF 工具；选择后同时用于 PDF 文字提取与渲染，一次比较固定后端，失败不会自动切换。比较期间不能修改选择。切换后端会将当前报告标为上次结果，点击「开始比较」才使用新后端重新计算；导出仍使用显示中的报告。
+页头的「PDF 后端」可选择 Poppler 或 PDFium。启动时优先选择 Poppler；若 PATH 中缺少 `pdftotext` 或 `pdftoppm`，自动选择内嵌 PDFium，并在状态栏提示缺少的工具。检测只检查工具路径，不执行工具。PDFium 随程序内嵌，无需安装外部 PDF 工具；选择后同时用于 PDF 文字提取与渲染，一次比较固定后端，失败不会自动切换。比较期间不能修改选择。手动选择后端后清除自动选择提示；切换后端会将当前报告标为上次结果，点击「开始比较」才使用新后端重新计算，导出仍使用显示中的报告。
 
 主窗口会记住上次关闭时的尺寸、位置及最大化或全屏状态，下次启动时恢复；如果保存的位置不在当前连接的显示器上，则使用默认窗口设置。
 
@@ -35,7 +35,7 @@ make GOOS=linux GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip
 
 ## Windows 和 macOS
 
-Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，解压后运行 `PageDiff/pagediff.exe`；也可使用对应的 `-setup.exe` 安装到当前用户目录并添加开始菜单快捷方式。不需要 Microsoft Edge WebView2 Runtime。使用默认后端比较 PDF 时需安装 Poppler，将包含 `pdftotext.exe` 和 `pdftoppm.exe` 的目录加入 PATH；也可在页头选择内嵌 PDFium。
+Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，解压后运行 `PageDiff/pagediff.exe`；也可使用对应的 `-setup.exe` 安装到当前用户目录并添加开始菜单快捷方式。不需要 Microsoft Edge WebView2 Runtime。未安装 Poppler 时启动后自动选择内嵌 PDFium；如需使用 Poppler，将包含 `pdftotext.exe` 和 `pdftoppm.exe` 的目录加入 PATH。
 
 macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。当前 Go 1.27 构建要求 macOS 13 或以上。界面使用 MyGo 原生绘制，不创建 WKWebView。默认后端比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH；也可选择内嵌 PDFium。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包采用本地 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证，下载后的首次启动仍可能受到 Gatekeeper 限制。
 
@@ -99,6 +99,8 @@ sudo dnf install ./pagediff-版本-1.x86_64.rpm
 
 ## 使用
 
+页头的历史记录和关于按钮仅显示图标，悬停时显示文字提示。
+
 界面支持简体中文和英文，默认自动跟随系统首选语言；没有匹配语言时回退到简体中文。首页中间的欢迎区提供居中的「跟随系统 / 简体中文 / English」选项，页头和历史页不显示语言列表。手动选择立即生效，由 MyGo 保存并在下次启动时恢复；选择「跟随系统」清除手动选择。完成比较后可点「新一组」回到首页。
 
 原生界面与 HTML 导出共用 MyGo i18n 消息目录。导出使用点击导出时的界面语言，无需重新比较；HTML 正文、按钮及离线交互提示均使用该语言，之后切换界面语言不改变已有导出文件。文档原文、文件名、XML、字体名称及底层工具原始诊断保留原样。
@@ -112,7 +114,7 @@ MYGO_LOCALE=zh-Hans go run ./cmd/pagediff
 
 翻译资源统一位于 [`internal/localization/compare/locales`](../../internal/localization/compare/locales)，采用 ICU MessageFormat。桌面与报告直接复用 MyGo `i18n.Catalog`；新增或修改消息时同步维护两个 JSON 的键和占位参数。运行 `go test ./internal/localization/compare ./cmd/pagediff ./pkg/compare` 检查消息完整性、语言切换、导出与离线交互。
 
-1. 同时拖入两份 OFD 或 PDF，或点击「基准版」「对比版」分别选择文件。选齐后点击「开始比较」；选择、替换或交换文件不会立即运行比较。比较另一组文件时，可直接依次替换两侧，或点「新一组」清空文件和报告后重新选择。文件更换后仍显示并可导出上次成功的报告，页头会注明「当前显示上次比较结果」；完成新比较后才替换报告。同一组文件更新内容后点击「重新比较」。涉及 PDF 时按页头所选后端处理，默认 Poppler，也可选择 PDFium。命令行启动时传入两份文件会直接开始比较。
+1. 同时拖入两份 OFD 或 PDF，或点击「基准版」「对比版」分别选择文件。选齐后点击「开始比较」；选择、替换或交换文件不会立即运行比较。比较另一组文件时，可直接依次替换两侧，或点「新一组」清空文件和报告后重新选择。文件更换后仍显示并可导出上次成功的报告，页头会注明「当前显示上次比较结果」；完成新比较后才替换报告。同一组文件更新内容后点击「重新比较」。涉及 PDF 时按页头所选后端处理，启动时优先 Poppler，缺少工具则自动选择 PDFium，也可手动选择。命令行启动时传入两份文件会直接开始比较。
 2. 先看「概况」的结论，再点「下一处差异」、从概况中的「页面清单」打开页对，或通过顶部页选择框跳转。「只看变化页面」可筛选页面；同一页通过「画面」「文字」「结构」切换。画面支持并排、叠加、差异图、同步缩放与拖动；点击变化框或使用差异导航可定位并放大局部。Ctrl＋滚轮或触控板捏合缩放，滚动与拖动平移。画面一致时显示一张基准缩略图。文字左右对照显示删除和新增内容，可分别选择复制；OFD 的文件、资源与 XML 对照在「内部文件」中查看。较矮窗口自动收紧页头与页面工具区，变化区域使用顶部「上一处差异」「下一处差异」导航。
 3. 点「导出 HTML 报告」，发送保存的 `.html` 文件。收件人用浏览器离线打开即可复核。报告包含双方文件名、比较条件、文字和预览图。
 

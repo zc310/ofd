@@ -65,6 +65,7 @@
   "stageTools": "Checking Poppler",
   "stagePDFium": "Initializing PDFium",
   "pdfBackend": "PDF backend",
+  "pdfBackendAutoSelected": "Poppler tools not found ({tools}); automatically selected embedded PDFium.",
   "stageSnapshot": "Copying inputs",
   "stageInspect": "Reading document information",
   "stageText": "Extracting text",

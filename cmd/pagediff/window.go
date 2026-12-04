@@ -32,6 +32,7 @@ type window struct {
 	cancelPick      context.CancelFunc
 	dialog, closing bool
 	status          message
+	backendNotice   message
 }
 
 func launch(paths []string) error {
@@ -48,6 +49,7 @@ func launch(paths []string) error {
 	}
 	mygo.App.SetName("zc310.PageDiff")
 	return runDesktop(func() {
+		w.detectPDFBackend()
 		w.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("appTitle"), Width: 840, Height: 870, MinWidth: 780, MinHeight: 480, StateKey: "pagediff-main", TitleBarStyle: mygo.TitleBarHidden, Content: ui.View(w.draw)})
 		mygo.App.OnLocaleChanged(func(string) {
 			w.win.SetTitle(tr("appTitle"))
@@ -89,7 +91,7 @@ func iconButton(c *ui.Context, button ui.Element, icon *kubai.Icon, label string
 	})
 }
 
-func (w *window) headerAction(c *ui.Context, button ui.Element, icon *kubai.Icon, label string, disabled, primary bool, compactIcon ...bool) ui.Element {
+func (w *window) headerAction(c *ui.Context, button ui.Element, icon *kubai.Icon, label string, disabled, primary bool, iconOnly ...bool) ui.Element {
 	dark := c.Theme().Dark
 	button = button.Label(label).Tooltip(label).Disabled(disabled).Padding(6, 10)
 	if !primary {
@@ -102,7 +104,7 @@ func (w *window) headerAction(c *ui.Context, button ui.Element, icon *kubai.Icon
 	}
 	return button.Children(func() {
 		icon.View(c, kubai.Options{Size: 17, Color: color, NoShadow: true, Still: true, Hovered: !disabled && button.Hovered()})
-		if !compactReport(c) || len(compactIcon) == 0 || !compactIcon[0] {
+		if len(iconOnly) == 0 || !iconOnly[0] {
 			ui.Text(c, label).SingleLine()
 		}
 	})
@@ -209,6 +211,7 @@ func (w *window) drawContent(c *ui.Context) {
 						if err := w.session.setPDFBackend([]string{"poppler", "pdfium"}[selected]); err != nil {
 							w.status = errorMessage(err)
 						} else {
+							w.backendNotice = nil
 							w.inputsReady()
 						}
 					}
@@ -220,6 +223,9 @@ func (w *window) drawContent(c *ui.Context) {
 			}
 			if w.reportID != 0 && !w.session.reportMatchesInputs() {
 				message = tr("previousResult", "message", message)
+			}
+			if w.backendNotice != nil {
+				message = w.backendNotice() + " " + message
 			}
 			status := ui.Text(c, message).Padding(0, 16).TextColor(reportHeaderMuted(dark))
 			if compact {
