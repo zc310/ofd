@@ -26,6 +26,7 @@ type window struct {
 	historyStatus   message
 	icon            *ui.SVG
 	iconPNG         []byte
+	openWindowMenu  func(bounds ui.Rect, keyboard bool)
 	review          nativeReport
 	reportID        uint64
 	cancel          context.CancelFunc
@@ -60,6 +61,11 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 	return runDesktop(func() {
 		w.detectPDFBackend()
 		w.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("appTitle"), Width: 840, Height: 870, MinWidth: 780, MinHeight: 480, StateKey: "pagediff-main", TitleBarStyle: mygo.TitleBarHidden, Content: ui.View(w.draw)})
+		w.openWindowMenu = func(bounds ui.Rect, keyboard bool) {
+			win := w.win
+			// 菜单可能运行原生事件循环，等本帧绘制结束后再交回主线程。
+			go mygo.RunOnMain(func() { popupWindowMenu(win, bounds, keyboard) })
+		}
 		mygo.App.OnLocaleChanged(func(string) {
 			w.win.SetTitle(tr("appTitle"))
 		})
@@ -167,11 +173,14 @@ func (w *window) drawContent(c *ui.Context) {
 			bar := c.TitleBar()
 			ui.Row(c).FillWidth().MinHeight(max(bar.Height, 32)).Padding(padding, max(16, bar.Right), 0, max(16, bar.Left)).
 				AlignItems(ui.Center).Wrap().Gap(10).DragWindow().Children(func() {
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "PageDiff").FontSize(25).Bold().TextColor(reportHeaderText(dark))
-					if !compact {
-						ui.Text(c, tr("appTitle")).FontSize(12).TextColor(reportHeaderMuted(dark))
-					}
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
+					w.drawWindowIcon(c)
+					ui.Column(c).Gap(1).Children(func() {
+						ui.Text(c, "PageDiff").FontSize(25).Bold().TextColor(reportHeaderText(dark))
+						if !compact {
+							ui.Text(c, tr("appTitle")).FontSize(12).TextColor(reportHeaderMuted(dark))
+						}
+					})
 				})
 				ui.Row(c).Grow(1)
 				if !busy && w.headerAction(c, ui.Button(c, ""), kubai.FolderOpen(), tr("newComparison"), false, false).Clicked() {

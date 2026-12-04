@@ -28,6 +28,7 @@ func (w *window) drawHistory(c *ui.Context) {
 		bar := c.TitleBar()
 		ui.Row(c).FillWidth().MinHeight(max(bar.Height, 32)).Padding(18, max(0, bar.Right-24), 0, max(0, bar.Left-24)).
 			AlignItems(ui.Center).Gap(12).DragWindow().Children(func() {
+			w.drawWindowIcon(c)
 			if iconButton(c, ui.Button(c, ""), kubai.ArrowLeft(), tr("backToComparison"), false).Clicked() {
 				w.showHistory = false
 			}
