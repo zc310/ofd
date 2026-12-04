@@ -225,6 +225,9 @@ jobs:
   darwin-viewer:
     name: macOS ${{ matrix.arch }} viewer
     runs-on: ${{ matrix.runner }}
+    env:
+      # 与 Go 1.27 的 macOS 下限一致，避免链接时默认要求 runner 的 macOS 26。
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
     strategy:
       fail-fast: false
       matrix:
@@ -251,6 +254,9 @@ jobs:
       - name: Check PageDiff macOS packaging
         run: python3 -B cmd/pagediff/packaging/package_test.py
 
+      - name: Check OFD Viewer macOS packaging
+        run: python3 -B cmd/ofd-viewer/packaging/macos_test.py
+
       - name: Build macOS viewer ZIP and app bundle
         run: |
           make package-viewer GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
@@ -259,10 +265,15 @@ jobs:
             -icon cmd/ofd-viewer/appicon.png -ldflags "-X github.com/zc310/ofd/internal/version.Version=${RELEASE_TAG#v}" \
             -o "cmd/ofd-viewer/OFD Viewer.app" ./cmd/ofd-viewer
 
+      - name: Prepare and verify OFD Viewer app bundle
+        run: |
+          python3 -B cmd/ofd-viewer/packaging/macos.py \
+            --app "cmd/ofd-viewer/OFD Viewer.app" --arch ${{ matrix.arch }} --version "${RELEASE_TAG#v}"
+
       - name: Build and verify PageDiff DMG with MyGo
         run: make package-pagediff-dmg GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
 
-      - name: Create macOS DMG
+      - name: Create and verify macOS DMG
         run: |
           APP_PATH="$GITHUB_WORKSPACE/cmd/ofd-viewer/OFD Viewer.app"
           test -d "$APP_PATH"
@@ -276,6 +287,9 @@ jobs:
             -ov \
             -format UDZO \
             "/tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg"
+          python3 -B cmd/ofd-viewer/packaging/macos.py \
+            --dmg "/tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg" \
+            --arch ${{ matrix.arch }} --version "${RELEASE_TAG#v}"
 
       - uses: actions/upload-artifact@v7
         with:

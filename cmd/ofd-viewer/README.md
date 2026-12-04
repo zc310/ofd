@@ -92,6 +92,13 @@ Linux 包括 EGL/GLES、X11/Wayland、xkbcommon 等开发库，文件选择器�
 `xdg-mime` / `gio` 更新文件关联；移动程序后需重新设置，启动时不自动提示。
 Wayland 缺少原生窗口装饰时使用应用自绘标题栏，中文显示依赖系统字体。
 
+### macOS
+
+发行包要求 macOS 13 或以上；M 系列芯片选择 `arm64`，Intel 选择 `amd64`。
+打开 DMG 后将 OFD Viewer 拖到 Applications。应用采用 ad-hoc 签名，
+尚未进行 Developer ID 签名或 Apple 公证；首次打开若被系统阻止，
+可在“系统设置 → 隐私与安全性”中确认来源后选择“仍要打开”。
+
 ### 浏览器（WASM）
 
 通过文件选择器读取本地 OFD，上限 128 MiB；刷新后需重新选择，不提供最近文件。
@@ -158,6 +165,12 @@ Android 显示名默认 `OFD Viewer`，可用
 `make -B package-viewer-android ANDROID_VIEWER_NAME="OFD 阅读器"` 更改。
 浏览器版用 `gogio -target js -o /tmp/ofd/viewer/web ./cmd/ofd-viewer` 打包，
 通过 HTTP 服务访问生成目录，不直接打开 `index.html`。更多依赖见[构建指南](../../docs/BUILDING.md)。
+
+macOS 发布及手工 DMG 工作流设置 `MACOSX_DEPLOYMENT_TARGET=13.0`，
+在 `gogio` 构建后使用 `packaging/macos.py --app` 修正应用元数据并签名，
+制作 DMG 后再用 `--dmg` 挂载校验签名、架构、版本、Mach-O 最低系统要求及 GUI 启动。
+本地可用 `python3 -B cmd/ofd-viewer/packaging/macos_test.py` 检查打包脚本；
+实际签名与启动检查需要 macOS。
 
 ## 验证
 

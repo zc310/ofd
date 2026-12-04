@@ -17,6 +17,9 @@
 | 使用浏览器阅读 | 无需下载桌面包 | 打开[在线阅读器](https://zc310.github.io/ofd/wasm/) |
 
 桌面 ZIP 包内是可执行程序和工具说明；macOS 另提供 DMG 应用镜像，也保留 ZIP 可执行程序包。
+macOS 阅读器要求 macOS 13 或以上，DMG 内应用采用 ad-hoc 签名，尚未进行
+Developer ID 签名或 Apple 公证。首次打开若被系统阻止，可在“系统设置 → 隐私与安全性”
+中确认来源后选择“仍要打开”。
 Linux 桌面阅读器需要 OpenGL、X11/Wayland 等运行库；DEB/RPM 安装包会声明相应依赖，
 适合通过系统包管理器安装。系统要求和完整用法见[阅读器说明](https://github.com/zc310/ofd/blob/main/cmd/ofd-viewer/README.md)。
 

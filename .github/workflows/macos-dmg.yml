@@ -12,6 +12,9 @@ jobs:
     name: macOS ${{ matrix.arch }} DMG
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      # 与 Go 1.27 的 macOS 下限一致，避免链接时默认要求 runner 的 macOS 26。
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +45,9 @@ jobs:
           go install gioui.org/cmd/gogio@v0.10.3
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
+      - name: Check OFD Viewer macOS packaging
+        run: python3 -B cmd/ofd-viewer/packaging/macos_test.py
+
       - name: Build OFD Viewer app bundle
         run: |
           mkdir -p /tmp/ofd/macos-dmg/${{ matrix.arch }}
@@ -49,6 +55,12 @@ jobs:
             -icon cmd/ofd-viewer/appicon.png \
             -ldflags "-X github.com/zc310/ofd/internal/version.Version=$VERSION" \
             -o "/tmp/ofd/macos-dmg/${{ matrix.arch }}/OFD Viewer.app" ./cmd/ofd-viewer
+
+      - name: Prepare and verify OFD Viewer app bundle
+        run: |
+          python3 -B cmd/ofd-viewer/packaging/macos.py \
+            --app "/tmp/ofd/macos-dmg/${{ matrix.arch }}/OFD Viewer.app" \
+            --arch ${{ matrix.arch }} --version "$VERSION"
 
       - name: Create and verify OFD Viewer DMG
         run: |
@@ -64,7 +76,9 @@ jobs:
             -ov \
             -format UDZO \
             "/tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg"
-          hdiutil verify "/tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg"
+          python3 -B cmd/ofd-viewer/packaging/macos.py \
+            --dmg "/tmp/ofd/dist/ofd-viewer-darwin-${{ matrix.arch }}.dmg" \
+            --arch ${{ matrix.arch }} --version "$VERSION"
 
       - name: Check PageDiff packaging
         run: python3 -B cmd/pagediff/packaging/package_test.py
