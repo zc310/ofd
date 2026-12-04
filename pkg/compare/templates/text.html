@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="{{language}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{msg "textReportTitle"}}</title><style>{{style}}</style></head>
+<body>
+<header><h1>{{msg "textReportTitle"}}</h1><p>{{note}}</p>
+<nav aria-label="{{msg "textReview"}}">
+<button id="previous" type="button">{{msg "previousDifference"}}</button>
+<button id="next" type="button">{{msg "nextDifference"}}</button>
+<span id="position" aria-live="polite"></span>
+<label><input id="expand" type="checkbox">{{msg "expandEqualText"}}</label>
+</nav></header>
+<main>
+{{if .Text.DocumentInput}}
+<p>{{msg "textDocumentScope" "pages" (or .Text.DocumentPages (msg "allPages"))}} · {{msg "textDocumentScopeNote"}}</p>
+{{if .PDF}}<p>{{msg "pdfBackend"}}: {{.PDF.Backend}}</p>{{end}}
+{{if .Text.EmptyPages}}<p class="warning">{{msg "textEmptyPages" "pages" (pageNumbers .Text.EmptyPages)}}</p>{{end}}
+{{end}}
+{{$before := input .Baseline}}
+{{range $index, $comparison := .Comparisons}}{{$after := input .Target}}
+<section class="text-comparison">
+<h2>{{if .Equal}}{{msg "textsEqual"}}{{else}}{{msg "textsDifferent"}}{{end}}</h2>
+<p>{{msg "textChangesCount" "count" .Text.Changes}} · {{if eq $.Text.Mode "content"}}{{msg "textUnitSummary" "added" .Text.Added "removed" .Text.Removed "modified" .Text.Modified}}{{else}}{{msg "textLineSummary" "added" .Text.Added "removed" .Text.Removed "modified" .Text.Modified}}{{end}}</p>
+{{if .Text.Coarse}}<p class="warning">{{msg "textCoarse"}}</p>{{end}}
+<div class="inputs">
+<div><strong>{{$before.Name}}</strong><p>{{encodingLabel $before}} · {{len $before.Text.Lines}} {{msg "textLines"}}</p>
+<details><summary>SHA-256</summary><code>{{$before.SHA256}}</code></details>
+<button type="button" class="copy" data-copy="before-{{$index}}">{{msg "copyBaselineText"}}</button>
+<div hidden id="before-{{$index}}">{{content $before.Text}}</div></div>
+<div><strong>{{$after.Name}}</strong><p>{{encodingLabel $after}} · {{len $after.Text.Lines}} {{msg "textLines"}}</p>
+<details><summary>SHA-256</summary><code>{{$after.SHA256}}</code></details>
+<button type="button" class="copy" data-copy="after-{{$index}}">{{msg "copyTargetText"}}</button>
+<div hidden id="after-{{$index}}">{{content $after.Text}}</div></div></div>
+<details class="raw-text"><summary>{{msg "showRawText"}}</summary><div class="inputs"><pre>{{content $before.Text}}</pre><pre>{{content $after.Text}}</pre></div></details>
+<p class="copy-status" aria-live="polite" data-success="{{msg "textCopied"}}" data-failure="{{msg "textCopyFallback"}}"></p>
+<div class="text-table" aria-label="{{msg "textReview"}}">
+{{range .Text.Blocks}}
+{{if .Folded}}<details class="text-fold"><summary>{{msg "foldedTextLines" "count" (len .Rows)}}</summary>{{end}}
+<div class="text-block{{if not .Equal}} changed{{end}}"{{if not .Equal}} tabindex="-1"{{end}}>
+{{range .Rows}}
+<div class="text-row">
+<div class="line before"><span class="number">{{location $before .Before}}</span><code>{{if .Before}}{{if .Spans}}{{range .Spans}}{{if ne .Kind "insert"}}<span class="{{.Kind}}">{{display .Text}}</span>{{end}}{{end}}{{else}}{{display (line $before .Before)}}{{end}}{{end}}</code></div>
+<div class="line after"><span class="number">{{location $after .After}}</span><code>{{if .After}}{{if .Spans}}{{range .Spans}}{{if ne .Kind "delete"}}<span class="{{.Kind}}">{{display .Text}}</span>{{end}}{{end}}{{else}}{{display (line $after .After)}}{{end}}{{end}}</code></div>
+</div>
+{{end}}</div>
+{{if .Folded}}</details>{{end}}
+{{else}}<p>{{msg "emptyTextFiles"}}</p>{{end}}
+</div></section>
+{{end}}
+</main><script>{{script}}</script></body></html>

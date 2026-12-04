@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	errInput     = errors.New("请选择两份 OFD、PDF、PNG、JPEG 或 WebP 普通文件")
+	errInput     = errors.New("请选择两份 OFD、PDF、PNG、JPEG、WebP 或 TXT 普通文件")
 	errBusy      = errors.New("比较正在进行，请先取消或等待完成")
 	errNoReport  = errors.New("请先完成这两份文件的比较")
 	errOverwrite = errors.New("报告路径不能指向输入文档")
@@ -29,6 +29,31 @@ func imageFileName(name string) bool {
 	default:
 		return false
 	}
+}
+
+func textFileName(name string) bool { return strings.EqualFold(filepath.Ext(name), ".txt") }
+
+func standaloneInputs(paths [2]string) bool {
+	return (imageFileName(paths[0]) && imageFileName(paths[1])) ||
+		((textFileName(paths[0]) || textFileName(paths[1])) &&
+			!strings.EqualFold(filepath.Ext(paths[0]), ".pdf") && !strings.EqualFold(filepath.Ext(paths[1]), ".pdf"))
+}
+
+func mixedTextInputs(paths [2]string) bool {
+	if !textFileName(paths[0]) && !textFileName(paths[1]) {
+		return false
+	}
+	document := paths[0]
+	if textFileName(document) {
+		document = paths[1]
+	}
+	ext := strings.ToLower(filepath.Ext(document))
+	return ext == ".pdf" || ext == ".ofd"
+}
+
+type textComparisonOptions struct {
+	mode  string
+	pages string
 }
 
 func mixedImageInputs(paths [2]string) bool {
@@ -59,16 +84,20 @@ func (o imageDocumentOptions) defaults() imageDocumentOptions {
 
 // Desktop 保存当前窗口的输入和最后一次成功的比较结果。
 type Desktop struct {
-	mu                  sync.Mutex
-	paths               [2]string
-	busy                bool
-	report              *compare.Report
-	reportPaths         [2]string // 最后一次成功比较的输入，与待比较文件分开保存。
-	pdfBackend          string
-	reportBackend       string
-	imageDocument       imageDocumentOptions
-	reportImageDocument imageDocumentOptions
-	id                  uint64
+	mu                   sync.Mutex
+	paths                [2]string
+	busy                 bool
+	report               *compare.Report
+	reportPaths          [2]string // 最后一次成功比较的输入，与待比较文件分开保存。
+	pdfBackend           string
+	reportBackend        string
+	imageDocument        imageDocumentOptions
+	reportImageDocument  imageDocumentOptions
+	textEncodings        [2]string
+	reportTextEncodings  [2]string
+	textComparison       textComparisonOptions
+	reportTextComparison textComparisonOptions
+	id                   uint64
 }
 
 func (d *Desktop) setFiles(slot int, paths []string) error {
@@ -77,7 +106,7 @@ func (d *Desktop) setFiles(slot int, paths []string) error {
 	}
 	for _, path := range paths {
 		ext := strings.ToLower(filepath.Ext(path))
-		if ext != ".ofd" && ext != ".pdf" && !imageFileName(path) {
+		if ext != ".ofd" && ext != ".pdf" && !imageFileName(path) && !textFileName(path) {
 			return errInput
 		}
 		info, err := os.Stat(path)
@@ -110,6 +139,8 @@ func (d *Desktop) clearFiles() error {
 	d.paths, d.reportPaths = [2]string{}, [2]string{}
 	d.report = nil
 	d.imageDocument = imageDocumentOptions{}
+	d.textEncodings = [2]string{}
+	d.textComparison = textComparisonOptions{}
 	return nil
 }
 
@@ -119,8 +150,80 @@ func (d *Desktop) reportMatchesInputs() bool {
 	if d.report == nil || d.paths != d.reportPaths || (d.report.PDF != nil && d.backend() != d.reportBackend) {
 		return false
 	}
+	if d.report.Text != nil {
+		encodings := d.textEncodingOptions()
+		for i := range d.report.Inputs {
+			if d.report.Inputs[i].Format == "txt" && encodings[i] != d.reportTextEncodings[i] {
+				return false
+			}
+		}
+		return d.textComparison == d.reportTextComparison
+	}
 	return d.report.Image == nil || d.report.Image.DocumentInput == 0 ||
 		d.imageDocument.defaults() == d.reportImageDocument
+}
+
+func (d *Desktop) TextComparisonOptions() textComparisonOptions {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.textComparison
+}
+
+func (d *Desktop) setTextComparisonOptions(mode, pages string) error {
+	selected, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{TextMode: mode, TextPages: pages})
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.busy {
+		return errBusy
+	}
+	d.textComparison = textComparisonOptions{mode: selected.TextMode, pages: selected.TextPages}
+	return nil
+}
+
+// 编辑期间保留未完成的页码范围，开始比较时由引擎统一校验，避免误用旧范围。
+func (d *Desktop) editTextPages(pages string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.busy {
+		return errBusy
+	}
+	d.textComparison.pages = pages
+	_, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{TextPages: pages})
+	return err
+}
+
+// textEncodingOptions 在持有会话锁时读取，空值统一为 auto。
+func (d *Desktop) textEncodingOptions() [2]string {
+	values := d.textEncodings
+	for i := range values {
+		if values[i] == "" {
+			values[i] = "auto"
+		}
+	}
+	return values
+}
+
+func (d *Desktop) TextEncodings() [2]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.textEncodingOptions()
+}
+
+func (d *Desktop) setTextEncodings(values [2]string) error {
+	selected, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{TextEncodings: values})
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.busy {
+		return errBusy
+	}
+	d.textEncodings = selected.TextEncodings
+	return nil
 }
 
 func (d *Desktop) imageDocumentOptions() imageDocumentOptions {
@@ -228,6 +331,7 @@ func (d *Desktop) Swap() error {
 		return errBusy
 	}
 	d.paths[0], d.paths[1] = d.paths[1], d.paths[0]
+	d.textEncodings[0], d.textEncodings[1] = d.textEncodings[1], d.textEncodings[0]
 	return nil
 }
 
@@ -245,6 +349,8 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	d.busy = true
 	backend := d.backend()
 	imageOptions := d.imageDocument.defaults()
+	textEncodings := d.textEncodingOptions()
+	textOptions := d.textComparison
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
@@ -252,7 +358,8 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 		d.mu.Unlock()
 	}()
 	report, err := compare.DocumentPair(ctx, paths[0], paths[1], &compare.DocumentPairOptions{
-		PDFBackend: backend, OnProgress: progress, DocumentPage: imageOptions.page, DPI: imageOptions.dpi,
+		PDFBackend: backend, OnProgress: progress, DocumentPage: imageOptions.page, DPI: imageOptions.dpi, TextEncodings: textEncodings,
+		TextMode: textOptions.mode, TextPages: textOptions.pages,
 	})
 	if err != nil {
 		return 0, err
@@ -270,6 +377,8 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	d.reportPaths = paths
 	d.reportBackend = backend
 	d.reportImageDocument = imageOptions
+	d.reportTextEncodings = textEncodings
+	d.reportTextComparison = textOptions
 	return d.id, nil
 }
 

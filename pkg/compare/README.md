@@ -1,4 +1,25 @@
-# 文档与图片对比 API
+# 文档、图片与文本对比 API
+
+`DocumentPair` 接受两份 `.txt` 文本（扩展名不区分大小写），也支持 TXT 与 PDF/OFD 双向全文比较。使用 `DocumentPairOptions.TextEncodings` 分别选择两侧 TXT 的 `auto`（默认）、`utf-8`、`utf-16le`、`utf-16be` 或 `gb18030`；文档一侧的编码不适用。`auto` 只识别 UTF-8 及带 BOM 的 UTF-16；未知编码、解码错误、BOM 冲突、NUL 字符或 UTF-32 返回错误，不自动猜测。TXT 对 TXT 或 OFD 不发现 PDF 工具，也不检查图片、文档结构或物理尺寸。
+
+`TextMode` 为 `strict` 或 `content`；空值在 TXT 对 TXT 时默认 `strict`，TXT 与文档时默认 `content`。严格规则去掉编码 BOM，统一 CRLF/CR/LF 为 LF，其余 Unicode 字符、空格、大小写、标点、空行与末尾换行均保留。先按行对齐，再对修改行进行字符差异搜索。行 ID 匹配忽略行末换行，仅为保持末行文字对应关系；末尾换行差异仍单独计入修改。原始字节的 `Input.Size` 和 `SHA256` 对应实际复制的快照；编码差异和字节摘要不同不单独改变文本相同判定。
+
+内容规则统一连续空白并去掉首尾空白。中日韩字符或中文标点旁的换行、分页直接连接，其他折行连接为一个空格，空行不作为段落差异；词间空格、数字、标点、大小写和连字符仍保留，不自动处理断词或去连字符。按句界形成稳定展示单元，单元之间不插入原文不存在的字符；统计中的行在内容模式下指比较单元，不能视为源文件行数。
+
+文字报告的 `Report.Text` 保存 `Mode`、`Normalization`（严格为 `bom-and-line-endings`，内容为 `layout-whitespace-and-line-breaks`）和两侧所选编码。TXT 的 `Input.Format` 为 `txt`，`Input.Text.Encoding` 保存实际解码编码，文档为 `document-text`。`Input.Text.Lines` 保留统一换行后的原文（`Text` 含存在的行末 LF）、从 1 开始的来源行号及从 0 开始的 Unicode 字符半开区间 `Start`／`End`。文档行另有原始全局 `Page`。内容模式的 `ComparedLines` 保存整理后的比较单元及 `Origins`：每段映射保存比较字符区间、原文字符区间、来源行号和原始页码。`ReviewLines()` 返回实际比较视图，`Location()` 返回原文行范围和页码列表；复制或查看原文使用 `Lines`。
+
+`Comparison.Text.Blocks` 按连续相同或变化的单元组织，行内 `Spans` 使用 `equal`／`delete`／`insert`，`Before`／`After` 是 `ReviewLines()` 中从 1 开始的索引，0 表示缺行。严格模式索引与原始提取行号一致，内容模式应通过 `Location()` 获取来源，不能把单元索引当作来源行。`Changes` 统计连续差异块，`Added`／`Removed`／`Modified` 统计对齐后的变化单元。TXT 没有虚构 `Page`，文档保留真实页面列表。`HasTextComparison()` 为 true，`HasPackageComparison()` 为 false，`Options.Visual` 为 false、DPI 为 0；`Equal` 与 `PagesEqual` 均只反映当前文字规则的结论。
+
+`TextPages` 仅应用于混合比较的文档一侧，空值为全部页面，语法为 `1-3,5`。`Text.DocumentInput` 为文档一侧从 1 开始的输入索引，`DocumentPages` 保存请求范围，文档页面的 `Selected` 标记实际选中页。严格模式保留提取行边界及页间 LF；内容模式可跨页对齐，范围外页面不参与。OFD 与 PDF 复用已有坐标聚行规则提取正文和模板，不渲染或比较结构。PDF 后端固定使用所选 Poppler／PDFium，Poppler 仅需要 `pdftotext`，PDFium 无外部工具依赖；`Report.PDF` 保存实际后端、工具版本及 `positioned_lines` 提取规则，进一步的比较整理规则在 `Report.Text` 中记录。无可提取文字时返回错误；部分页无文字时 `Text.EmptyPages` 列出原始页码，原生和 HTML 明确说明未覆盖这些页的画面。没有 OCR，页眉页脚不自动删除，复杂分栏或表格顺序需结合原件复核。
+
+TXT 每侧的原始及解码 UTF-8 大小分别最多 8 MiB，最多 100000 行，并受报告累计预算约束；文档原始输入沿用 512 MiB／10000 页限制，所选页提取全文同样最多 8 MiB／100000 行。内容模式每侧最多 100000 个比较单元及 200000 段来源映射。行对齐与行内差异搜索共用 400 万工作量预算，单次最多 512 步编辑距离；超出时用完整替换保留双方原文并设置 `Coarse`。连续相同单元超过 8 个时将中间部分标记 `Folded`，首尾保留各 3 个，折叠不影响数据完整性。快照成功、失败或取消后均清理，取消保留上下文错误可识别性。`WriteReport` 支持 HTML（离线对照、导航、折叠、来源位置、原文查看和复制）、text、markdown 与 json。
+
+```go
+report, err := compare.DocumentPair(ctx, "before.txt", "after.txt",
+    &compare.DocumentPairOptions{TextEncodings: [2]string{"gb18030", "auto"}})
+report, err = compare.DocumentPair(ctx, "manuscript.txt", "published.pdf",
+    &compare.DocumentPairOptions{PDFBackend: "pdfium", TextMode: "content", TextPages: "2-3"})
+```
 
 `compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，以 144 DPI 按页序比较。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
 

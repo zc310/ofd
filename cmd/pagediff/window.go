@@ -44,6 +44,12 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 	if err := w.session.setImageDocumentOptions(options.DocumentPage, options.DPI); err != nil {
 		return err
 	}
+	if err := w.session.setTextEncodings(options.TextEncodings); err != nil {
+		return err
+	}
+	if err := w.session.setTextComparisonOptions(options.TextMode, options.TextPages); err != nil {
+		return err
+	}
 	if len(paths) > 0 {
 		if err := w.session.setFiles(0, paths); err != nil {
 			return err
@@ -202,7 +208,7 @@ func (w *window) drawContent(c *ui.Context) {
 					}
 					w.fileChip(c, i, role, name, busy, dark)
 				}
-				if imageFileName(names[0]) && imageFileName(names[1]) {
+				if standaloneInputs(names) {
 					return
 				}
 				ui.Column(c).Gap(1).Children(func() {
@@ -226,6 +232,9 @@ func (w *window) drawContent(c *ui.Context) {
 			if mixedImageInputs(names) {
 				w.drawImageDocumentOptions(c, busy)
 			}
+			if textFileName(names[0]) || textFileName(names[1]) {
+				w.drawTextEncodingOptions(c, busy)
+			}
 			message := ""
 			if w.status != nil {
 				message = w.status()
@@ -233,7 +242,7 @@ func (w *window) drawContent(c *ui.Context) {
 			if w.reportID != 0 && !w.session.reportMatchesInputs() {
 				message = tr("previousResult", "message", message)
 			}
-			if w.backendNotice != nil && (!imageFileName(names[0]) || !imageFileName(names[1])) {
+			if w.backendNotice != nil && !standaloneInputs(names) {
 				message = w.backendNotice() + " " + message
 			}
 			status := ui.Text(c, message).Padding(0, 16).TextColor(reportHeaderMuted(dark))
@@ -386,7 +395,7 @@ func (w *window) pick(slot int) {
 	w.cancelPick = cancel
 	go func() {
 		path, err := zenity.SelectFile(zenity.Context(ctx), zenity.Filename(directory),
-			zenity.FileFilter{Name: "OFD / PDF / PNG / JPEG / WebP", Patterns: []string{"*.ofd", "*.pdf", "*.png", "*.jpg", "*.jpeg", "*.webp"}, CaseFold: true})
+			zenity.FileFilter{Name: "OFD / PDF / PNG / JPEG / WebP / TXT", Patterns: []string{"*.ofd", "*.pdf", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.txt"}, CaseFold: true})
 		if ctx.Err() != nil {
 			return
 		}

@@ -21,27 +21,44 @@ const (
 
 // nativeReport 只保存审阅位置和当前页的解码图片；比较结果发布后保持只读。
 type nativeReport struct {
-	report      *compare.Report
-	section     int
-	page        int
-	tab         int // 0 画面，1 文字，2 结构。
-	changedOnly bool
-	pageList    ui.ListState
-	pageChoice  string
-	textSplit   float32
-	picture     pagePicture
-	file        int
-	fileReveal  bool
-	fileList    ui.ListState
-	fileQuery   string
-	fileChanged bool
-	fileStatus  string
-	fileRows    []reportFile
+	textRows     []nativeTextRow
+	textExpanded bool
+	textBlock    int
+	textList     ui.ListState
+	textRaw      bool
+	textRawLists [2]ui.ListState
+	report       *compare.Report
+	section      int
+	page         int
+	tab          int // 0 画面，1 文字，2 结构。
+	changedOnly  bool
+	pageList     ui.ListState
+	pageChoice   string
+	textSplit    float32
+	picture      pagePicture
+	file         int
+	fileReveal   bool
+	fileList     ui.ListState
+	fileQuery    string
+	fileChanged  bool
+	fileStatus   string
+	fileRows     []reportFile
 }
 
 func (v *nativeReport) setReport(report *compare.Report, preserve bool) {
 	old := *v
-	*v = nativeReport{report: report, page: -1, file: -1, textSplit: 50}
+	*v = nativeReport{report: report, page: -1, file: -1, textSplit: 50, textBlock: -1}
+	if report.Text != nil {
+		if preserve && old.report != nil && old.report.Text != nil {
+			v.textExpanded, v.textBlock = old.textExpanded, old.textBlock
+			v.textRaw = old.textRaw
+			if v.textBlock >= len(v.comparison().Text.Blocks) {
+				v.textBlock = -1
+			}
+		}
+		v.rebuildTextRows()
+		return
+	}
 	if !preserve || old.report == nil {
 		return
 	}
@@ -99,6 +116,10 @@ func (v *nativeReport) choosePage(page int) {
 
 // step 同时遍历页面与页内变化区域；结构变化页也参与导航。
 func (v *nativeReport) step(direction int) {
+	if v.report.Text != nil {
+		v.stepText(direction)
+		return
+	}
 	pages := v.comparison().Pages
 	if len(pages) == 0 {
 		return
@@ -156,6 +177,10 @@ func (v *nativeReport) step(direction int) {
 
 func (v *nativeReport) draw(c *ui.Context) {
 	if v.report == nil {
+		return
+	}
+	if v.report.Text != nil {
+		v.drawPlainText(c)
 		return
 	}
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
@@ -832,6 +857,12 @@ func (v *nativeReport) drawEnvironment(c *ui.Context) {
 
 func reportVerdict(report *compare.Report) string {
 	result := report.Comparisons[0]
+	if report.Text != nil {
+		if result.Equal {
+			return tr("textsEqual")
+		}
+		return tr("textsDifferent")
+	}
 	if report.Image != nil {
 		if result.Equal {
 			return tr("imagesEqual")

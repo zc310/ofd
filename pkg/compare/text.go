@@ -10,6 +10,12 @@ const (
 )
 
 func textDifferences(ctx context.Context, before, after string) ([]TextSpan, bool, error) {
+	work := maxTextDiffWork
+	return textDifferencesBudget(ctx, before, after, &work)
+}
+
+// 全文比较的多次局部搜索共享工作量预算，避免逐行重新获得完整预算。
+func textDifferencesBudget(ctx context.Context, before, after string, work *int) ([]TextSpan, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
@@ -36,7 +42,7 @@ func textDifferences(ctx context.Context, before, after string) ([]TextSpan, boo
 		suffix++
 	}
 	left, right := a[prefix:len(a)-suffix], b[prefix:len(b)-suffix]
-	middle, exact, err := myersText(ctx, left, right)
+	middle, exact, err := myersTextBudget(ctx, left, right, work)
 	if err != nil {
 		return nil, false, err
 	}
@@ -67,7 +73,7 @@ type runeEdit struct {
 	value rune
 }
 
-func myersText(ctx context.Context, a, b []rune) ([]TextSpan, bool, error) {
+func myersTextBudget(ctx context.Context, a, b []rune, remaining *int) ([]TextSpan, bool, error) {
 	if len(a) == 0 {
 		return []TextSpan{{Kind: "insert", Text: string(b)}}, true, nil
 	}
@@ -78,15 +84,14 @@ func myersText(ctx context.Context, a, b []rune) ([]TextSpan, bool, error) {
 	offset := limit + 1
 	v := make([]int, 2*limit+3)
 	trace := make([][]int, 0, limit+1)
-	work := 0
 	for d := 0; d <= limit; d++ {
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
 		trace = append(trace, append([]int(nil), v...))
 		for k := -d; k <= d; k += 2 {
-			work++
-			if work > maxTextDiffWork {
+			*remaining--
+			if *remaining < 0 {
 				return nil, false, nil
 			}
 			x := 0
@@ -99,11 +104,11 @@ func myersText(ctx context.Context, a, b []rune) ([]TextSpan, bool, error) {
 			for x < len(a) && y < len(b) && a[x] == b[y] {
 				x++
 				y++
-				work++
-				if work > maxTextDiffWork {
+				*remaining--
+				if *remaining < 0 {
 					return nil, false, nil
 				}
-				if work%4096 == 0 {
+				if *remaining%4096 == 0 {
 					if err := ctx.Err(); err != nil {
 						return nil, false, err
 					}

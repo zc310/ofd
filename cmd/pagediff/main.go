@@ -1,6 +1,6 @@
 //go:build (linux && !android) || darwin || windows
 
-// PageDiff 在原生窗口中比较 OFD/PDF 文档或 PNG/JPEG/WebP 图片并导出离线报告。
+// PageDiff 在原生窗口中比较文档、图片或 TXT 文本并导出离线报告。
 package main
 
 import (
@@ -29,6 +29,10 @@ func command(args []string, out, diagnostics io.Writer, start func([]string, com
 	flags.BoolVar(&showVersion, "v", false, "")
 	page := flags.Int("page", 1, "")
 	dpi := flags.Float64("dpi", 144, "")
+	encodingBefore := flags.String("encoding-before", "auto", "")
+	encodingAfter := flags.String("encoding-after", "auto", "")
+	textMode := flags.String("text-mode", "", "")
+	textPages := flags.String("text-pages", "", "")
 	if err := flags.Parse(args); err != nil {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
@@ -46,12 +50,27 @@ func command(args []string, out, diagnostics io.Writer, start func([]string, com
 	if *page < 1 || *dpi < 10 || math.IsNaN(*dpi) || math.IsInf(*dpi, 0) {
 		invalid = true
 	}
-	selected, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{DocumentPage: *page, DPI: *dpi})
+	selected, err := compare.NormalizeDocumentPairOptions(compare.DocumentPairOptions{
+		DocumentPage: *page, DPI: *dpi, TextEncodings: [2]string{*encodingBefore, *encodingAfter},
+		TextMode: *textMode, TextPages: *textPages,
+	})
 	if err != nil {
 		invalid = true
 	}
 	flags.Visit(func(f *flag.Flag) {
 		if (f.Name == "page" || f.Name == "dpi") && (len(paths) != 2 || !mixedImageInputs([2]string{paths[0], paths[1]})) {
+			invalid = true
+		}
+		if f.Name == "encoding-before" && (len(paths) != 2 || !textFileName(paths[0])) {
+			invalid = true
+		}
+		if f.Name == "encoding-after" && (len(paths) != 2 || !textFileName(paths[1])) {
+			invalid = true
+		}
+		if f.Name == "text-mode" && (len(paths) != 2 || (!textFileName(paths[0]) && !textFileName(paths[1]))) {
+			invalid = true
+		}
+		if f.Name == "text-pages" && (len(paths) != 2 || !mixedTextInputs([2]string{paths[0], paths[1]})) {
 			invalid = true
 		}
 	})

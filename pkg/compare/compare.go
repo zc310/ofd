@@ -1,4 +1,4 @@
-// Package compare 提供 OFD 包内文件、XML 结构、OFD/PDF 页面文字和画面，以及 PNG/JPEG/WebP 图片的对比能力。
+// Package compare 提供 OFD 包内文件、XML 结构、OFD/PDF 页面文字和画面、PNG/JPEG/WebP 图片及 TXT 全文的对比能力。
 package compare
 
 import (
@@ -71,6 +71,8 @@ type Options struct {
 // Report 记录各目标相对 Inputs[Baseline-1] 的差异。报告中的输入和页面序号
 // 从 1 开始；页面或文件在一侧不存在时，省略对应字段。
 type Report struct {
+	// Text 非空表示全文文字比较，结论仅覆盖所选规则下的解码或提取文字。
+	Text *TextSettings `json:"text,omitempty"`
 	// Image 非空表示至少一侧为图片，仅比较画面像素和尺寸，不检查文字或文档结构。
 	Image         *ImageSettings `json:"image,omitempty"`
 	CrossFormat   bool           `json:"cross_format,omitempty"`
@@ -87,7 +89,8 @@ type Report struct {
 }
 
 type Input struct {
-	// Format 标记实际输入格式：ofd、pdf、png、jpeg 或 webp。
+	Text *TextSource `json:"text,omitempty"`
+	// Format 标记实际输入格式：ofd、pdf、png、jpeg、webp 或 txt。
 	Format      string         `json:"format,omitempty"`
 	Name        string         `json:"name"`
 	Size        int64          `json:"size"`
@@ -137,13 +140,14 @@ type Page struct {
 
 // HasPackageComparison 表示报告是否检查了 OFD 包内文件和 XML。
 func (r *Report) HasPackageComparison() bool {
-	return r.Image == nil && r.PDF == nil && !r.CrossFormat
+	return r.Text == nil && r.Image == nil && r.PDF == nil && !r.CrossFormat
 }
 
-// HasTextComparison 表示报告是否比较提取文字；原始图片没有文字提取或 OCR。
+// HasTextComparison 表示报告是否比较全文或提取文字；原始图片没有文字提取或 OCR。
 func (r *Report) HasTextComparison() bool { return r.Image == nil }
 
 type Comparison struct {
+	Text               *TextResult         `json:"text,omitempty"`
 	PDFStructure       *PDFStructureResult `json:"pdf_structure,omitempty"`
 	AllChecksEqual     *bool               `json:"all_checks_equal,omitempty"`
 	Target             int                 `json:"target"`

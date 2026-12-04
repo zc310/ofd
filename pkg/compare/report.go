@@ -63,6 +63,11 @@ func WriteReport(w io.Writer, report *Report, format string) error {
 			}
 		}
 	}
+	if report.Text != nil {
+		if err := validatePlainTextReport(report); err != nil {
+			return err
+		}
+	}
 	limit := report.Options.MaxReportBytes
 	if limit == 0 {
 		limit = 256 << 20
@@ -104,6 +109,9 @@ type reportView struct {
 }
 
 func (v reportView) writeText(w io.Writer) error {
+	if v.report.Text != nil {
+		return v.writePlainText(w)
+	}
 	r := v.report
 	output := &reportTextWriter{w: w}
 	b := reportTextWriter{w: output}
@@ -467,6 +475,9 @@ func fileListRows(base, target Input, comparison Comparison) []fileListRow {
 }
 
 func (v reportView) writeHTML(w io.Writer) error {
+	if v.report.Text != nil {
+		return v.writePlainTextHTML(w)
+	}
 	r := v.report
 	message := func(id string, args ...any) string {
 		return comparelocalization.Text(v.localizer.Language(), id, args...)
@@ -639,6 +650,9 @@ func (v reportView) coverageWarnings(comparison Comparison) []string {
 }
 
 func reportTitle(report *Report) string {
+	if report.Text != nil {
+		return "文本对比报告"
+	}
 	if report.Image != nil {
 		if report.Image.DocumentInput != 0 {
 			return "图片与文档画面对比报告"
