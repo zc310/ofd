@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	errInput     = errors.New("请选择两份 OFD、PDF、PNG 或 JPEG 普通文件")
+	errInput     = errors.New("请选择两份 OFD、PDF、PNG、JPEG 或 WebP 普通文件")
 	errBusy      = errors.New("比较正在进行，请先取消或等待完成")
 	errNoReport  = errors.New("请先完成这两份文件的比较")
 	errOverwrite = errors.New("报告路径不能指向输入文档")
@@ -24,7 +24,7 @@ var (
 
 func imageFileName(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".png", ".jpg", ".jpeg":
+	case ".png", ".jpg", ".jpeg", ".webp":
 		return true
 	default:
 		return false
@@ -77,7 +77,7 @@ func (d *Desktop) setFiles(slot int, paths []string) error {
 	}
 	for _, path := range paths {
 		ext := strings.ToLower(filepath.Ext(path))
-		if ext != ".ofd" && ext != ".pdf" && ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
+		if ext != ".ofd" && ext != ".pdf" && !imageFileName(path) {
 			return errInput
 		}
 		info, err := os.Stat(path)

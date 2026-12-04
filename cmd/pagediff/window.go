@@ -386,7 +386,7 @@ func (w *window) pick(slot int) {
 	w.cancelPick = cancel
 	go func() {
 		path, err := zenity.SelectFile(zenity.Context(ctx), zenity.Filename(directory),
-			zenity.FileFilter{Name: "OFD / PDF / PNG / JPEG", Patterns: []string{"*.ofd", "*.pdf", "*.png", "*.jpg", "*.jpeg"}, CaseFold: true})
+			zenity.FileFilter{Name: "OFD / PDF / PNG / JPEG / WebP", Patterns: []string{"*.ofd", "*.pdf", "*.png", "*.jpg", "*.jpeg", "*.webp"}, CaseFold: true})
 		if ctx.Err() != nil {
 			return
 		}

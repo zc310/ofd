@@ -2,7 +2,9 @@
 
 Linux 的窗口、任务栏和“关于”使用同一份 [SVG 图标](share/io.github.zc310.pagediff.svg)，窗口管理器使用启动时生成的 PNG。安装包将 SVG 放到 `/usr/share/icons/hicolor/scalable/apps/io.github.zc310.pagediff.svg`，菜单入口为 `/usr/share/applications/io.github.zc310.pagediff.desktop`，中文名称为「文档与图片对比」。应用 ID 和窗口类别统一使用 `io.github.zc310.pagediff`，用于桌面关联启动菜单和任务栏。
 
-在 Linux、Windows 和 macOS 桌面比较 OFD/PDF 文档或 PNG/JPEG 图片，支持文档之间、图片之间，以及图片与文档指定页之间的双向比较。文档之间按页序配对，在 144 DPI 下比较画面；图片保持原始像素。窗口与报告全部使用 MyGo 原生界面，不加载系统 WebView。窗口直接读取比较结果，点击导出时才从同一份结果生成离线 HTML。
+在 Linux、Windows 和 macOS 桌面比较 OFD/PDF 文档或 PNG/JPEG/WebP 图片，支持文档之间、图片之间，以及图片与文档指定页之间的双向比较。文档之间按页序配对，在 144 DPI 下比较画面；图片保持原始像素。窗口与报告全部使用 MyGo 原生界面，不加载系统 WebView。窗口直接读取比较结果，点击导出时才从同一份结果生成离线 HTML。
+
+WebP 支持有损、无损和透明静态图片，扩展名 `.webp` 不区分大小写；可与 PNG/JPEG/WebP 图片或 PDF/OFD 指定页比较。无需安装额外图片工具或原生库。动画 WebP 暂不支持，不能解码时返回错误并保留上次报告。预览和 HTML 中的图片仍统一为 PNG，浏览器离线审阅无需 WebP 解码支持。有损压缩可能引入像素差异。
 
 图片按左上角对齐，透明像素合成到白底后比较 RGB，尺寸变化和多出的像素范围也计入差异；不自动缩放或旋转，不使用图片文件 DPI。JPEG 按存储像素方向解码，不应用 EXIF 方向。文件编码、压缩方式、元数据和原始文件摘要不同，不会单独判定画面不同。含图片的比较没有文字提取、OCR 或结构比较，报告只显示实际像素尺寸和画面差异；支持并排、叠加、差异图、缩放、区域导航及 HTML 导出。两张原始图片之间的比较无需 Poppler、PDFium 或系统字体，选齐后隐藏 PDF 后端选择和自动选择提示。
 
@@ -29,9 +31,11 @@ go run ./cmd/pagediff -- before.pdf after.pdf
 go run ./cmd/pagediff -- before.ofd after.ofd
 go run ./cmd/pagediff -- before.ofd after.pdf
 go run ./cmd/pagediff -- before.png after.jpg
+go run ./cmd/pagediff -- before.webp after.png
 # 选页与 DPI 仅用于图片与文档混合比较，选项放在文件名前
 go run ./cmd/pagediff --page 2 --dpi 144 -- reference.png actual.pdf
 go run ./cmd/pagediff --page 3 --dpi 96 -- reference.ofd actual.jpg
+go run ./cmd/pagediff --page 2 --dpi 144 -- reference.webp actual.pdf
 ```
 
 使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 3、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。默认 Poppler 后端比较 PDF 需要 `poppler-utils` 提供的 `pdftotext` 和 `pdftoppm`；PDFium 后端无需此依赖。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
@@ -128,7 +132,7 @@ MYGO_LOCALE=zh-Hans go run ./cmd/pagediff
 
 翻译资源统一位于 [`internal/localization/compare/locales`](../../internal/localization/compare/locales)，采用 ICU MessageFormat。桌面与报告直接复用 MyGo `i18n.Catalog`；新增或修改消息时同步维护两个 JSON 的键和占位参数。运行 `go test ./internal/localization/compare ./cmd/pagediff ./pkg/compare` 检查消息完整性、语言切换、导出与离线交互。
 
-1. 同时拖入两份 OFD/PDF/PNG/JPEG 文件，或点击「基准版」「对比版」分别选择文件。文档和图片可以混合选择。选齐后点击「开始比较」；选择、替换或交换文件不会立即运行比较。比较另一组文件时，可直接依次替换两侧，或点「新一组」清空文件和报告后重新选择。文件更换后仍显示并可导出上次成功的报告，页头会注明「当前显示上次比较结果」；完成新比较后才替换报告。同一组文件更新内容后点击「重新比较」。涉及 PDF 时按页头所选后端处理，启动时优先 Poppler，缺少工具则自动选择 PDFium，也可手动选择。命令行启动时传入两份文件会直接开始比较。
+1. 同时拖入两份 OFD/PDF/PNG/JPEG/WebP 文件，或点击「基准版」「对比版」分别选择文件。文档和图片可以混合选择。选齐后点击「开始比较」；选择、替换或交换文件不会立即运行比较。比较另一组文件时，可直接依次替换两侧，或点「新一组」清空文件和报告后重新选择。文件更换后仍显示并可导出上次成功的报告，页头会注明「当前显示上次比较结果」；完成新比较后才替换报告。同一组文件更新内容后点击「重新比较」。涉及 PDF 时按页头所选后端处理，启动时优先 Poppler，缺少工具则自动选择 PDFium，也可手动选择。命令行启动时传入两份文件会直接开始比较。
 2. 先看「概况」的结论，再点「下一处差异」、从概况中的「页面清单」打开页对，或通过顶部页选择框跳转。「只看变化页面」可筛选页面；同一页通过「画面」「文字」「结构」切换。画面支持并排、叠加、差异图、同步缩放与拖动；点击变化框或使用差异导航可定位并放大局部。Ctrl＋滚轮或触控板捏合缩放，滚动与拖动平移。画面一致时显示一张基准缩略图。文字左右对照显示删除和新增内容，可分别选择复制；OFD 的文件、资源与 XML 对照在「内部文件」中查看。较矮窗口自动收紧页头与页面工具区，变化区域使用顶部「上一处差异」「下一处差异」导航。
 3. 点「导出 HTML 报告」，发送保存的 `.html` 文件。收件人用浏览器离线打开即可复核。报告包含双方文件名、比较条件、文字和预览图。
 

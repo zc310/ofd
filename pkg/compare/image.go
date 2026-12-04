@@ -11,6 +11,9 @@ import (
 	_ "image/png"  // 注册原始图片解码器，不依赖渲染后端的隐式注册。
 	"os"
 	"path/filepath"
+	"runtime/debug"
+
+	_ "golang.org/x/image/webp" // 注册 WebP 解码器，支持无损、有损及透明静态图片。
 )
 
 var errImageInput = errors.New("图片输入无效")
@@ -52,7 +55,7 @@ func imagePair(ctx context.Context, paths []string, options Options) (*Report, e
 	report := newReport(paths, options)
 	report.Image = &ImageSettings{Alignment: "top-left", Background: "white"}
 	report.Environment = baseEnvironment()
-	report.Environment.Renderers["Image"] = report.Environment.GoVersion + " image/png + image/jpeg"
+	report.Environment.Renderers["Image"] = imageDecoderLabel(report.Environment.GoVersion)
 	report.Environment.Fonts = FontEnvironment{Status: "not_applicable"}
 	report.Inputs[0], report.Inputs[1] = inputs[0].input, inputs[1].input
 	report.CrossFormat = inputs[0].input.Format != inputs[1].input.Format
@@ -64,6 +67,21 @@ func imagePair(ctx context.Context, paths []string, options Options) (*Report, e
 		return nil, err
 	}
 	return report, ctx.Err()
+}
+
+func imageDecoderLabel(goVersion string) string {
+	label := goVersion + " image/png + image/jpeg; golang.org/x/image/webp"
+	if build, ok := debug.ReadBuildInfo(); ok {
+		for _, dependency := range build.Deps {
+			if dependency.Path == "golang.org/x/image" {
+				if dependency.Replace != nil {
+					dependency = dependency.Replace
+				}
+				return label + " " + dependency.Version
+			}
+		}
+	}
+	return label
 }
 
 func openImageSnapshot(ctx context.Context, filename string, options Options, remaining *int64) (_ *snapshot, err error) {
@@ -113,8 +131,8 @@ func openImageSnapshot(ctx context.Context, filename string, options Options, re
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errImageInput, err)
 	}
-	if format != "png" && format != "jpeg" {
-		return nil, fmt.Errorf("%w: 仅支持 PNG 和 JPEG 编码", errImageInput)
+	if format != "png" && format != "jpeg" && format != "webp" {
+		return nil, fmt.Errorf("%w: 仅支持 PNG、JPEG 和 WebP 编码", errImageInput)
 	}
 	if config.Width <= 0 || config.Height <= 0 ||
 		int64(config.Width) > options.MaxPagePixels/int64(config.Height) ||

@@ -115,18 +115,20 @@ func TestImageDocumentPDFUsesRenderOnlyAndPreservesRotatedCropSize(t *testing.T)
 
 func TestImageDocumentPDFiumNeedsNoExternalTools(t *testing.T) {
 	pdf := writePDFTest(t, pdfTestPage{content: pdfTextContent("Not extracted")}, pdfTestPage{})
-	png := testImageFile(t, "crop.png", image.NewRGBA(image.Rect(0, 0, 216, 144)))
+	picture := testImageFile(t, "crop.WEBP", image.NewRGBA(image.Rect(0, 0, 216, 144)))
 	t.Setenv("PATH", t.TempDir())
-	report, err := DocumentPair(t.Context(), pdf, png,
-		&DocumentPairOptions{DocumentPage: 2, DPI: 72, PDFBackend: "pdfium"})
-	if err != nil {
-		t.Fatal(err)
+	for _, pair := range [][2]string{{pdf, picture}, {picture, pdf}} {
+		report, err := DocumentPair(t.Context(), pair[0], pair[1],
+			&DocumentPairOptions{DocumentPage: 2, DPI: 72, PDFBackend: "pdfium"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !report.Comparisons[0].Equal || report.PDF.Backend != "pdfium" ||
+			report.Environment.Renderers["PDF"] == "" || report.Environment.Renderers["OFD"] != "" {
+			t.Fatal("PDFium 混合比较缺少画面结果或记录了错误渲染器")
+		}
+		assertImageDocumentHTML(t, report)
 	}
-	if !report.Comparisons[0].Equal || report.PDF.Backend != "pdfium" ||
-		report.Environment.Renderers["PDF"] == "" || report.Environment.Renderers["OFD"] != "" {
-		t.Fatal("PDFium 混合比较缺少画面结果或记录了错误渲染器")
-	}
-	assertImageDocumentHTML(t, report)
 }
 
 func assertImageDocumentHTML(t *testing.T, report *Report) {

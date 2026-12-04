@@ -35,9 +35,9 @@ func TestCommandValidatesMixedPageAndDPIBeforeLaunching(t *testing.T) {
 
 func TestCommandPassesMixedOptionsAndKeepsHelpAndVersionHeadless(t *testing.T) {
 	var out, diagnostics bytes.Buffer
-	code := command([]string{"--page", "3", "--dpi", "96", "--", "-image.png", "document.ofd"},
+	code := command([]string{"--page", "3", "--dpi", "96", "--", "-image.WEBP", "document.ofd"},
 		&out, &diagnostics, func(paths []string, selected compare.DocumentPairOptions) error {
-			if len(paths) != 2 || paths[0] != "-image.png" || selected.DocumentPage != 3 || selected.DPI != 96 {
+			if len(paths) != 2 || paths[0] != "-image.WEBP" || selected.DocumentPage != 3 || selected.DPI != 96 {
 				t.Fatal("命令行没有传递文档页码、DPI 或 -- 后的文件路径")
 			}
 			return nil

@@ -2,9 +2,11 @@
 
 `compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，以 144 DPI 按页序比较。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
 
-`DocumentPair` 也接受两张 `.png`、`.jpg` 或 `.jpeg` 图片（扩展名不区分大小写，两侧可以不同），以及图片与 OFD/PDF 指定页的双向画面对比。图片按原始像素、左上角对齐，白底合成后比较 RGB 及尺寸，不缩放、不使用图片 DPI 或 EXIF 方向、不提取文字或进行 OCR。文件编码、压缩方式和元数据不参与相同判定。两张原始图片之间的比较不初始化 PDF 后端或调用外部工具，`PDFBackend` 不适用。
+`DocumentPair` 也接受两张 `.png`、`.jpg`、`.jpeg` 或 `.webp` 图片（扩展名不区分大小写，两侧可以不同），以及图片与 OFD/PDF 指定页的双向画面对比。图片按原始像素、左上角对齐，白底合成后比较 RGB 及尺寸，不缩放、不使用图片 DPI 或 EXIF 方向、不提取文字或进行 OCR。文件编码、压缩方式和元数据不参与相同判定。两张原始图片之间的比较不初始化 PDF 后端或调用外部工具，`PDFBackend` 不适用。
 
-含图片的报告以 `Report.Image`（JSON `image`）记录 `alignment: "top-left"` 和 `background: "white"`。两侧都是图片时，`Report.PDF` 为 nil，`Options.DPI` 为 0（不适用）。`Input.Format` 记录实际编码 `png`／`jpeg`（文档为 `ofd`／`pdf`），每张图片作为一个页对输入，`Page.PixelWidth`／`PixelHeight`（JSON `pixel_width`／`pixel_height`）记录原始或实际渲染的像素尺寸；原始图片的毫米尺寸为零。`CrossFormat` 在两侧图片编码不同或图片与文档混合时为 true，不能据此推断是 OFD/PDF。使用 `HasPackageComparison()`、`HasTextComparison()` 判断是否包含包内或文字检查，避免通过 `PDF == nil` 推断是 OFD。相同画面保留基准缩略图，变化画面保存两侧预览与差异图；原生界面和 HTML 共用这些结果。
+WebP 使用 `golang.org/x/image/webp` 解码，支持静态有损、无损及透明图片，无需外部工具或原生库，不支持动画。预览统一编码为 PNG，有损压缩引入的像素变化仍计入差异。读取前沿用文件快照，解码前检查像素预算，损坏或不支持的输入返回错误。
+
+含图片的报告以 `Report.Image`（JSON `image`）记录 `alignment: "top-left"` 和 `background: "white"`。两侧都是图片时，`Report.PDF` 为 nil，`Options.DPI` 为 0（不适用）。`Input.Format` 记录实际编码 `png`／`jpeg`／`webp`（文档为 `ofd`／`pdf`），每张图片作为一个页对输入，`Page.PixelWidth`／`PixelHeight`（JSON `pixel_width`／`pixel_height`）记录原始或实际渲染的像素尺寸；原始图片的毫米尺寸为零。`CrossFormat` 在两侧图片编码不同或图片与文档混合时为 true，不能据此推断是 OFD/PDF。使用 `HasPackageComparison()`、`HasTextComparison()` 判断是否包含包内或文字检查，避免通过 `PDF == nil` 推断是 OFD。相同画面保留基准缩略图，变化画面保存两侧预览与差异图；原生界面和 HTML 共用这些结果。
 
 图片与文档比较使用 `DocumentPairOptions.DocumentPage` 和 `DPI` 指定原始文档页码及渲染分辨率，零值默认第 1 页和 144 DPI。`NormalizeDocumentPairOptions` 可预先补全默认值并校验数值，页码范围 1–10000，DPI 范围 10–300；实际页码不存在时返回读取错误，不回退到其他页。这两个选项不改变文档之间或图片之间的比较规则。图片不缩放，文档按所选 DPI 渲染，按两侧实际像素尺寸判定尺寸变化，不将页码不同当作移动页面。文档跳过文字提取、包内文件和结构比较，结论仅覆盖所选页画面与像素尺寸。
 

@@ -1,4 +1,4 @@
-// Package compare 提供 OFD 包内文件、XML 结构、OFD/PDF 页面文字和画面，以及 PNG/JPEG 图片的对比能力。
+// Package compare 提供 OFD 包内文件、XML 结构、OFD/PDF 页面文字和画面，以及 PNG/JPEG/WebP 图片的对比能力。
 package compare
 
 import (
@@ -87,7 +87,7 @@ type Report struct {
 }
 
 type Input struct {
-	// Format 标记实际输入格式：ofd、pdf、png 或 jpeg。
+	// Format 标记实际输入格式：ofd、pdf、png、jpeg 或 webp。
 	Format      string         `json:"format,omitempty"`
 	Name        string         `json:"name"`
 	Size        int64          `json:"size"`

@@ -47,7 +47,7 @@ func imageDocumentPair(ctx context.Context, paths []string, pictures [2]bool, se
 	if err != nil {
 		return nil, err
 	}
-	env.Renderers["Image"] = env.GoVersion + " image/png + image/jpeg"
+	env.Renderers["Image"] = imageDecoderLabel(env.GoVersion)
 	if settings != nil {
 		applyPDFEnvironment(settings, env)
 	}

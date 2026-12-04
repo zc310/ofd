@@ -82,7 +82,7 @@ pdf-compare -o /tmp/ofd/pdf-compare/review.html original.pdf revised.pdf
 pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.html baseline.pdf actual.pdf
 ```
 
-PageDiff 支持 Linux、Windows 和 macOS 桌面，可进行 OFD 对 OFD、PDF 对 PDF、双向 OFD / PDF 跨格式对比、PNG/JPEG 图片之间的对比，以及图片与文档指定页的双向画面对比。图片保持原始像素、左上角对齐、白底比较，不缩放、不使用图片 DPI，不进行 OCR；混合比较默认文档第 1 页、144 DPI，可在页头或通过 `--page`、`--dpi` 设置，仅检查所选页的画面与像素尺寸。窗口与报告使用 MyGo 原生界面，不依赖 WebView；启动时优先选择 Poppler，缺少 `pdftotext` 或 `pdftoppm` 时自动选择内嵌 PDFium 并提示，页头也可手动选择后端，纯图片比较无需 PDF 后端。界面默认自动跟随系统语言，首页欢迎区可选简体中文或英文并记住选择；HTML 导出与原生界面共用翻译，使用导出时的界面语言。界面选好两份文件后点击「开始比较」，更换另一组可点「新一组」。运行 `go run ./cmd/pagediff --page 2 --dpi 144 -- reference.png actual.pdf` 可直接比较图片与 PDF 第 2 页，导出可离线分享的 HTML 报告。[PageDiff 使用说明](cmd/pagediff/README.md)
+PageDiff 支持 Linux、Windows 和 macOS 桌面，可进行 OFD 对 OFD、PDF 对 PDF、双向 OFD / PDF 跨格式对比、PNG/JPEG/WebP 图片之间的对比，以及图片与文档指定页的双向画面对比。WebP 支持有损、无损及透明静态图片，暂不支持动画。图片保持原始像素、左上角对齐、白底比较，不缩放、不使用图片 DPI，不进行 OCR；混合比较默认文档第 1 页、144 DPI，可在页头或通过 `--page`、`--dpi` 设置，仅检查所选页的画面与像素尺寸。窗口与报告使用 MyGo 原生界面，不依赖 WebView；启动时优先选择 Poppler，缺少 `pdftotext` 或 `pdftoppm` 时自动选择内嵌 PDFium 并提示，页头也可手动选择后端，纯图片比较无需 PDF 后端。界面默认自动跟随系统语言，首页欢迎区可选简体中文或英文并记住选择；HTML 导出与原生界面共用翻译，使用导出时的界面语言。界面选好两份文件后点击「开始比较」，更换另一组可点「新一组」。运行 `go run ./cmd/pagediff --page 2 --dpi 144 -- reference.webp actual.pdf` 可直接比较图片与 PDF 第 2 页，导出可离线分享的 HTML 报告。[PageDiff 使用说明](cmd/pagediff/README.md)
 
 再次选择输入文件时，选择框默认打开当前侧文件所在目录；当前侧尚未选文件时使用另一侧目录。
 

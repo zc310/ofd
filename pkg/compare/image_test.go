@@ -14,15 +14,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	webpcodec "github.com/zc310/ofd/internal/media/webp"
 )
 
 func testImageFile(t *testing.T, name string, img image.Image) string {
 	t.Helper()
 	var data bytes.Buffer
 	var err error
-	if strings.EqualFold(filepath.Ext(name), ".jpg") || strings.EqualFold(filepath.Ext(name), ".jpeg") {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg":
 		err = jpeg.Encode(&data, img, &jpeg.Options{Quality: 100})
-	} else {
+	case ".webp":
+		err = webpcodec.Encode(&data, img)
+	default:
 		err = png.Encode(&data, img)
 	}
 	if err != nil {

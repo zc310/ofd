@@ -26,7 +26,7 @@ func TestImageOfflineReportNavigatesCropsAndOverlaysWithoutDocumentViews(t *test
 		t.Skip("未安装 Chrome 或 Chromium")
 	}
 	report, err := DocumentPair(t.Context(),
-		testImageFile(t, "before.png", image.NewRGBA(image.Rect(0, 0, 16, 16))),
+		testImageFile(t, "before.webp", image.NewRGBA(image.Rect(0, 0, 16, 16))),
 		testImageFile(t, "after.png", image.NewRGBA(image.Rect(0, 0, 24, 16))), nil)
 	if err != nil {
 		t.Fatal(err)

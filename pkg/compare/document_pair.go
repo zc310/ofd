@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-var errDocumentFormat = errors.New("仅支持 OFD、PDF、PNG 和 JPEG 文件")
+var errDocumentFormat = errors.New("仅支持 OFD、PDF、PNG、JPEG 和 WebP 文件")
 var errImageDocumentOptions = errors.New("文档页码须为 1–10000，渲染 DPI 须为 10–300")
 
 // DocumentPairOptions 设置桌面式文档或图片比较的 PDF 后端及进度通知。
@@ -40,7 +40,7 @@ func NormalizeDocumentPairOptions(options DocumentPairOptions) (DocumentPairOpti
 	return options, nil
 }
 
-// DocumentPair 比较 OFD/PDF 文档、PNG/JPEG 图片，或图片与文档指定页，并生成可离线审阅的预览。
+// DocumentPair 比较 OFD/PDF 文档、PNG/JPEG/WebP 图片，或图片与文档指定页，并生成可离线审阅的预览。
 // 文档按页序以 144 DPI 比较；图片按原始像素比较，不应用 DPI 或缩放。
 // 文档同格式检查对应的内部结构，跨格式只比较可见页面和提取文字；图片只比较尺寸和像素。
 // 每份输入先复制为独立快照，后续源文件更新不影响已复制的输入。
@@ -57,7 +57,7 @@ func DocumentPair(ctx context.Context, baseline, target string, settings *Docume
 		case ".ofd":
 			ofd[i] = true
 		case ".pdf":
-		case ".png", ".jpg", ".jpeg":
+		case ".png", ".jpg", ".jpeg", ".webp":
 			pictures[i] = true
 		default:
 			return nil, fmt.Errorf("%w: %q", errDocumentFormat, path)

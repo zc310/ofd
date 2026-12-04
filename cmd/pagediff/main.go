@@ -1,6 +1,6 @@
 //go:build (linux && !android) || darwin || windows
 
-// PageDiff 在原生窗口中比较 OFD/PDF 文档或 PNG/JPEG 图片并导出离线报告。
+// PageDiff 在原生窗口中比较 OFD/PDF 文档或 PNG/JPEG/WebP 图片并导出离线报告。
 package main
 
 import (

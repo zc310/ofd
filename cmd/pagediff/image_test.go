@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	webpcodec "github.com/zc310/ofd/internal/media/webp"
 	"github.com/zc310/ofd/internal/testutil"
 )
 
@@ -20,7 +21,7 @@ func imageDesktop(t *testing.T) (*Desktop, uint64) {
 	t.Helper()
 	dir := t.TempDir()
 	paths := make([]string, 0, 2)
-	for i, name := range []string{"before.PNG", "after.png"} {
+	for i, name := range []string{"before.WEBP", "after.png"} {
 		img := image.NewRGBA(image.Rect(0, 0, 64, 48))
 		if i == 1 {
 			img.SetRGBA(3, 5, color.RGBA{A: 255})
@@ -30,7 +31,11 @@ func imageDesktop(t *testing.T) (*Desktop, uint64) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		encodeErr := png.Encode(file, img)
+		encode := png.Encode
+		if i == 0 {
+			encode = webpcodec.Encode
+		}
+		encodeErr := encode(file, img)
 		closeErr := file.Close()
 		if encodeErr != nil || closeErr != nil {
 			t.Fatalf("生成测试图片：%v %v", encodeErr, closeErr)
