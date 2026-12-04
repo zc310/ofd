@@ -55,7 +55,7 @@ func TestReportsKeepBothRenderersAndFontCatalogAcrossFormats(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for _, report := range reports {
 		env := report.Environment
-		wantOFD := report.Options.Visual && report.PDF == nil
+		wantOFD := report.Options.Visual && (report.PDF == nil || report.CrossFormat)
 		wantPDF := report.Options.Visual && (report.PDF != nil || report.CrossFormat)
 		if env == nil || env.Platform != runtime.GOOS+"/"+runtime.GOARCH || env.GoVersion != runtime.Version() {
 			t.Fatal("比较未记录平台和 Go 版本")

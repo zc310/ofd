@@ -197,6 +197,22 @@ func (w *window) drawContent(c *ui.Context) {
 					}
 					w.fileChip(c, i, role, name, busy, dark)
 				}
+				ui.Column(c).Gap(1).Children(func() {
+					if !compact {
+						ui.Text(c, tr("pdfBackend")).FontSize(11).TextColor(reportHeaderMuted(dark))
+					}
+					selected := 0
+					if w.session.PDFBackend() == "pdfium" {
+						selected = 1
+					}
+					if ui.Segmented(c.Key("pdf-backend"), &selected, "Poppler", "PDFium").Label(tr("pdfBackend")).Disabled(busy).Changed() {
+						if err := w.session.setPDFBackend([]string{"poppler", "pdfium"}[selected]); err != nil {
+							w.status = errorMessage(err)
+						} else {
+							w.inputsReady()
+						}
+					}
+				})
 			})
 			message := ""
 			if w.status != nil {
@@ -373,6 +389,9 @@ func (w *window) start() {
 	preserve := previous && w.session.reportMatchesInputs()
 	go func() {
 		stages := map[string]string{"tools": "stageTools", "snapshot": "stageSnapshot", "inspect": "stageInspect", "text": "stageText", "structure": "stageStructure", "compare": "stageCompare", "render": "stageRender"}
+		if w.session.PDFBackend() == "pdfium" {
+			stages["tools"] = "stagePDFium"
+		}
 		id, err := w.session.compare(ctx, func(p compare.PDFProgress) {
 			mygo.RunOnMain(func() {
 				w.status = func() string {

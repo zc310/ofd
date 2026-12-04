@@ -47,6 +47,9 @@ func (s *snapshot) close() {
 	if s.ofd != nil {
 		_ = s.ofd.Close()
 	}
+	if s.pdf != nil {
+		s.pdf.close()
+	}
 	if s.dir != "" {
 		_ = os.RemoveAll(s.dir)
 	}

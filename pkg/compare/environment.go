@@ -51,7 +51,9 @@ func collectEnvironment(ctx context.Context, visual, ofd bool, tools map[string]
 		if ofd {
 			env.Renderers["OFD"] = "OFD 内置 canvas v" + version.Version
 		}
-		if version := tools["pdftoppm"]; version != "" {
+		if version := tools["pdfium"]; version != "" {
+			env.Renderers["PDF"] = version
+		} else if version := tools["pdftoppm"]; version != "" {
 			env.Renderers["PDF"] = "Poppler · " + version
 		}
 	}

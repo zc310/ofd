@@ -24,12 +24,14 @@ var (
 
 // Desktop 保存当前窗口的输入和最后一次成功的比较结果。
 type Desktop struct {
-	mu          sync.Mutex
-	paths       [2]string
-	busy        bool
-	report      *compare.Report
-	reportPaths [2]string // 最后一次成功比较的输入，与待比较文件分开保存。
-	id          uint64
+	mu            sync.Mutex
+	paths         [2]string
+	busy          bool
+	report        *compare.Report
+	reportPaths   [2]string // 最后一次成功比较的输入，与待比较文件分开保存。
+	pdfBackend    string
+	reportBackend string
+	id            uint64
 }
 
 func (d *Desktop) setFiles(slot int, paths []string) error {
@@ -76,7 +78,34 @@ func (d *Desktop) clearFiles() error {
 func (d *Desktop) reportMatchesInputs() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.report != nil && d.paths == d.reportPaths
+	return d.report != nil && d.paths == d.reportPaths && (d.report.PDF == nil || d.backend() == d.reportBackend)
+}
+
+// backend 在持有会话锁时读取当前选择，零值对应默认后端。
+func (d *Desktop) backend() string {
+	if d.pdfBackend == "" {
+		return "poppler"
+	}
+	return d.pdfBackend
+}
+
+func (d *Desktop) setPDFBackend(backend string) error {
+	if _, err := compare.NormalizePDFOptions(compare.PDFOptions{Backend: backend}); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.busy {
+		return errBusy
+	}
+	d.pdfBackend = backend
+	return nil
+}
+
+func (d *Desktop) PDFBackend() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.backend()
 }
 
 // Names 返回基准版和对比版的文件名。
@@ -129,13 +158,14 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 		return 0, errInput
 	}
 	d.busy = true
+	backend := d.backend()
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
 		d.busy = false
 		d.mu.Unlock()
 	}()
-	report, err := compare.DocumentPair(ctx, paths[0], paths[1], progress)
+	report, err := compare.DocumentPair(ctx, paths[0], paths[1], &compare.DocumentPairOptions{PDFBackend: backend, OnProgress: progress})
 	if err != nil {
 		return 0, err
 	}
@@ -150,6 +180,7 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	d.id++
 	d.report = report
 	d.reportPaths = paths
+	d.reportBackend = backend
 	return d.id, nil
 }
 

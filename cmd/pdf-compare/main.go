@@ -64,6 +64,7 @@ func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	flags.StringVar(&format, "format", "", "text、markdown、json、html；默认按输出扩展名推断")
 	flags.StringVar(&jsonOutput, "json-output", "", "额外写出 JSON 报告，复用同一次比较")
 	flags.StringVar(&options.Profile, "profile", "review", "比较模式：review 或 regression")
+	flags.StringVar(&options.Backend, "pdf-backend", "poppler", "PDF 文字与渲染后端：poppler 或 pdfium")
 	flags.IntVar(&baseline, "baseline", 1, "基准在输入参数中的序号，从 1 开始")
 	flags.StringVar(&options.PageMatch, "page-match", "", "auto 或 number；审阅默认 auto，回归默认 number")
 	flags.StringVar(&options.PageMap, "page-map", "", "手工页映射，例如 2:3,4:5；需使用 auto 匹配")
@@ -135,7 +136,7 @@ func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			defer cancel()
 		}
 		if progress {
-			options.OnProgress = func(event compare.PDFProgress) { writeProgress(stderr, event) }
+			options.OnProgress = func(event compare.PDFProgress) { writeProgress(stderr, event, options.Backend) }
 		}
 		report, err := compare.PDFFiles(taskCtx, paths, options)
 		if err != nil {
@@ -143,14 +144,14 @@ func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		}
 		if jsonOutput != "" {
 			if progress {
-				writeProgress(stderr, compare.PDFProgress{Stage: "report", Path: jsonOutput})
+				writeProgress(stderr, compare.PDFProgress{Stage: "report", Path: jsonOutput}, options.Backend)
 			}
 			if err := writeReportFile(taskCtx, jsonOutput, report, "json"); err != nil {
 				return err
 			}
 		}
 		if progress {
-			writeProgress(stderr, compare.PDFProgress{Stage: "report", Path: output})
+			writeProgress(stderr, compare.PDFProgress{Stage: "report", Path: output}, options.Backend)
 		}
 		if output == "" || output == "-" {
 			err = compare.WriteReport(reportContextWriter{w: stdout, err: taskCtx.Err}, report, format)
@@ -169,7 +170,7 @@ func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			return err
 		}
 		if progress {
-			writeProgress(stderr, compare.PDFProgress{Stage: "done"})
+			writeProgress(stderr, compare.PDFProgress{Stage: "done"}, options.Backend)
 		}
 		return nil
 	}
@@ -189,9 +190,13 @@ func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	return 0
 }
 
-func writeProgress(w io.Writer, event compare.PDFProgress) {
+func writeProgress(w io.Writer, event compare.PDFProgress, backend string) {
+	tools := "检查 Poppler"
+	if backend == "pdfium" {
+		tools = "初始化 PDFium"
+	}
 	stage := map[string]string{
-		"tools": "检查 Poppler", "snapshot": "读取输入", "inspect": "检查文档",
+		"tools": tools, "snapshot": "读取输入", "inspect": "检查文档",
 		"text": "提取文字", "compare": "比较页面", "render": "渲染页面",
 		"structure": "读取 PDF 结构",
 		"report":    "写入报告", "done": "完成",

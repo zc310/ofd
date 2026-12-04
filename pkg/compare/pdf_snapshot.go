@@ -34,6 +34,14 @@ type pdfSnapshot struct {
 	settings     *PDFSettings
 	words        map[int][]pdfWord
 	rotations    map[int]int
+	pdfium       *pdfiumDocument
+}
+
+func (s *pdfSnapshot) close() {
+	if s.pdfium != nil {
+		s.pdfium.close()
+		s.pdfium = nil
+	}
 }
 
 func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, tools pdfTools, settings *PDFSettings) (_ *snapshot, err error) {
@@ -77,6 +85,12 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 	s.pdf.progress("inspect", 0)
 	if err := inspectPDFSnapshot(ctx, s); err != nil {
 		return nil, err
+	}
+	if tools.pdfium != nil {
+		s.pdf.pdfium, err = tools.pdfium.open(ctx, s.pdf.filename)
+		if err != nil {
+			return nil, err
+		}
 	}
 	count := s.pdf.pageCount
 	ranges, err := ParsePageRanges(options.Pages)
@@ -180,6 +194,9 @@ func inspectPDFSnapshot(ctx context.Context, s *snapshot) error {
 
 func (s *pdfSnapshot) render(ctx context.Context, number int, options Options) (*image.RGBA, error) {
 	s.progress("render", number)
+	if s.pdfium != nil {
+		return s.renderPDFium(ctx, number, options)
+	}
 	page := strconv.Itoa(number)
 	outputLimit := min(options.MaxPagePixels, (math.MaxInt64-(1<<20))/4)*4 + 1<<20
 	data, log, err := runPDFTool(ctx, s.tools.render, outputLimit,
@@ -202,21 +219,27 @@ func (s *pdfSnapshot) render(ctx context.Context, number int, options Options) (
 	}
 	img := image.NewRGBA(decoded.Bounds())
 	draw.Draw(img, img.Bounds(), decoded, decoded.Bounds().Min, draw.Src)
+	s.whitenIgnoreRegions(img, number, options.DPI)
+	return img, ctx.Err()
+}
+
+// whitenIgnoreRegions 将忽略区域遮为白色；坐标使用可见页面左上角毫米位置。
+func (s *pdfSnapshot) whitenIgnoreRegions(img *image.RGBA, number int, dpi float64) {
+	width, height := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
+	scale := dpi / 25.4
 	for _, region := range s.options.IgnoreRegions {
 		if region.Page != 0 && region.Page != number {
 			continue
 		}
-		scale := options.DPI / 25.4
 		// 先限制到图像范围，再转换为整数，避免极大坐标溢出。
 		rect := image.Rect(
-			int(math.Floor(min(region.X*scale, float64(config.Width)))),
-			int(math.Floor(min(region.Y*scale, float64(config.Height)))),
-			int(math.Ceil(min((region.X+region.Width)*scale, float64(config.Width)))),
-			int(math.Ceil(min((region.Y+region.Height)*scale, float64(config.Height)))),
-		)
+			int(math.Floor(min(region.X*scale, width))),
+			int(math.Floor(min(region.Y*scale, height))),
+			int(math.Ceil(min((region.X+region.Width)*scale, width))),
+			int(math.Ceil(min((region.Y+region.Height)*scale, height))),
+		).Intersect(img.Bounds())
 		draw.Draw(img, rect, image.White, image.Point{}, draw.Src)
 	}
-	return img, ctx.Err()
 }
 
 func (s *pdfSnapshot) progress(stage string, page int) {

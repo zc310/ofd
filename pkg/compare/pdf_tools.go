@@ -11,10 +11,25 @@ import (
 
 type pdfTools struct {
 	text, render string
+	pdfium       *pdfiumRuntime
 }
 
-func discoverPDFTools(ctx context.Context, visual bool, settings *PDFSettings) (pdfTools, error) {
+func discoverPDFTools(ctx context.Context, visual bool, backend string, settings *PDFSettings) (pdfTools, error) {
 	var tools pdfTools
+	settings.Backend = backend
+	if backend == "pdfium" {
+		runtime, err := openPDFiumRuntime(ctx)
+		if err != nil {
+			return tools, err
+		}
+		if err := ctx.Err(); err != nil {
+			runtime.close()
+			return tools, err
+		}
+		tools.pdfium = runtime
+		settings.Tools["pdfium"] = pdfiumVersionLabel()
+		return tools, nil
+	}
 	required := []struct {
 		name string
 		path *string
@@ -38,6 +53,10 @@ func discoverPDFTools(ctx context.Context, visual bool, settings *PDFSettings) (
 		settings.Tools[tool.name] = firstToolVersion(data, log)
 	}
 	return tools, ctx.Err()
+}
+
+func (tools pdfTools) close() {
+	tools.pdfium.close()
 }
 
 // 外部工具的标准输出设硬上限；诊断只保留前 64 KiB，避免损坏输入造成无界积累。

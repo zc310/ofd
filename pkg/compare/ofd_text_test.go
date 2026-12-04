@@ -126,10 +126,11 @@ func TestIntroPage42CrossFormatTextHasSameReadingOrderAndLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := &PDFSettings{Tools: map[string]string{}}
-	tools, err := discoverPDFTools(t.Context(), false, settings)
+	tools, err := discoverPDFTools(t.Context(), false, options.Backend, settings)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer tools.close()
 	pdf, err := openPDFSnapshot(t.Context(), paths[0], options, tools, settings)
 	if err != nil {
 		t.Fatal(err)

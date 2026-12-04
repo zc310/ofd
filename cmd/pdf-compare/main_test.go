@@ -24,6 +24,11 @@ func pdfInput(t *testing.T, text string) string {
 			t.Skipf("缺少 %s: %v", tool, err)
 		}
 	}
+	return minimalPDFInput(t, text)
+}
+
+func minimalPDFInput(t *testing.T, text string) string {
+	t.Helper()
 	filename := filepath.Join(t.TempDir(), "input.pdf")
 	content := []byte("BT /F1 12 Tf 12 45 Td (" + text + ") Tj ET")
 	if err := os.WriteFile(filename, testutil.MinimalPDF(content, 160, 90), 0600); err != nil {
@@ -100,6 +105,32 @@ func TestPDFCLIReviewAndRegressionExitCodesAndJSON(t *testing.T) {
 	}
 }
 
+func TestPDFCLIPDFiumBackendRunsWithoutPoppler(t *testing.T) {
+	a, b := minimalPDFInput(t, "Amount 100"), minimalPDFInput(t, "Amount 200")
+	// 隔离 PATH 后 PDFium 仍应完成文字提取和渲染；仅 Fontconfig 等可选环境信息不可用。
+	t.Setenv("PATH", t.TempDir())
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"--pdf-backend", "pdfium", "--progress", "--format", "json", a, b}, &out, &diagnostics); code != 0 {
+		t.Fatalf("PDFium 比较失败: %d %s", code, &diagnostics)
+	}
+	var report compare.Report
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.PDF == nil || report.PDF.Backend != "pdfium" || report.PDF.Tools["pdfium"] == "" {
+		t.Fatalf("报告没有记录 PDFium 后端: %+v", report.PDF)
+	}
+	if report.Environment == nil || !strings.Contains(report.Environment.Renderers["PDF"], "PDFium") {
+		t.Fatalf("环境报告没有记录 PDFium: %+v", report.Environment)
+	}
+	if !strings.Contains(diagnostics.String(), "初始化 PDFium") || !strings.Contains(diagnostics.String(), "渲染页面") {
+		t.Fatalf("PDFium 进度文案不完整: %s", &diagnostics)
+	}
+	if strings.Contains(out.String(), "pdf-compare:") {
+		t.Fatal("进度写入了标准输出")
+	}
+}
+
 func TestPDFCLIWritesHTMLAndJSONFromSameComparison(t *testing.T) {
 	a, b := pdfInput(t, "Amount 100"), pdfInput(t, "Amount 200")
 	dir := t.TempDir()
@@ -130,6 +161,7 @@ func TestPDFCLIUsageErrorsPrecedeInputAccessAndRuntimeFailures(t *testing.T) {
 	cases := [][]string{
 		{}, {"one.pdf"}, {"--unknown"},
 		{"--profile", "unknown", "a.pdf", "b.pdf"},
+		{"--pdf-backend", "native", "a.pdf", "b.pdf"},
 		{"--dpi", "NaN", "a.pdf", "b.pdf"},
 		{"--timeout", "-1s", "a.pdf", "b.pdf"},
 		{"--timeout", "bad", "a.pdf", "b.pdf"},

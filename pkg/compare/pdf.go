@@ -30,6 +30,9 @@ type PDFOptions struct {
 	// Profile 为 review（默认）或 regression，分别默认按内容或页序配对。
 	// 显式指定的 PageMatch 和 DPI 优先于模式默认值。
 	Profile string
+	// Backend 选择文字提取和画面渲染后端：poppler（默认）或 pdfium。
+	// 实际后端在文本提取与渲染间保持一致，失败时不自动切换。
+	Backend string
 	// IgnoreRegions 同时过滤区域内的文字和画面，使用旋转后可见页面的毫米坐标。
 	IgnoreRegions []IgnoreRegion
 	// MaxInputBytes、MaxTextBytes 分别限制每份 PDF 和每页文字提取输出。
@@ -73,6 +76,7 @@ type TextRegion struct {
 type PDFSettings struct {
 	Structure         bool              `json:"structure,omitempty"`
 	Profile           string            `json:"profile"`
+	Backend           string            `json:"backend"`
 	TextNormalization string            `json:"text_normalization"`
 	IgnoreRegions     []IgnoreRegion    `json:"ignore_regions,omitempty"`
 	MaxInputBytes     int64             `json:"max_input_bytes"`
@@ -93,6 +97,12 @@ func NormalizePDFOptions(options PDFOptions) (PDFOptions, error) {
 	}
 	if options.Profile != "review" && options.Profile != "regression" {
 		return options, fmt.Errorf("%w: 模式必须为 review 或 regression", errPDFOptions)
+	}
+	if options.Backend == "" {
+		options.Backend = "poppler"
+	}
+	if options.Backend != "poppler" && options.Backend != "pdfium" {
+		return options, fmt.Errorf("%w: PDF 后端必须为 poppler 或 pdfium", errPDFOptions)
 	}
 	if options.PageMatch == "" {
 		options.PageMatch = "auto"
@@ -135,8 +145,22 @@ func finitePDFNumber(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
+func newPDFSettings(options PDFOptions) *PDFSettings {
+	settings := &PDFSettings{
+		Structure: options.Structure,
+		Profile:   options.Profile, Backend: options.Backend, TextNormalization: "paragraphs_and_lines",
+		IgnoreRegions: append([]IgnoreRegion(nil), options.IgnoreRegions...),
+		MaxInputBytes: options.MaxInputBytes, MaxTextBytes: options.MaxTextBytes, MaxPages: options.MaxPages,
+		Tools: map[string]string{}, Platform: runtime.GOOS + "/" + runtime.GOARCH,
+	}
+	if options.Profile == "review" {
+		settings.TextNormalization = "paragraphs"
+	}
+	return settings
+}
+
 // PDFFiles 比较两份或多份本地 PDF。文档检查使用 pdfcpu；
-// 文字提取依赖 PATH 中的 pdftotext，视觉比较另需 pdftoppm。
+// 默认使用 Poppler 的 pdftotext 和 pdftoppm；Backend 为 pdfium 时使用内嵌 WebAssembly。
 // 输入先复制到独立临时快照，保证报告摘要与实际读取内容一致。
 // 相同判定覆盖所选页面的文字、尺寸、页序和已启用的画面，不比较 PDF 内部字节或元数据。
 func PDFFiles(ctx context.Context, paths []string, options PDFOptions) (*Report, error) {
@@ -153,21 +177,13 @@ func PDFFiles(ctx context.Context, paths []string, options PDFOptions) (*Report,
 	if err != nil {
 		return nil, err
 	}
-	settings := &PDFSettings{
-		Structure: options.Structure,
-		Profile:   options.Profile, TextNormalization: "paragraphs_and_lines",
-		IgnoreRegions: append([]IgnoreRegion(nil), options.IgnoreRegions...),
-		MaxInputBytes: options.MaxInputBytes, MaxTextBytes: options.MaxTextBytes, MaxPages: options.MaxPages,
-		Tools: map[string]string{}, Platform: runtime.GOOS + "/" + runtime.GOARCH,
-	}
-	if options.Profile == "review" {
-		settings.TextNormalization = "paragraphs"
-	}
+	settings := newPDFSettings(options)
 	options.progress("tools", "", 0, 0)
-	tools, err := discoverPDFTools(ctx, options.Visual, settings)
+	tools, err := discoverPDFTools(ctx, options.Visual, options.Backend, settings)
 	if err != nil {
 		return nil, err
 	}
+	defer tools.close()
 	env, err := collectEnvironment(ctx, options.Visual, false, settings.Tools)
 	if err != nil {
 		return nil, err

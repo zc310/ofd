@@ -123,3 +123,41 @@ func TestExportMatchesDisplayedReportAndCannotReplaceLinkedInput(t *testing.T) {
 		t.Fatal("开始新一组后仍能读取旧报告")
 	}
 }
+
+func TestPDFiumSelectionKeepsDisplayedReportUntilRecomparison(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	path := filepath.Join(t.TempDir(), "input.pdf")
+	if err := os.WriteFile(path, testutil.MinimalPDF([]byte("BT /F1 12 Tf 12 45 Td (Hello) Tj ET"), 160, 90), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var d Desktop
+	if err := d.setPDFBackend("pdfium"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.setFiles(0, []string{path, path}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := d.compare(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := d.result(id)
+	if err != nil || report.PDF.Backend != "pdfium" || !d.reportMatchesInputs() {
+		t.Fatalf("所选 PDFium 后端没有进入当前报告: %v", err)
+	}
+	if err := d.setPDFBackend("poppler"); err != nil {
+		t.Fatal(err)
+	}
+	if d.reportMatchesInputs() {
+		t.Fatal("切换后端后旧报告仍被标为当前结果")
+	}
+	if current, err := d.result(id); err != nil || current != report || current.PDF.Backend != "pdfium" {
+		t.Fatal("切换后端改写或丢失显示中的报告", err)
+	}
+	if _, err := d.compare(t.Context(), nil); err == nil {
+		t.Fatal("显式 Poppler 缺失时没有失败")
+	}
+	if current, err := d.result(id); err != nil || current != report {
+		t.Fatal("新后端失败后丢失上次报告", err)
+	}
+}

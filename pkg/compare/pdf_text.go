@@ -38,6 +38,9 @@ type pdfBBoxLine struct {
 }
 
 func (s *pdfSnapshot) extractPage(ctx context.Context, number int) (Page, error) {
+	if s.pdfium != nil {
+		return s.extractPDFiumPage(ctx, number)
+	}
 	n := strconv.Itoa(number)
 	data, log, err := runPDFTool(ctx, s.tools.text, s.options.MaxTextBytes,
 		"-f", n, "-l", n, "-cropbox", "-bbox-layout", "-enc", "UTF-8", s.filename, "-")

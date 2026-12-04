@@ -603,6 +603,7 @@ func (v *nativeReport) drawConditions(c *ui.Context) {
 		}
 		if report.PDF != nil {
 			rows = append(rows, [2]string{tr("pdfMode"), report.PDF.Profile})
+			rows = append(rows, [2]string{tr("pdfBackend"), report.PDF.Backend})
 			ignored := tr("noIgnoreRegions")
 			if len(report.PDF.IgnoreRegions) > 0 {
 				ignored = tr("ignoreRegionsCount", "count", len(report.PDF.IgnoreRegions))

@@ -46,7 +46,7 @@ func TestDocumentPairKeepsOFDTextXMLAndPixelsAfterSourceUpdate(t *testing.T) {
 				t.Fatal(err)
 			}
 			updated := false
-			got, err := DocumentPair(t.Context(), paths[0], paths[1], func(event PDFProgress) {
+			got, err := DocumentPair(t.Context(), paths[0], paths[1], &DocumentPairOptions{OnProgress: func(event PDFProgress) {
 				if event.Stage != "tools" && event.Path != paths[0] && event.Path != paths[1] {
 					t.Fatalf("进度没有保留原始输入路径：%+v", event)
 				}
@@ -66,7 +66,7 @@ func TestDocumentPairKeepsOFDTextXMLAndPixelsAfterSourceUpdate(t *testing.T) {
 					t.Fatal(err)
 				}
 				updated = true
-			})
+			}})
 			if err != nil {
 				t.Fatal(err)
 			}

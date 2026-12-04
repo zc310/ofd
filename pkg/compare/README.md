@@ -1,6 +1,6 @@
 # OFD 与 PDF 对比 API
 
-`compare.DocumentPair(ctx, baseline, target, progress)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，以 144 DPI 按页序比较。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`progress` 可传 `nil`。结果可直接交给 `WriteReport` 导出。
+`compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，以 144 DPI 按页序比较。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
 
 `Files` 接受两份或多份本地 OFD 路径，每个目标与选定基准比较。输入只读，每份输入先复制到系统临时目录中的独立快照，文字、包内文件摘要、XML 和渲染均读取同一份副本。`Input.Name` 保留原始路径，`Size` 和 `SHA256` 对应实际复制的字节；快照完成后的源文件覆盖或替换不影响本次读取。成功、失败或取消后均释放解析器和渲染字体资源并删除快照；逐个处理目标，最多同时保留基准和一个目标快照。单份原始 OFD 限制为 512 MiB，复制过程支持取消。
 
@@ -24,7 +24,7 @@ return compare.WriteReport(writer, report, "html")
 
 `Report.Inputs` 包含完整目录／文件清单、SHA-256、页面记录和元数据。`Options.Pages` 使用 `1-3,5` 格式，在各输入中独立选择从 1 开始的全局页码，先选页再匹配。`ParsePageRanges` 可在打开输入前校验并合并区间，不将大范围展开为逐页列表。未选中的 `Page.Selected` 为 false，只保留原始页码和文档体序号，不加载该页内容，文字、尺寸和内容摘要留空。某份输入没有选中任何页面时返回错误。
 
-三类比较均填充 `Report.Environment`（JSON `environment`），记录平台、Go 版本、构建提交及是否含未提交修改（构建信息可用时），以及实际启用的 OFD 内置 canvas / Poppler 渲染器版本。`tools` 包含已使用的 Poppler 工具版本和可获取的 Fontconfig 版本；未启用画面时 `renderers` 为空。
+三类比较均填充 `Report.Environment`（JSON `environment`），记录平台、Go 版本、构建提交及是否含未提交修改（构建信息可用时），以及实际启用的 OFD 内置 canvas、Poppler 或 PDFium 渲染器版本。`tools` 包含实际使用的 PDF 后端实现版本和可获取的 Fontconfig 版本；未启用画面时 `renderers` 为空。
 
 `environment.fonts` 的 `catalog` 列出 Fontconfig 可见的字体家族与样式，按原始的 `家族<TAB>样式` 排序；`catalog_sha256` 对这些行以换行连接（无末尾换行）后计算摘要。清单不包含本机字体路径或字体数据，既有 `pdf.font_catalog_sha256` 与它保持一致。`fc-list` 缺失、失败、返回空清单或输出超过 8 MiB 时，`status` 为 `unavailable` 并附原因，比较仍可继续；取消仍返回上下文错误。环境数据与字体清单计入报告预算。
 
@@ -119,7 +119,7 @@ options := compare.Options{
 
 ## PDF 比较
 
-`PDFFiles` 接受两份或多份本地 PDF，复用页面配对、Unicode 文字差异、视觉区域和报告引擎。文档检查使用 pdfcpu；文字提取需要 PATH 中的 `pdftotext`，视觉比较还需要 `pdftoppm`。报告的工具版本不再包含 `pdfinfo`。
+`PDFFiles` 接受两份或多份本地 PDF，复用页面配对、Unicode 文字差异、视觉区域和报告引擎。文档检查使用 pdfcpu；默认 `PDFOptions.Backend: "poppler"`，文字提取需要 PATH 中的 `pdftotext`，视觉比较还需要 `pdftoppm`。设置 `Backend: "pdfium"` 使用随程序内嵌的 PDFium WebAssembly，无需外部 PDF 工具或原生 PDFium 动态库。一次比较的文字和画面使用同一后端，失败直接返回错误，不自动切换。报告的工具版本不再包含 `pdfinfo`。
 
 ```go
 report, err := compare.PDFFiles(ctx,
@@ -139,7 +139,7 @@ return compare.WriteReport(writer, report, "html")
 
 `PDFOptions.IgnoreRegions` 使用旋转后可见页面左上角的毫米坐标，`Page: 0` 表示全部页。画面区域遮为白色，中心位于区域内的词从文字中移除。`TextRegion` 标记变化词的整个矩形，并非逐字符精确边界；JSON 的 `side` 为 `before`／`after`，`bounds_mm` 为 `[x0,y0,x1,y1)`。
 
-PDF 报告的 `Report.PDF` 非 nil，记录实际模式、Poppler 版本、平台、可获取的 Fontconfig 字体家族／样式列表摘要及规则；`Input.SHA256` 对应实际比较的文件快照。PDF 内部字节和元数据不参与 `equal`，仅所选页的文字、页序、尺寸、旋转及已启用的视觉结果参与判定。`size_changed` 包括旋转变化。PDF 不使用 OFD 包内文件与 XML 比较字段。
+PDF 及跨格式报告的 `Report.PDF` 非 nil，记录实际后端（JSON `pdf.backend`）、模式、后端实现版本、平台、可获取的 Fontconfig 字体家族／样式列表摘要及规则；PDFium 版本标识使用 go-pdfium 模块版本。`Input.SHA256` 对应实际比较的文件快照。PDF 内部字节和元数据不参与 `equal`，仅所选页的文字、页序、尺寸、旋转及已启用的视觉结果参与判定。`size_changed` 包括旋转变化。PDF 不使用 OFD 包内文件与 XML 比较字段。
 
 未启用画面比较时，`Comparison.CoverageWarnings` 标明未覆盖的画面及当前忽略规则下无可比较文字的选中页，HTML、文本与 Markdown 在结论旁显示，JSON 字段为 `coverage_warnings`。这些说明不改变当前规则下的 `equal`，也不把被忽略的文字误认成缺少文字层。HTML 可在已有页面预览上框选忽略区域、复制或下载完整参数；修改草稿后需重新比较。
 

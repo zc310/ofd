@@ -131,3 +131,22 @@ func TestWindowInvalidSelectionLeavesPreviousPairAndReport(t *testing.T) {
 		t.Fatal("选择无效文件清除了报告或启动了比较")
 	}
 }
+
+func TestWindowPDFBackendSwitchWaitsForComparisonAndMarksPreviousResult(t *testing.T) {
+	w, _ := windowWithPreviousPair(t)
+	w.session.report.PDF = &compare.PDFSettings{Backend: "poppler"}
+	w.session.reportBackend = "poppler"
+	tester := ui.NewTester(w.draw, 840, 870)
+	if !tester.HasText("PDF 后端") {
+		t.Fatal("页头缺少 PDF 后端选择")
+	}
+	if err := tester.Click("PDFium"); err != nil {
+		t.Fatal(err)
+	}
+	if w.session.PDFBackend() != "pdfium" || w.session.busy || w.cancel != nil {
+		t.Fatal("切换后端没有保存选择，或自动启动了比较")
+	}
+	if !tester.HasText("当前显示上次比较结果") || w.review.report.PDF.Backend != "poppler" {
+		t.Fatal("切换后端改写了报告，或没有标记上次结果")
+	}
+}

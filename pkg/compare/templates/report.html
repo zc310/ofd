@@ -15,6 +15,7 @@
   </small>
   {{if .Options.PageMap}}<div>{{msg "manualMap" "map" .Options.PageMap}}</div>{{end}}
   {{if .PDF}}<div>{{msg "pdfMode"}}: {{if eq .PDF.Profile "review"}}{{msg "reviewMode"}}{{else}}{{msg "regressionMode"}}{{end}}</div>{{end}}
+  {{if .PDF}}<div>{{msg "pdfBackend"}}: {{.PDF.Backend}}</div>{{end}}
 </header>
 <main>
   {{if and .PDF (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}
@@ -39,7 +40,8 @@
       <thead><tr><th>{{msg "file"}}</th><th>{{msg "size"}}</th><th>{{msg "documents"}}</th><th>{{msg "totalPagesSelected"}}</th>{{if not .CrossFormat}}<th>{{if .PDF}}SHA-256{{else}}{{msg "packageFiles"}}{{end}}</th>{{end}}</tr></thead>
       <tbody>{{range .Inputs}}<tr><td>{{.Name}}</td><td>{{.Size}} B</td><td>{{.Documents}}</td><td>{{len .Pages}} / {{selectedCount .}}</td>{{if not $.CrossFormat}}<td>{{if $.PDF}}<code>{{.SHA256}}</code>{{else}}{{len .Files}}{{end}}</td>{{end}}</tr>{{end}}</tbody>
     </table>
-    {{if .PDF}}<p class="muted">{{msg "pdfComparisonNote"}}</p>
+    {{if .CrossFormat}}<p>{{msg "crossComparisonNote"}}</p>
+    {{else if .PDF}}<p class="muted">{{msg "pdfComparisonNote"}}</p>
     <details class="pdf-settings"><summary>{{msg "environmentIgnoreRules"}}</summary>
       {{if not .Environment}}
       <p>{{msg "platform"}}: {{.PDF.Platform}} · {{diagnostic .PDF.FontNote}}</p><p>{{msg "fontListHash"}}: <code>{{.PDF.FontCatalogSHA256}}</code></p>
@@ -49,7 +51,6 @@
       <p class="muted">{{msg "ignoreNote"}}</p>
       {{range .PDF.Warnings}}<pre class="match-review">{{diagnostic .}}</pre>{{end}}
     </details>
-    {{else if .CrossFormat}}<p>{{msg "crossComparisonNote"}}</p>
     {{else}}<p class="muted">{{msg "ofdComparisonNote"}}</p>{{end}}
   </section>
   {{with .Environment}}<section>
@@ -193,7 +194,7 @@
         <p class="muted">{{msg "pageMapExportNote"}}</p>
       </details>
     </section>{{end}}
-    {{if $.PDF}}
+    {{if and $.PDF (not $.CrossFormat)}}
     <section>
       <details class="ignore-editor" data-target="{{$targetNumber}}">
         <summary>{{msg "ignoreEditor"}}</summary>
@@ -294,7 +295,7 @@
     {{end}}
   </div>
   {{end}}
-  <footer>{{if .PDF}}{{msg "pdfFooter"}}{{else if .CrossFormat}}{{msg "crossFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</footer>
+  <footer>{{if .CrossFormat}}{{msg "crossFooter"}}{{else if .PDF}}{{msg "pdfFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</footer>
 </main>
 <script>{{script}}</script>
 </body>

@@ -7,9 +7,15 @@
 
 ## 未发布
 
+- **调整 `compare.DocumentPair` 的选项参数**：最后一个参数由进度回调改为
+  `*compare.DocumentPairOptions`，原回调请移入 `OnProgress`，例如
+  `&compare.DocumentPairOptions{OnProgress: progress}`；传 `nil` 仍使用默认设置。
+  跨格式报告的 `pdf` 现在也保存实际 PDF 后端及比较条件，判断是否跨格式请读取
+  `cross_format`，不要通过 `pdf` 是否为空推断。
+
 - **PDF 比较报告不再包含 `pdfinfo` 工具版本**：文档检查改用 pdfcpu；
   读取 JSON 报告中 `environment.tools.pdfinfo` 或 `pdf.tools.pdfinfo` 的调用方应移除该字段依赖。
-  文字和视觉比较仍分别使用 `pdftotext` 与 `pdftoppm`。
+  默认文字和视觉比较仍分别使用 `pdftotext` 与 `pdftoppm`。
 
 ## 已发布
 

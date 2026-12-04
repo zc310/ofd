@@ -28,6 +28,7 @@ require (
 	github.com/hhrutter/tiff v1.0.8
 	github.com/jlaffaye/ftp v0.2.4
 	github.com/klauspost/compress v1.20.5
+	github.com/klippa-app/go-pdfium v1.21.6
 	github.com/knroy/go-xml/v2 v2.3.1
 	github.com/kovidgoyal/imaging v1.9.0
 	github.com/minio/minio-go/v7 v7.4.1
@@ -47,6 +48,7 @@ require (
 	github.com/tdewolff/minify/v2 v2.25.0
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tdewolff/test v1.0.12
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/valyala/bytebufferpool v1.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/woozymasta/png v1.2.0
@@ -84,6 +86,7 @@ require (
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
 	github.com/josephspurrier/goversioninfo v1.7.0 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/crc32 v1.3.0 // indirect

@@ -115,6 +115,9 @@ func (v reportView) writeText(w io.Writer) error {
 		fmt.Fprintf(&b, "%s\n", title)
 	}
 	fmt.Fprintf(&b, "基准：%d · %s\n视觉对比：%v；页面匹配：%s\n", r.Baseline, r.Inputs[r.Baseline-1].Name, r.Options.Visual, r.Options.PageMatch)
+	if r.PDF != nil {
+		fmt.Fprintf(&b, "PDF 后端：%s\n", r.PDF.Backend)
+	}
 	switch {
 	case r.CrossFormat:
 		fmt.Fprintf(&b, "跨格式按页序比较文字、可见尺寸和 %g DPI 画面。\n", r.Options.DPI)
@@ -530,7 +533,7 @@ func (v reportView) writeHTML(w io.Writer) error {
 		"script": func() template.JS {
 			// JSON 编码会转义 HTML 特殊字符；只内嵌翻译资源，不拼接文档文字。
 			script := "const reportMessages = " + string(scriptMessages) + ";\n" + reportJS
-			if r.PDF != nil {
+			if r.PDF != nil && !r.CrossFormat {
 				script += "\n" + pdfIgnoreJS
 			}
 			return template.JS(script)
