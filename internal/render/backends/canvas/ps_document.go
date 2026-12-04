@@ -64,7 +64,7 @@ func (d *canvasPSDocument) AddPage(page drawing.VectorSurface) error {
 	// PS 不支持连续透明度和混合模式；先检查整页，再在实际白色纸面上合成，
 	// 避免单独铺白的图片或印章覆盖底图。毫米尺寸遵循 GB/T 33190—2016 §8.1.3；
 	// 页面轴向已在 canvasBackend 中转换，此处只由 PS 写入器换算为 point。
-	probe := &psPageProbe{width: c.W, height: c.H, fallback: c.HasMultiplyImages()}
+	probe := &compositePageProbe{width: c.W, height: c.H, fallback: c.HasMultiplyImages()}
 	if !probe.fallback {
 		c.RenderTo(probe)
 	}
@@ -96,16 +96,16 @@ func (d *canvasPSDocument) Close() error {
 	return d.closeErr
 }
 
-// psPageProbe 只检查样式和图片透明度；原生裁剪留给 PS，避免预检生成蒙版或字形交集。
-type psPageProbe struct {
+// compositePageProbe 检查 PS/TeX 需合成的样式和图片，预检不生成裁剪蒙版或字形交集。
+type compositePageProbe struct {
 	width, height float64
 	fallback      bool
 	err           error
 }
 
-func (p *psPageProbe) Size() (float64, float64) { return p.width, p.height }
+func (p *compositePageProbe) Size() (float64, float64) { return p.width, p.height }
 
-func (p *psPageProbe) RenderPath(_ *canvas.Path, style canvas.Style, _ canvas.Matrix) {
+func (p *compositePageProbe) RenderPath(_ *canvas.Path, style canvas.Style, _ canvas.Matrix) {
 	for _, paint := range []canvas.Paint{style.Fill, style.Stroke} {
 		if paint.Has() && (!paint.IsColor() || paint.Color.A != 255) {
 			p.fallback = true
@@ -113,21 +113,21 @@ func (p *psPageProbe) RenderPath(_ *canvas.Path, style canvas.Style, _ canvas.Ma
 	}
 }
 
-func (p *psPageProbe) RenderClippedPath(path *canvas.Path, style canvas.Style, m canvas.Matrix, _ *canvas.Path) {
+func (p *compositePageProbe) RenderClippedPath(path *canvas.Path, style canvas.Style, m canvas.Matrix, _ *canvas.Path) {
 	p.RenderPath(path, style, m)
 }
 
-func (p *psPageProbe) RenderText(text *canvas.Text, m canvas.Matrix) {
+func (p *compositePageProbe) RenderText(text *canvas.Text, m canvas.Matrix) {
 	if !p.fallback {
 		text.RenderTo(p, m, 0)
 	}
 }
 
-func (p *psPageProbe) RenderClippedText(text *canvas.Text, m canvas.Matrix, _ *canvas.Path) {
+func (p *compositePageProbe) RenderClippedText(text *canvas.Text, m canvas.Matrix, _ *canvas.Path) {
 	p.RenderText(text, m)
 }
 
-func (p *psPageProbe) RenderImage(img image.Image, _ canvas.Matrix) {
+func (p *compositePageProbe) RenderImage(img image.Image, _ canvas.Matrix) {
 	if p.fallback || p.err != nil || img == nil || img.Bounds().Empty() {
 		return
 	}
@@ -151,6 +151,6 @@ func (p *psPageProbe) RenderImage(img image.Image, _ canvas.Matrix) {
 	}
 }
 
-func (p *psPageProbe) RenderClippedImage(img image.Image, m canvas.Matrix, _ *canvas.Path) {
+func (p *compositePageProbe) RenderClippedImage(img image.Image, m canvas.Matrix, _ *canvas.Path) {
 	p.RenderImage(img, m)
 }

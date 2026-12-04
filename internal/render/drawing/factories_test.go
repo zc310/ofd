@@ -16,6 +16,7 @@ func TestMissingFactoriesReturnSafeFallbacks(t *testing.T) {
 	font := RegisterFontEngineFactory(nil)
 	pdf := RegisterPDFDocumentFactory(nil)
 	ps := RegisterPSDocumentFactory(nil)
+	tex := RegisterTeXDocumentFactory(nil)
 	vector := RegisterVectorSurfaceFactory(nil)
 	offscreen := RegisterOffscreenSurfaceFactory(nil)
 	alpha := RegisterAlphaMaskSurfaceFactory(nil)
@@ -24,6 +25,7 @@ func TestMissingFactoriesReturnSafeFallbacks(t *testing.T) {
 		RegisterFontEngineFactory(font)
 		RegisterPDFDocumentFactory(pdf)
 		RegisterPSDocumentFactory(ps)
+		RegisterTeXDocumentFactory(tex)
 		RegisterVectorSurfaceFactory(vector)
 		RegisterOffscreenSurfaceFactory(offscreen)
 		RegisterAlphaMaskSurfaceFactory(alpha)
@@ -37,6 +39,9 @@ func TestMissingFactoriesReturnSafeFallbacks(t *testing.T) {
 	}
 	if _, err := NewPSDocument(io.Discard, PSOptions{}); err == nil {
 		t.Fatal("未注册 PS 写入器却没有返回错误")
+	}
+	if _, err := NewTeXDocument(io.Discard, TeXOptions{}); err == nil {
+		t.Fatal("未注册 TeX 写入器却没有返回错误")
 	}
 	if _, err := NewVectorSurface(10, 20, nil); err == nil {
 		t.Fatal("未注册矢量表面却没有返回错误")

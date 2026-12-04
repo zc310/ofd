@@ -1,6 +1,6 @@
 # ofd-converter
 
-OFD 文档转换命令行工具，支持将 OFD 文件转换为 PDF、PS（PostScript）、DOCX（Word）、纯文本、Markdown、单文件 HTML 和图像格式（包括多页 TIFF），也支持将 EML 邮件、SVG、CSV/TSV、PDF、XPS、Markdown、Office 文档（doc/docx/odt/rtf/wps/pptx/xlsx 等）和 HTML/MHTML 转换为 OFD 或 PDF。
+OFD 文档转换命令行工具，支持将 OFD 文件转换为 PDF、PS（PostScript）、TeX（PGF）、DOCX（Word）、纯文本、Markdown、单文件 HTML 和图像格式（包括多页 TIFF），也支持将 EML 邮件、SVG、CSV/TSV、PDF、XPS、Markdown、Office 文档（doc/docx/odt/rtf/wps/pptx/xlsx 等）和 HTML/MHTML 转换为 OFD 或 PDF。
 
 使用本工具处理文档前，请阅读项目根目录的 [免责声明](../../DISCLAIMER.md)。转换结果不保证适用于特定业务、法律或合规场景。
 
@@ -42,14 +42,14 @@ ofd-converter --help
 | `-o`, `-output`        | 输出文件路径或目录，多页图片时可为 `.zip` 文件或目录                                                                                                  |
 | `-input-dir`           | 批量转换的输入目录；需要同时指定 `-output-dir`                                                                                                        |
 | `-output-dir`          | 批量转换的输出目录；保留输入目录的相对路径结构                                                                                                        |
-| `-format`              | 输出格式: `ofd`, `pdf`, `ps`, `docx`, `txt`, `md`, `markdown`, `html`, `png`, `jpg`, `webp`, `tiff`, `svg` |
+| `-format`              | 输出格式: `ofd`, `pdf`, `ps`, `tex`, `docx`, `txt`, `md`, `markdown`, `html`, `png`, `jpg`, `webp`, `tiff`, `svg` |
 | `--pdf-lossy-images`   | OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 `75`），透明蒙版仍无损保存；默认关闭，不改变文字和矢量图形 |
 | `-from`                | 输入格式（可选）: `eml`, `svg`, `csv`, `tsv`, `png`, `jpg`, `tiff`, `pdf`, `xps`, `md`, `docx`, `doc`, `odt`, `rtf`, `wps`, `pptx`, `xlsx`, `mhtml`, `html` 等；缺省按输入文件扩展名推断 |
 | `-html-format`         | HTML 页面格式: `png`, `jpg`, `webp` 或 `svg`，默认 `png` |
 | `-dpi`                 | 输出分辨率 (1-1200)，默认 150                                                                                                                         |
 | `-png-compression-level` | PNG 无损压缩级别 `1-9`；`1` 优先速度，`9` 优先压缩率，默认 `0` 使用编码器的默认级别 |
 | `-raster-backend`      | PNG/JPG/WebP 栅格后端：`canvas`（默认） |
-| `-page`                | 指定全局页码 (从 1 开始)，0 表示全部文档体的页面；OFD 输入的 PDF/PS/文本/Markdown/图片等输出使用此页码                                                      |
+| `-page`                | 指定全局页码 (从 1 开始)，0 表示全部文档体的页面；OFD 输入的 PDF/PS/TeX/文本/Markdown/图片等输出使用此页码                                                      |
 | `-bg`                  | 背景颜色: `transparent`, `white`, `black`，默认 `white`                                                                                               |
 | `-ocr`                 | 图片转 OFD 时启用 OCR 并生成不可见文字层；默认关闭，需要安装 Tesseract                                                                                |
 | `-ocr-language`        | Tesseract OCR 语言，默认 `chi_sim+eng`；可指定单个语言或组合，需安装对应语言包                                                                        |
@@ -133,6 +133,26 @@ PS 不保留链接、大纲、独立印章注释或原 OFD 签名；印章外观
 Go 调用使用 `converter.Encode(ctx, "ps", input, output, converter.DPI(300))`；
 支持 `converter.Page(n)`，库的默认合成分辨率为 `96` DPI。
 
+### TeX / PGF 输出
+
+```sh
+ofd-converter input.ofd output.tex
+ofd-converter --format tex --page 2 input.ofd > page-2.tex
+ofd-converter --format tex --dpi 300 --input-dir ./input --output-dir ./output
+pdflatex -no-shell-escape -halt-on-error output.tex
+```
+
+输出为完整的 LaTeX 文档，每个源页面对应一张 PGF 图，保留各页尺寸和全局页序。
+图片以压缩数据内嵌，不需要附带资源文件；生成 `.tex` 不依赖 TeX 环境，
+编译需要安装 PGF 包的 pdfLaTeX 或 LuaLaTeX，并使用 PDF 输出模式。
+文字转为字形轮廓，不依赖 TeX 中文字体，也不能搜索、复制或作为文字段落编辑。
+普通页面保留矢量路径；包含透明度、渐变、图案或正片叠底/变暗混合的页面按
+`--dpi` 整页合成（CLI 默认 `150` DPI，库默认 `96` DPI）。
+`--bg` 控制背景色，透明背景最终以白色纸面合成。
+不保留链接、大纲、独立印章注释和原 OFD 签名；印章外观随页面输出。
+
+Go 调用：`converter.Encode(ctx, "tex", input, output, converter.Page(2), converter.DPI(300))`。
+
 ### 选项作用范围
 
 部分选项只在特定转换方向生效，容易误用。下表列出常见选项的适用范围：
@@ -147,13 +167,13 @@ Go 调用使用 `converter.Encode(ctx, "ps", input, output, converter.DPI(300))`
 | `-xpstopdf`                                                              | XPS → PDF/OFD                     | 仅影响 xpstopdf 调用                                |
 | `-office-timeout`                                                        | Office、HTML/MHTML/EML/SVG、XPS → PDF/OFD | 单次转换超时秒数，默认 120 |
 | `-temp-dir`                                                              | Office/HTML/MHTML/EML/SVG/XPS 输入 | 外部工具临时目录 |
-| `-page`                                                                  | OFD → PDF/PS/txt/md/图片等        | 选择要转换的页面                                     |
+| `-page`                                                                  | OFD → PDF/PS/TeX/txt/md/图片等        | 选择要转换的页面                                     |
 | `-md-tables`                                                             | OFD → Markdown                    | 识别无边框表格并输出 GFM 表格，默认关闭              |
 | `-no-html-text-layer`                                                    | OFD → HTML                        | 关闭透明文字层                                       |
 | `-no-docx-tables`                                                        | OFD → DOCX                        | 关闭表格识别，只输出文字段落                         |
 | `-no-docx-images`                                                        | OFD → DOCX                        | 关闭图片内嵌                                         |
 | `-docx-annotations`                                                      | OFD → DOCX                        | 保留批注层文字（默认剔除）                           |
-| `-dpi`、`-bg`                                                            | OFD → 图片、HTML、PS              | PS 的 DPI 只影响复杂页面合成；PDF 为矢量输出，不受 `-dpi` 影响 |
+| `-dpi`、`-bg`                                                            | OFD → 图片、HTML、PS、TeX              | PS/TeX 的 DPI 只影响复杂页面合成；PDF 为矢量输出，不受 `-dpi` 影响 |
 | `-raster-backend`                                                        | OFD → PNG/JPG/WebP                | 选择页面栅格化后端                                  |
 | `-png-compression-level`                                                 | OFD → PNG                         | 调整 PNG 编码速度与体积，像素保持无损；单页、目录、ZIP 和批量输出均生效 |
 | `-ocr`、`-ocr-language`                                                  | 图片 → OFD                        | 启用 OCR 文字层并选择 Tesseract 语言                 |

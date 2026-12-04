@@ -31,6 +31,7 @@ func init() {
 	drawing.RegisterVectorSurfaceFactory(newCanvasVectorSurface)
 	drawing.RegisterPDFDocumentFactory(newCanvasPDFDocument)
 	drawing.RegisterPSDocumentFactory(newCanvasPSDocument)
+	drawing.RegisterTeXDocumentFactory(newCanvasTeXDocument)
 	// SVG 场景解析。
 	drawing.RegisterSVGSceneFactory(newCanvasSVGScene)
 }

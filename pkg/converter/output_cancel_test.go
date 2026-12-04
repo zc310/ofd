@@ -55,7 +55,7 @@ func (w *cancelOutput) Close() error {
 
 func TestConversionsReportCancellationDuringFinalOutput(t *testing.T) {
 	input := conversionOutputFixture(t, 1)
-	for _, format := range []string{"pdf", "ps", "png", "jpeg", "webp", "svg", "tiff", "text", "markdown", "docx", "html"} {
+	for _, format := range []string{"pdf", "ps", "tex", "png", "jpeg", "webp", "svg", "tiff", "text", "markdown", "docx", "html"} {
 		for _, parallel := range []bool{false, true} {
 			if parallel && format != "pdf" {
 				continue

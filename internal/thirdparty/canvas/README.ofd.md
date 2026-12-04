@@ -22,12 +22,14 @@
 - PDF 同时对子集能力支持的单 FD、多 FD CFF 字体进行子集化，保留原 CID 并重建
   FDSelect；共享全局子程序调用不同 FD 的局部子程序时保留原子程序索引，避免错字
   （Adobe 5176 §13、§18–19）。
-- 保留几何、绘制记录、颜色、图像、文字及 PDF/PS/SVG/光栅后端。
+- 保留几何、绘制记录、颜色、图像、文字及 PDF/PS/TeX/SVG/光栅后端。
 - 不迁移任何字体文件、演示资源、示例、命令、LaTeX 解析和 Markdown 排版；移除了
-  `RichText.WriteLaTeX`；不迁移 TeX 输出后端。
+  `RichText.WriteLaTeX`。
 - PS 后端支持毫米到 point 换算、多页纸张尺寸、原生裁剪和写入错误传播。
   OFD 适配层对透明度、渐变、图案与复杂混合页面先在纸面合成，再写为单页图片；
   其余页面保持路径和字形轮廓，不依赖外部 Ghostscript。
+- TeX 后端输出 PGF 图，支持原生裁剪、填充规则、压缩内嵌图片及首次写入错误传播。
+  OFD 适配层生成可由 pdfLaTeX/LuaLaTeX 编译的多页文档，复杂页面按 DPI 合成。
 - 保留相关测试；DejaVu 字体测试改用已有 `goregular.TTF`，不复制字体二进制。
   依赖其他上游资源的 `path_test.go`、`text_test.go`、`text/harfbuzz_test.go`、`renderers/pdf/pdf_test.go`
   按实际资源依赖裁剪；OFD 自身的字体与几何回归测试继续保留。

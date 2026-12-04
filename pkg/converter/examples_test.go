@@ -109,6 +109,17 @@ func ExampleEncode_ps() {
 	// Output: true
 }
 
+func ExampleEncode_tex() {
+	data, err := creator.Marshal(creator.Document{ID: "tex-example", Pages: []creator.Page{{}}})
+	if err != nil {
+		panic(err)
+	}
+	var output bytes.Buffer
+	err = converter.Encode(context.Background(), "tex", data, &output, converter.DPI(300))
+	fmt.Println(err == nil && bytes.HasPrefix(output.Bytes(), []byte("\\documentclass{article}")))
+	// Output: true
+}
+
 func ExampleMarkdown() {
 	// 转换入口的第一个参数是取消信号；命令行工具通常用 context.Background()，
 	// 长任务应传入带超时的 context。

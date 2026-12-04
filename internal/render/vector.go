@@ -13,6 +13,8 @@ type (
 	PDFDocument   = drawing.PDFDocument
 	PSOptions     = drawing.PSOptions
 	PSDocument    = drawing.PSDocument
+	TeXOptions    = drawing.TeXOptions
+	TeXDocument   = drawing.TeXDocument
 	PageLink      = drawing.PageLink
 	PageOutline   = drawing.PageOutline
 	LinkTarget    = drawing.LinkTarget
@@ -33,6 +35,11 @@ func NewPDFDocument(w io.Writer, options PDFOptions) (PDFDocument, error) {
 // NewPSDocument 创建多页 PostScript 文档写入器。
 func NewPSDocument(w io.Writer, options PSOptions) (PSDocument, error) {
 	return drawing.NewPSDocument(w, options)
+}
+
+// NewTeXDocument 创建单个多页 PGF/LaTeX 文档写入器。
+func NewTeXDocument(w io.Writer, options TeXOptions) (TeXDocument, error) {
+	return drawing.NewTeXDocument(w, options)
 }
 
 // NewVectorSurface 创建一张宽高（毫米）给定的矢量表面，并在创建时回调一次绘制。

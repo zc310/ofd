@@ -48,6 +48,7 @@ func TestFormatRegistryCoversAllEncoders(t *testing.T) {
 	kinds := map[string]Kind{
 		"pdf":      KindDocument,
 		"ps":       KindDocument,
+		"tex":      KindDocument,
 		"html":     KindDocument,
 		"text":     KindDocument,
 		"markdown": KindDocument,
@@ -79,8 +80,8 @@ func TestFormatRegistryCoversAllEncoders(t *testing.T) {
 	}
 }
 
-func TestRemovedEPSAndTeXFormatsAreNotRegistered(t *testing.T) {
-	for _, name := range []string{"eps", "tex"} {
+func TestEPSFormatIsNotRegistered(t *testing.T) {
+	for _, name := range []string{"eps"} {
 		if _, ok := FormatByName(name); ok {
 			t.Fatalf("已移除的格式%s仍然注册", name)
 		}
@@ -113,6 +114,7 @@ func TestFormatRegistryResolvesAliasesAndExtensions(t *testing.T) {
 	for ext, want := range map[string]string{
 		".png":      "png",
 		".ps":       "ps",
+		".tex":      "tex",
 		"PNG":       "png",
 		".jpg":      "jpeg",
 		".jpeg":     "jpeg",
