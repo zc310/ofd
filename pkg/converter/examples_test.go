@@ -100,6 +100,15 @@ func ExamplePDF() {
 	// Output: true
 }
 
+func ExampleEncode_ps() {
+	var output bytes.Buffer
+	err := converter.Encode(context.Background(), "ps",
+		"../../testdata/ofd-creator/helloworld.ofd", &output,
+		converter.Page(1), converter.DPI(300))
+	fmt.Println(err == nil && bytes.HasPrefix(output.Bytes(), []byte("%!PS-Adobe-3.0")))
+	// Output: true
+}
+
 func ExampleMarkdown() {
 	// 转换入口的第一个参数是取消信号；命令行工具通常用 context.Background()，
 	// 长任务应传入带超时的 context。

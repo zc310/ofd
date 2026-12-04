@@ -236,7 +236,7 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVarP(&output, "output", "o", "", "输出文件路径或目录，多页 PNG/JPEG 等图像可为 .zip 文件或目录，TIFF 始终为单个文件")
 	flags.StringVar(&opts.inputDir, "input-dir", "", "批量转换的输入目录")
 	flags.StringVar(&opts.outputDir, "output-dir", "", "批量转换的输出目录")
-	flags.StringVar(&format, "format", "", "输出格式: ofd, pdf, docx, txt, md, markdown, html, png, jpg, webp, tiff, svg")
+	flags.StringVar(&format, "format", "", "输出格式: ofd, pdf, ps, docx, txt, md, markdown, html, png, jpg, webp, tiff, svg")
 	flags.StringVar(&opts.from, "from", "", "输入格式（可选）: eml, svg, csv, tsv, pdf, xps, md, docx, doc, odt, rtf, wps, pptx, xlsx, mhtml, html 等；缺省按输入文件扩展名推断")
 	flags.StringVar(&opts.htmlFormat, "html-format", opts.htmlFormat, "HTML 页面格式: png, jpg, webp, svg")
 	flags.BoolVar(&opts.noHTMLTextLayer, "no-html-text-layer", false, "OFD 转 HTML 时不输出透明文字层（默认输出，文字因此可选中、可查找、可朗读）")
@@ -452,8 +452,8 @@ func runSingle(opts *options) error {
 	if err := validateOutputPath(opts, format); err != nil {
 		return usageError(err)
 	}
-	if format == "pdf" {
-		return convertToPDF(opts, format)
+	if format == "pdf" || format == "ps" {
+		return convertToPagedDocument(opts, format)
 	}
 	if format == "tiff" {
 		return convertToTIFF(opts)
@@ -1047,20 +1047,25 @@ func convertToText(opts *options, format string) error {
 	return err
 }
 
-func convertToPDF(opts *options, _ string) error {
+func convertToPagedDocument(opts *options, format string) error {
 	var output io.Writer = os.Stdout
 	var fileOutput *lazyFileWriter
 	if opts.output != "" && opts.output != "-" {
 		fileOutput = &lazyFileWriter{path: opts.output}
 		output = fileOutput
 	}
-	option := []converter.Option{converter.PDFLossyImages(opts.pdfLossyImages)}
+	var option []converter.Option
+	if format == "ps" {
+		option = append(option, converter.DPI(float64(opts.dpi)), converter.BgColor(parseBgColor(opts.bg)))
+	} else {
+		option = append(option, converter.PDFLossyImages(opts.pdfLossyImages))
+	}
 	if opts.page > 0 {
 		option = append(option, converter.Page(opts.page))
 	}
-	// PDF 对象字典和引用由许多短写入组成；合并后再写入文件或标准输出。
+	// 文档序列化包含许多短写入，合并后再写入文件或标准输出。
 	buffer := bufio.NewWriterSize(output, 32<<10)
-	err := converter.Encode(opts.ctx, "pdf", opts.input, buffer, option...)
+	err := converter.Encode(opts.ctx, format, opts.input, buffer, option...)
 	if err == nil {
 		err = buffer.Flush()
 	}

@@ -118,7 +118,7 @@ GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内�
 
 | 场景 | 能力与工具 |
 |---|---|
-| 文档转换 | [ofd-converter](cmd/ofd-converter/README.md)：OFD 导出 PDF、DOCX、HTML、文本、Markdown、PNG/JPG/WebP、TIFF、SVG；PDF、Markdown、Office、HTML/MHTML、图片、XPS、EML、SVG、CSV/TSV 导入 OFD。 |
+| 文档转换 | [ofd-converter](cmd/ofd-converter/README.md)：OFD 导出 PDF、PS、DOCX、HTML、文本、Markdown、PNG/JPG/WebP、TIFF、SVG；PDF、Markdown、Office、HTML/MHTML、图片、XPS、EML、SVG、CSV/TSV 导入 OFD。 |
 | 创建与编辑 | [ofd-creator](cmd/ofd-creator/README.md)：JSON/YAML 清单、数据模板、自动排版与配置导出；合并、拆分、选页重排、页面叠加、水印与条目替换。 |
 | 规范校验 | [ofd-validator](cmd/ofd-validator/README.md)：ZIP、XML、XSD、引用、语义与摘要检查，提供分阶段状态和问题定位。 |
 | 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md)：分析文档结构、资源与签名，展示包目录树，生成多种格式的分析报告。 |

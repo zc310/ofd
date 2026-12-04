@@ -11,6 +11,8 @@ type (
 	VectorSurface = drawing.VectorSurface
 	PDFOptions    = drawing.PDFOptions
 	PDFDocument   = drawing.PDFDocument
+	PSOptions     = drawing.PSOptions
+	PSDocument    = drawing.PSDocument
 	PageLink      = drawing.PageLink
 	PageOutline   = drawing.PageOutline
 	LinkTarget    = drawing.LinkTarget
@@ -26,6 +28,11 @@ const (
 // NewPDFDocument 创建 PDF 文档；未注册写入器时返回错误。
 func NewPDFDocument(w io.Writer, options PDFOptions) (PDFDocument, error) {
 	return drawing.NewPDFDocument(w, options)
+}
+
+// NewPSDocument 创建多页 PostScript 文档写入器。
+func NewPSDocument(w io.Writer, options PSOptions) (PSDocument, error) {
+	return drawing.NewPSDocument(w, options)
 }
 
 // NewVectorSurface 创建一张宽高（毫米）给定的矢量表面，并在创建时回调一次绘制。

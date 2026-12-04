@@ -309,8 +309,9 @@ func sniffInputFormat(data []byte) (string, error) {
 }
 
 // Encode 解析 input 中的 OFD 文档，并按 format 选择注册的编码器写入 output。
-// format 可以是注册名（"pdf"、"text"、"markdown"、"jpeg"）、别名（"txt"、"md"、
+// format 可以是注册名（"pdf"、"ps"、"text"、"markdown"、"jpeg"）、别名（"txt"、"md"、
 // "jpg"）或带点/不带点的文件扩展名（".png"、"svg"）。
+// PS 输出单个多页文档，文字为轮廓；透明度、渐变及复杂混合页面按 DPI 整页合成。
 func Encode(ctx context.Context, format string, input any, output io.Writer, opts ...Option) error {
 	conv := newConverter(ctx, opts...)
 	if err := conv.checkCancelled(); err != nil {

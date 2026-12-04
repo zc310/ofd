@@ -47,6 +47,7 @@ func TestConvertAutoDetectsOFDPaths(t *testing.T) {
 func TestFormatRegistryCoversAllEncoders(t *testing.T) {
 	kinds := map[string]Kind{
 		"pdf":      KindDocument,
+		"ps":       KindDocument,
 		"html":     KindDocument,
 		"text":     KindDocument,
 		"markdown": KindDocument,
@@ -111,6 +112,7 @@ func TestFormatRegistryResolvesAliasesAndExtensions(t *testing.T) {
 	}
 	for ext, want := range map[string]string{
 		".png":      "png",
+		".ps":       "ps",
 		"PNG":       "png",
 		".jpg":      "jpeg",
 		".jpeg":     "jpeg",

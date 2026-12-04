@@ -39,6 +39,7 @@
 | 输出 | Go 入口 | 输出特点 |
 |---|---|---|
 | PDF | `converter.PDF` | 按支持范围保留页面尺寸、文字和矢量内容。 |
+| PS（PostScript） | `converter.Encode(ctx, "ps", input, output, options...)` | 单个多页文档，文字为轮廓；透明度、渐变与复杂混合页面按 `DPI` 整页合成。 |
 | PNG/JPG/WebP/TIFF/SVG | `converter.Image` | 配合格式选项及 `Writer` 或 `ImageWriter` 输出；TIFF 写成单个多页文件。 |
 | 纯文本 | `converter.Text` | 按页面位置聚行，用空格近似对齐列，页间使用分页符 `\f`。 |
 | Markdown | `converter.Markdown` | 识别段落与标题，转义特殊字符，有文字的页面间使用 `---`；可选表格识别。 |
