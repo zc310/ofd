@@ -14,7 +14,7 @@ import (
 //go:embed share/io.github.zc310.pagediff.svg
 var appIconSVG []byte
 
-// 同一份 SVG 用于关于窗口和桌面图标，窗口管理器使用它的 PNG 版本。
+// 同一份 SVG 用于关于弹层和桌面图标，窗口管理器使用它的 PNG 版本。
 func loadAppIcon() (*ui.SVG, []byte, error) {
 	icon, err := ui.ParseSVG(appIconSVG)
 	if err != nil {

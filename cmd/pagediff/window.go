@@ -20,7 +20,7 @@ import (
 type window struct {
 	session         Desktop
 	win             *mygo.Window
-	aboutWindow     *mygo.Window
+	showAbout       bool
 	showHistory     bool
 	historyEntries  []historyEntry
 	historyStatus   message
@@ -51,9 +51,6 @@ func launch(paths []string) error {
 		w.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("appTitle"), Width: 840, Height: 870, MinWidth: 780, MinHeight: 480, StateKey: "pagediff-main", TitleBarStyle: mygo.TitleBarHidden, Content: ui.View(w.draw)})
 		mygo.App.OnLocaleChanged(func(string) {
 			w.win.SetTitle(tr("appTitle"))
-			if w.aboutWindow != nil {
-				w.aboutWindow.SetTitle(tr("aboutTitle"))
-			}
 		})
 		if err := w.win.SetIcon(w.iconPNG); err != nil {
 			w.status = failure("setIcon", err)
@@ -135,6 +132,7 @@ func (w *window) fileChip(c *ui.Context, slot int, role, name string, busy bool,
 func (w *window) draw(c *ui.Context) {
 	ui.Themed(c, reportTheme(c.Theme().Dark)).Fill().Children(func() {
 		w.drawContent(c)
+		w.drawAbout(c)
 	})
 }
 
