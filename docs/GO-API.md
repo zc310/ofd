@@ -128,7 +128,11 @@ err := converter.Convert(ctx, "md", "ofd", "input.md", output)
 
 ### 排版与外部工具
 
-- Markdown 直接映射到 `creator/flow`，默认重新排版为 A4、保留逻辑字体；远程图片跳过并记录警告。
+- Markdown 直接映射到 `creator/flow`，默认重新排版为 A4、保留逻辑字体。
+  本地图片限于 Markdown 所在目录内的相对路径，禁止绝对路径、目录越界及外部资源下载；
+  字节和 Reader 输入只加载内联图片。本地文件与 base64 解码数据共用单张 16 MiB、
+  每篇累计 64 MiB 的预算，被拒绝或超限图片记录警告并跳过，详见
+  [图片资源访问策略](../pkg/converter/import/markdown/README.md#图片资源访问策略)。
   直接调用 `markdown.Convert` / `ConvertFile` 可传入 `flow.Options`，设置字体和主题。
   宽表格自动分配列宽并换行，超宽不可断文本报错，不自动旋转页面。
 - CSV/TSV 直接排版，默认 UTF-8（接受 BOM）、首行表头、自动列宽和跨页重复表头。

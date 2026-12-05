@@ -7,10 +7,38 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
+	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+const (
+	maxImageBytes      = int64(16 << 20)
+	maxTotalImageBytes = int64(64 << 20)
+)
+
+// imageLoader 在一次解析中共享图片字节预算，并固定本地资源的目录边界。
+type imageLoader struct {
+	baseDir   string
+	root      *os.Root
+	maxBytes  int64
+	remaining int64
+}
+
+func newImageLoader(baseDir string) *imageLoader {
+	return &imageLoader{baseDir: baseDir, maxBytes: maxImageBytes, remaining: maxTotalImageBytes}
+}
+
+func (l *imageLoader) close() {
+	if l.root != nil {
+		if err := l.root.Close(); err != nil {
+			slog.Warn("关闭 Markdown 图片基准目录失败", "error", err)
+		}
+	}
+}
 
 // isRemote 判断图片地址是否为需要网络访问的远程地址。
 func isRemote(source string) bool {
@@ -21,26 +49,54 @@ func isRemote(source string) bool {
 		strings.HasPrefix(lower, "//")
 }
 
-// loadLocalImage 读取本地图片或 base64 data URI，保留无法读取时跳过图片的行为。
-func loadLocalImage(source, baseDir string) ([]byte, error) {
+// load 读取受限目录内的本地图片或内联图片，所有引用共用同一字节预算。
+func (l *imageLoader) load(source string) ([]byte, error) {
+	limit := min(l.maxBytes, l.remaining)
+	if limit <= 0 {
+		return nil, fmt.Errorf("%w：图片累计字节预算已耗尽", errMarkdownContent)
+	}
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(source)), "data:") {
-		return decodeDataURI(source)
+		reader, err := dataURIReader(source)
+		if err != nil {
+			return nil, err
+		}
+		return l.read(reader, limit)
 	}
 	path := filepath.FromSlash(source)
-	if !filepath.IsAbs(path) {
-		if baseDir == "" {
-			return nil, fmt.Errorf("%w：相对图片 %q 缺少基准目录", errMarkdownContent, source)
-		}
-		path = filepath.Join(baseDir, path)
+	location, err := url.Parse(source)
+	if err != nil || location.Scheme != "" || !filepath.IsLocal(path) {
+		return nil, fmt.Errorf("%w：图片 %q 必须使用基准目录内的相对路径", errMarkdownContent, source)
 	}
-	data, err := os.ReadFile(path)
+	if l.baseDir == "" {
+		return nil, fmt.Errorf("%w：相对图片 %q 缺少基准目录", errMarkdownContent, source)
+	}
+	if l.root == nil {
+		l.root, err = os.OpenRoot(l.baseDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Root.Open 在路径解析过程中限制符号链接，避免先检查再打开导致的越界竞态。
+	file, err := l.root.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return imageInfo(data)
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w：图片 %q 不是普通文件", errMarkdownContent, source)
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("%w：图片 %q 超过剩余读取上限 %d 字节", errMarkdownContent, source, limit)
+	}
+	return l.read(file, limit)
 }
 
-func decodeDataURI(source string) ([]byte, error) {
+// dataURIReader 流式解码，避免按不可信 URI 的长度一次性分配解码缓冲。
+func dataURIReader(source string) (io.Reader, error) {
 	comma := strings.IndexByte(source, ',')
 	if comma < 0 {
 		return nil, fmt.Errorf("%w：data URI 缺少分隔符", errMarkdownContent)
@@ -49,9 +105,18 @@ func decodeDataURI(source string) ([]byte, error) {
 	if !strings.Contains(strings.ToLower(header), ";base64") {
 		return nil, fmt.Errorf("%w：仅支持 base64 编码的 data URI，实际头 %q", errMarkdownContent, header)
 	}
-	data, err := base64.StdEncoding.DecodeString(source[comma+1:])
+	return base64.NewDecoder(base64.StdEncoding, strings.NewReader(source[comma+1:])), nil
+}
+
+func (l *imageLoader) read(reader io.Reader, limit int64) ([]byte, error) {
+	// Stat 只能提前拒绝明显超限的文件；读取仍须限制，以应对文件增长或流式 data URI。
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	l.remaining -= int64(len(data))
 	if err != nil {
 		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w：图片超过剩余读取上限 %d 字节", errMarkdownContent, limit)
 	}
 	return imageInfo(data)
 }

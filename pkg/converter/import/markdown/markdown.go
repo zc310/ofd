@@ -6,7 +6,8 @@
 //	import _ "github.com/zc310/ofd/pkg/converter/import/markdown"
 //
 // 之后即可使用 converter.Convert(ctx, "md", "ofd", ...)。出于安全和确定性考虑，
-// 远程图片不会被下载，只在日志中给出警告。
+// 本地图片限于 Markdown 所在目录内的相对路径，远程图片不会被下载。
+// 越界、无法读取或超出字节预算的图片只在日志中给出警告并跳过。
 package markdown
 
 import (
@@ -44,7 +45,10 @@ func (m *markdownImporter) Import(input any, output io.Writer, conv *converter.C
 }
 
 // Convert 将 Markdown 输入转换为 OFD，input 支持文件路径、[]byte 或 io.Reader。
-// 传入文件路径时会以该文件所在目录解析相对图片路径；解析和流式排版阶段响应取消。
+// 路径输入只加载文件所在目录内的相对图片，禁止绝对路径和越界符号链接；
+// 字节和 Reader 输入只支持内联图片。本地文件和 base64 图片的解码后原始数据
+// 单张最多 16 MiB，每次引用累计计入每篇 64 MiB 预算；超限图片警告并跳过。
+// 解析和流式排版阶段响应取消。
 // 缺省使用逻辑字体；可传入一份 flow.Options 指定实际字体、主题和页面。
 //
 //nolint:contextcheck // 保留既有 nil context 约定，此时使用 Background；非空上下文原样传递。

@@ -16,9 +16,9 @@ import (
 
 // mdParser 只把 goldmark AST 转换为 flow 内容；测量、断行及分页由 flow 完成。
 type mdParser struct {
-	source  []byte
-	baseDir string
-	icons   map[string]flow.Icon
+	source []byte
+	images *imageLoader
+	icons  map[string]flow.Icon
 }
 
 // frontMatterLetterhead 是 front matter 中 letterhead 的字段定义。
@@ -117,7 +117,9 @@ func parseMarkdown(source []byte, baseDir string, options ...flow.Options) (*flo
 	if err != nil {
 		return nil, err
 	}
-	parser := &mdParser{source: body, baseDir: baseDir, icons: icons}
+	images := newImageLoader(baseDir)
+	defer images.close()
+	parser := &mdParser{source: body, images: images, icons: icons}
 	document.Metadata.Title = parser.documentTitle(root)
 	document.Blocks = parser.blocks(root, 0)
 	if opts.Official != nil {
@@ -345,13 +347,17 @@ func (p *mdParser) loadImage(node *ast.Image) (*flow.Image, bool) {
 	if source == "" {
 		return nil, false
 	}
+	logSource := source
+	if len(logSource) > 256 {
+		logSource = logSource[:256] + "..."
+	}
 	if isRemote(source) {
-		slog.Warn("跳过远程图片", "source", source)
+		slog.Warn("跳过远程图片", "source", logSource)
 		return nil, false
 	}
-	data, err := loadLocalImage(source, p.baseDir)
+	data, err := p.images.load(source)
 	if err != nil {
-		slog.Warn("跳过无法读取的图片", "source", source, "error", err)
+		slog.Warn("跳过无法读取的图片", "source", logSource, "error", err)
 		return nil, false
 	}
 	return &flow.Image{Data: data}, true
