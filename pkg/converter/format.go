@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -65,8 +67,8 @@ var (
 	formatList = map[string]*Format{} // name → Format
 	extMap     = map[string]*Format{} // ".png" → Format
 
-	importerList   = map[string]Importer{} // name → Importer
-	importerExtMap = map[string]Importer{} // ".pdf" → Importer
+	importerList   = map[string]*registeredImporter{} //nolint:gochecknoglobals // 进程级导入器注册表，由 registryMu 保护。
+	importerExtMap = map[string]*registeredImporter{} //nolint:gochecknoglobals // 进程级扩展名索引，由 registryMu 保护。
 
 	transformerList = map[string]Transformer{} // "from>to" → Transformer
 )
@@ -81,20 +83,56 @@ var formatAliases = map[string]string{
 }
 
 // Register 注册一个编码器。通常在 init() 中调用。
+// nil（包括带类型的 nil）及空名称会被忽略；名称统一小写，同名注册替换旧编码器及其扩展名。
+// 元信息在注册时复制，扩展名冲突时以后注册者为准。
 func Register(enc Encoder) {
-	registryMu.Lock()
-	defer registryMu.Unlock()
+	if nilRegistration(enc) {
+		return
+	}
+	name := normalizeFormatName(enc.Name())
+	if name == "" {
+		return
+	}
 	f := &Format{
-		Name:       enc.Name(),
+		Name:       name,
 		Kind:       enc.Kind(),
-		Extensions: enc.Extensions(),
+		Extensions: registeredExtensions(enc.Extensions()),
 		MIME:       enc.MIME(),
 		encoder:    enc,
+	}
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	if old := formatList[name]; old != nil {
+		for _, ext := range old.Extensions {
+			if extMap[ext] == old {
+				delete(extMap, ext)
+			}
+		}
 	}
 	formatList[f.Name] = f
 	for _, ext := range f.Extensions {
 		extMap[normalizeExtension(ext)] = f
 	}
+}
+
+func nilRegistration(value any) bool {
+	if value == nil {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	kind := v.Kind()
+	return (kind == reflect.Chan || kind == reflect.Func || kind == reflect.Interface ||
+		kind == reflect.Map || kind == reflect.Pointer || kind == reflect.Slice) && v.IsNil()
+}
+
+func registeredExtensions(extensions []string) []string {
+	result := make([]string, 0, len(extensions))
+	for _, ext := range extensions {
+		if ext = normalizeExtension(ext); ext != "" && !slices.Contains(result, ext) {
+			result = append(result, ext)
+		}
+	}
+	return result
 }
 
 // Importer 是非 OFD 输入（如 PDF、DOCX、PPTX）到 OFD 的导入器。
@@ -111,17 +149,35 @@ type Importer interface {
 	Import(input any, output io.Writer, conv *Converter) error
 }
 
+type registeredImporter struct {
+	importer   Importer
+	extensions []string
+}
+
 // RegisterImporter 注册一个导入器。通常在 init() 中调用。
+// nil（包括带类型的 nil）及空名称会被忽略；名称统一小写，同名注册替换旧导入器及其扩展名。
+// 扩展名在注册时复制，扩展名冲突时以后注册者为准。
 func RegisterImporter(imp Importer) {
-	name := strings.ToLower(strings.TrimSpace(imp.Name()))
+	if nilRegistration(imp) {
+		return
+	}
+	name := normalizeFormatName(imp.Name())
 	if name == "" {
 		return
 	}
+	entry := &registeredImporter{importer: imp, extensions: registeredExtensions(imp.Extensions())}
 	registryMu.Lock()
 	defer registryMu.Unlock()
-	importerList[name] = imp
-	for _, ext := range imp.Extensions() {
-		importerExtMap[normalizeExtension(ext)] = imp
+	if old := importerList[name]; old != nil {
+		for _, ext := range old.extensions {
+			if importerExtMap[ext] == old {
+				delete(importerExtMap, ext)
+			}
+		}
+	}
+	importerList[name] = entry
+	for _, ext := range entry.extensions {
+		importerExtMap[ext] = entry
 	}
 }
 
@@ -169,10 +225,10 @@ func ImporterByName(name string) (Importer, bool) {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
 	if imp, ok := importerList[key]; ok {
-		return imp, true
+		return imp.importer, true
 	}
 	if imp, ok := importerExtMap[normalizeExtension(key)]; ok {
-		return imp, true
+		return imp.importer, true
 	}
 	return nil, false
 }
@@ -186,7 +242,10 @@ func ImporterByExtension(ext string) (Importer, bool) {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
 	imp, ok := importerExtMap[key]
-	return imp, ok
+	if !ok {
+		return nil, false
+	}
+	return imp.importer, true
 }
 
 // ImportFormats 返回所有已注册输入格式的名称快照，按名称排序。
@@ -311,6 +370,7 @@ func sniffInputFormat(data []byte) (string, error) {
 // Encode 解析 input 中的 OFD 文档，并按 format 选择注册的编码器写入 output。
 // format 可以是注册名（"pdf"、"ps"、"tex"、"text"、"markdown"、"jpeg"）、别名（"txt"、"md"、
 // "jpg"）或带点/不带点的文件扩展名（".png"、"svg"）。
+// 图像格式必须提供 output、Writer 或 ImageWriter 中至少一个输出目标。
 // PS 输出单个多页文档，文字为轮廓；透明度、渐变及复杂混合页面按 DPI 整页合成。
 // TeX 输出可由 pdfLaTeX/LuaLaTeX 编译的多页 PGF 文档；文字为轮廓，复杂页面按 DPI 合成。
 func Encode(ctx context.Context, format string, input any, output io.Writer, opts ...Option) error {
@@ -321,9 +381,6 @@ func Encode(ctx context.Context, format string, input any, output io.Writer, opt
 	f, err := lookupFormat(format)
 	if err != nil {
 		return err
-	}
-	if f.Kind == KindImage && output == nil && conv.fileWriter == nil && conv.imageWriter == nil {
-		return errors.New("未设置图像输出参数")
 	}
 	return encodeFormat(f, input, output, conv)
 }
@@ -341,6 +398,9 @@ func encodeWithConverterFormat(format string, input any, output io.Writer, conv 
 func encodeFormat(format *Format, input any, output io.Writer, conv *Converter) error {
 	if err := conv.checkCancelled(); err != nil {
 		return err
+	}
+	if format.Kind == KindImage && output == nil && conv.fileWriter == nil && conv.imageWriter == nil {
+		return errImageOutput
 	}
 	if output != nil && format.Name != "pdf" {
 		output = contextio.Writer(conv.Context(), output)
@@ -449,7 +509,7 @@ func lookupFormat(format string) (*Format, error) {
 	return nil, fmt.Errorf("不支持的输出格式: %s", format)
 }
 
-// FormatByExtension 根据文件扩展名查找格式，如 ".pdf" → Format。
+// FormatByExtension 根据文件扩展名查找格式，如 ".pdf" → Format，返回独立的元信息副本。
 func FormatByExtension(ext string) (*Format, bool) {
 	key := normalizeExtension(ext)
 	if key == "" {
@@ -458,13 +518,22 @@ func FormatByExtension(ext string) (*Format, bool) {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
 	f, ok := extMap[key]
-	return f, ok
+	return cloneFormat(f), ok
 }
 
-// FormatByName 根据格式名（或别名）查找格式。
+// FormatByName 根据格式名（或别名）查找格式，返回独立的元信息副本。
 func FormatByName(name string) (*Format, bool) {
 	f, err := lookupFormat(name)
-	return f, err == nil
+	return cloneFormat(f), err == nil
+}
+
+func cloneFormat(f *Format) *Format {
+	if f == nil {
+		return nil
+	}
+	result := *f
+	result.Extensions = slices.Clone(f.Extensions)
+	return &result
 }
 
 // IsImageFormat 判断给定格式名、别名或扩展名是否逐页输出图像。
@@ -479,7 +548,7 @@ func Formats() []*Format {
 	defer registryMu.RUnlock()
 	result := make([]*Format, 0, len(formatList))
 	for _, f := range formatList {
-		result = append(result, f)
+		result = append(result, cloneFormat(f))
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
 	return result

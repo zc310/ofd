@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/internal/convert/process"
 )
 
@@ -110,7 +112,10 @@ func ConvertToPDF(ctx context.Context, inputPath string, options Options) ([]byt
 
 	// 输入复制到临时目录，避免原始路径中的特殊字符影响命令行，也便于输出定位。
 	localInput := filepath.Join(workDir, "input"+strings.ToLower(filepath.Ext(inputPath)))
-	if err := copyFile(inputPath, localInput); err != nil {
+	if err := copyFile(ctx, inputPath, localInput); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("准备转换输入失败: %w", err)
 	}
 	outDir := filepath.Join(workDir, "out")
@@ -218,12 +223,23 @@ func findPDF(dir string) (string, error) {
 	return "", errors.New("输出目录中没有 PDF")
 }
 
-func copyFile(source, target string) error {
-	data, err := os.ReadFile(source)
+func copyFile(ctx context.Context, source, target string) (err error) {
+	input, err := os.Open(source)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(target, data, 0600)
+	defer input.Close()
+	output, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := output.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	_, err = io.Copy(output, contextio.Reader(ctx, input))
+	return err
 }
 
 // fileURL 把本地路径转换为 file:// URL，供 -env:UserInstallation 使用。

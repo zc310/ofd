@@ -5,9 +5,8 @@ package xps
 import (
 	"fmt"
 	"io"
-	"os"
-	"strings"
 
+	"github.com/zc310/ofd/internal/convert/inputfile"
 	"github.com/zc310/ofd/internal/convert/xps"
 	"github.com/zc310/ofd/internal/pdf2ofd"
 	"github.com/zc310/ofd/pkg/converter"
@@ -49,7 +48,9 @@ func convertToPDF(input any, conv *converter.Converter) ([]byte, error) {
 	if conv != nil {
 		tempDir = conv.TempDir()
 	}
-	path, cleanup, err := inputPath(input, tempDir)
+	path, cleanup, err := inputfile.Prepare(conv.Context(), input, inputfile.Options{
+		TempDir: tempDir, Extension: ".xps", Limit: conv.TempInputLimit(),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -60,45 +61,6 @@ func convertToPDF(input any, conv *converter.Converter) ([]byte, error) {
 		options.Timeout = conv.OfficeTimeout()
 	}
 	return xps.ConvertToPDF(conv.Context(), path, options)
-}
-
-func inputPath(input any, tempDir string) (string, func(), error) {
-	switch value := input.(type) {
-	case string:
-		if strings.TrimSpace(value) == "" {
-			return "", func() {}, fmt.Errorf("XPS 输入文件名为空")
-		}
-		return value, func() {}, nil
-	case []byte:
-		return writeTempInput(value, tempDir)
-	case io.Reader:
-		data, err := io.ReadAll(value)
-		if err != nil {
-			return "", func() {}, fmt.Errorf("读取 XPS 输入失败: %w", err)
-		}
-		return writeTempInput(data, tempDir)
-	default:
-		return "", func() {}, fmt.Errorf("不支持的 XPS 输入类型 %T", input)
-	}
-}
-
-func writeTempInput(data []byte, tempDir string) (string, func(), error) {
-	file, err := os.CreateTemp(tempDir, "ofd-xps-input-*.xps")
-	if err != nil {
-		return "", func() {}, fmt.Errorf("创建临时 XPS 文件失败: %w", err)
-	}
-	path := file.Name()
-	cleanup := func() { _ = os.Remove(path) }
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		cleanup()
-		return "", func() {}, fmt.Errorf("写入临时 XPS 文件失败: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		cleanup()
-		return "", func() {}, fmt.Errorf("关闭临时 XPS 文件失败: %w", err)
-	}
-	return path, cleanup, nil
 }
 
 func init() {

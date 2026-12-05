@@ -47,6 +47,14 @@
 | DOCX | `converter.DOCX` | 输出可编辑段落、表格和图片，版面由 Word 重新排版。 |
 | 单文件 HTML | `converter.HTML` | 内嵌图像和默认透明文字层，支持选择文字、查找和打印分页。 |
 
+`Convert` 和 `Encode` 输出图像时，必须提供 `output`、`Writer` 或 `ImageWriter`
+中的至少一个；缺少目标会在解析 OFD 前报错。`Image` 的 `WithFormat` 只接受图像格式。
+
+`Register` / `RegisterImporter` 忽略 nil（含带类型的 nil）及空名称，统一名称大小写，
+并复制注册的扩展名；同名重注册会清理仍属于旧注册项的扩展名，冲突扩展名以后注册者为准。
+`Formats`、`FormatByName`、`FormatByExtension` 返回独立的元信息副本，
+修改返回值及其 `Extensions` 不会改变注册表。
+
 `converter.Text` 与 OFD 比较共用 `internal/textdoc` 的字符坐标提取和聚行；TXT 额外补列对齐空格，比较使用紧凑行文本。字符定位包含 CTM、模板与复合对象变换。
 
 ```go
@@ -112,6 +120,10 @@ err := converter.Convert(ctx, "md", "ofd", "input.md", output)
 - EML、SVG 先预处理为 HTML，再交给 Chrome/Chromium；Office、HTML、XPS 转 OFD
   先生成 PDF，再执行 PDF 导入。直接转 PDF 时使用外部工具产物。
   外部进程接收调用方上下文，取消后结束处理并清理临时目录。
+- Office、HTML/MHTML、XPS 的 `[]byte` / `io.Reader` 输入按格式后缀流式落盘，
+  不先全量读取 Reader；MHTML 使用 `.mhtml`。`WithTempDir` 指定临时目录，
+  `WithTempInputLimit(n)` 限制这些临时输入的字节数，超限或取消会删除部分文件。
+  默认不限制大小，`n <= 0` 也表示不限制；该选项不限制路径输入或转换输出。
 - EML 的原附件同时嵌入 OFD，可通过 `Reader.Attachments()` / `AttachmentData` 读取。
   纸张、方向和浏览器配置使用 `WithPaperSize`、`WithLandscape`、`WithChrome` 等公共选项。
 

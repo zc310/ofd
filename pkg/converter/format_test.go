@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hhrutter/tiff"
@@ -211,6 +212,55 @@ func TestEncodeRejectsUnknownFormatAndMissingImageOutput(t *testing.T) {
 	}
 	if err := Encode(ctxTODO, "png", fixture, nil); err == nil {
 		t.Fatal("Encode(ctxTODO, png, nil) 期望返回未设置图像输出参数错误")
+	}
+}
+
+func TestConvertImageWithoutOutputFails(t *testing.T) {
+	for _, format := range Formats() {
+		if format.Kind != KindImage {
+			continue
+		}
+		t.Run(format.Name, func(t *testing.T) {
+			// 输入无效时也应在解析前报告缺少输出，避免静默丢弃转换结果。
+			err := Convert(t.Context(), "ofd", format.Name, []byte("invalid OFD"), nil)
+			if err == nil || err.Error() != "未设置图像输出参数" {
+				t.Fatalf("无图像输出时返回 %v", err)
+			}
+		})
+	}
+}
+
+func TestImageRejectsDocumentFormatsBeforeReadingInput(t *testing.T) {
+	for _, format := range []string{"pdf", "text", "html", "md"} {
+		err := Image(t.Context(), []byte("invalid OFD"), WithFormat(format))
+		if err == nil || !strings.Contains(err.Error(), "不是图像格式") {
+			t.Fatalf("Image(%q) 未优先校验图像格式: %v", format, err)
+		}
+	}
+}
+
+func TestConvertImageUsesOptionWriters(t *testing.T) {
+	for _, mode := range []string{"Writer", "ImageWriter"} {
+		t.Run(mode, func(t *testing.T) {
+			called := false
+			var output bytes.Buffer
+			option := Writer(func(int) (io.WriteCloser, error) {
+				called = true
+				return &nopWriteCloser{&output}, nil
+			})
+			if mode == "ImageWriter" {
+				option = ImageWriter(func(int, image.Image) error {
+					called = true
+					return nil
+				})
+			}
+			if err := Convert(t.Context(), "ofd", "png", formatFixture, nil, option, DPI(24), Page(1)); err != nil {
+				t.Fatal(err)
+			}
+			if !called || (mode == "Writer" && !bytes.HasPrefix(output.Bytes(), []byte("\x89PNG"))) {
+				t.Fatal("图像选项写入器未接收到输出")
+			}
+		})
 	}
 }
 

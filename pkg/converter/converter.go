@@ -53,6 +53,7 @@ type Converter struct {
 	allowRemote         bool
 	noSandbox           bool
 	tempDir             string
+	tempInputLimit      int64
 
 	// ctx 是本次转换的取消信号。
 	//
@@ -245,6 +246,14 @@ func (c *Converter) TempDir() string {
 		return ""
 	}
 	return c.tempDir
+}
+
+// TempInputLimit 返回 Office、HTML/MHTML、XPS 非路径输入的临时文件大小上限；0 表示不限制。
+func (c *Converter) TempInputLimit() int64 {
+	if c == nil {
+		return 0
+	}
+	return c.tempInputLimit
 }
 
 // DOCXTables 返回 OFD 转 DOCX 时是否识别并输出表格，默认开启。

@@ -5,11 +5,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zc310/ofd/internal/convert/browser"
 	"github.com/zc310/ofd/pkg/converter"
 	_ "github.com/zc310/ofd/pkg/converter/import/html"
+	_ "github.com/zc310/ofd/pkg/converter/import/pdf"
 	"github.com/zc310/ofd/pkg/validator"
 )
 
@@ -105,20 +107,41 @@ func TestConvertMHTMLToPDF(t *testing.T) {
 	if err := os.WriteFile(path, []byte(mhtmlSample), 0600); err != nil {
 		t.Fatal(err)
 	}
-	var pdf bytes.Buffer
-	if err := converter.Convert(ctxTODO, "mhtml", "pdf", path, &pdf, converter.WithChromeNoSandbox(true)); err != nil {
-		t.Fatalf("mhtml→pdf 失败: %v", err)
-	}
-	if !bytes.HasPrefix(pdf.Bytes(), []byte("%PDF-")) {
-		t.Fatalf("mhtml→pdf 输出不是 PDF")
+	for _, tc := range []struct {
+		name  string
+		input any
+	}{
+		{name: "path", input: path},
+		{name: "bytes", input: []byte(mhtmlSample)},
+		{name: "reader", input: strings.NewReader(mhtmlSample)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var pdf bytes.Buffer
+			if err := converter.Convert(ctxTODO, "mhtml", "pdf", tc.input, &pdf,
+				converter.WithTempDir(t.TempDir()), converter.WithChromeNoSandbox(true)); err != nil {
+				t.Fatalf("mhtml→pdf 失败: %v", err)
+			}
+			if !bytes.HasPrefix(pdf.Bytes(), []byte("%PDF-")) {
+				t.Fatal("mhtml→pdf 输出不是 PDF")
+			}
+			var text bytes.Buffer
+			if err := converter.Convert(t.Context(), "pdf", "text", pdf.Bytes(), &text); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.Join(strings.Fields(text.String()), ""), "MHTML测试") {
+				t.Fatalf("MHTML 正文没有正确解码: %q", text.String())
+			}
+		})
 	}
 }
 
-const mhtmlSample = "From: <Saved by Blink>\n" +
-	"MIME-Version: 1.0\n" +
-	"Content-Type: multipart/related; boundary=\"----=_NextPart_01\"\n\n" +
-	"------=_NextPart_01\n" +
-	"Content-Type: text/html\n" +
-	"Content-Transfer-Encoding: quoted-printable\n\n" +
-	"<html><body><h1>MHTML =E6=B5=8B=E8=AF=95</h1></body></html>\n" +
-	"------=_NextPart_01--\n"
+const mhtmlSample = "From: <Saved by Blink>\r\n" +
+	"Snapshot-Content-Location: https://example.test/mhtml\r\n" +
+	"MIME-Version: 1.0\r\n" +
+	"Content-Type: multipart/related; type=\"text/html\"; boundary=\"----=_NextPart_01\"\r\n\r\n" +
+	"------=_NextPart_01\r\n" +
+	"Content-Type: text/html; charset=\"utf-8\"\r\n" +
+	"Content-Transfer-Encoding: quoted-printable\r\n" +
+	"Content-Location: https://example.test/mhtml\r\n\r\n" +
+	"<html><body><h1>MHTML =E6=B5=8B=E8=AF=95</h1></body></html>\r\n" +
+	"------=_NextPart_01--\r\n"

@@ -36,6 +36,10 @@ EML 和 SVG 也复用这条浏览器链路，但输入预处理和资源规则�
 | `.html`、`.htm`、`.xhtml` | ✅ | 本地 HTML，含内联 CSS、`data:` 资源、本地相对资源。 |
 | `.mhtml`、`.mht`          | ✅ | MIME multipart 归档，内嵌资源由浏览器解析。         |
 
+库还接受 `[]byte` 和 `io.Reader`，按输入格式流式写入 `.html` 或 `.mhtml` 临时文件。
+可用 `converter.WithTempInputLimit(n)` 限制临时输入字节数；默认及 `n <= 0`
+表示不限制，路径输入不受此选项影响。超限或取消会清理部分临时文件。
+
 ## 支持的输出格式
 
 | 目标 | 状态 | 说明                                                            |
@@ -89,9 +93,9 @@ import (
     _ "github.com/zc310/ofd/pkg/converter/import/html"
 )
 
-converter.Convert("html", "pdf", "page.html", w)                          // 直接转 PDF
-converter.Convert("mhtml", "ofd", "mail.mht", w, converter.WithPaperSize("A4"))
-converter.Convert("", "pdf", "page.html", w)                              // 按扩展名识别
+converter.Convert(ctx, "html", "pdf", "page.html", w)                          // 直接转 PDF
+converter.Convert(ctx, "mhtml", "ofd", "mail.mht", w, converter.WithPaperSize("A4"))
+converter.Convert(ctx, "", "pdf", "page.html", w)                              // 按扩展名识别
 ```
 
 命令行：

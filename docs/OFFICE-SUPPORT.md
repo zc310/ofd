@@ -41,6 +41,11 @@
 > 具体格式能否解析由 LibreOffice 决定；本包只负责把文件交给 LibreOffice 并读取
 > 生成的 PDF。
 
+库还接受 `[]byte` 和 `io.Reader`，按 Office 格式流式写入带后缀的临时文件，
+例如 DOCX 使用 `.docx`、XLSX 使用 `.xlsx`。可用 `converter.WithTempInputLimit(n)`
+限制临时输入字节数；默认及 `n <= 0` 表示不限制，路径输入不受此选项影响。
+读取和内部输入复制会检查取消，超限或取消会清理临时文件。
+
 ## 支持的输出格式
 
 | 目标 | 状态 | 说明                                                                    |
@@ -87,9 +92,9 @@ import (
     _ "github.com/zc310/ofd/pkg/converter/import/office"
 )
 
-converter.Convert("docx", "pdf", "report.docx", w) // 直接转 PDF
-converter.Convert("docx", "ofd", "report.docx", w) // 转 OFD
-converter.Convert("", "ofd", "report.docx", w)     // 按扩展名识别
+converter.Convert(ctx, "docx", "pdf", "report.docx", w) // 直接转 PDF
+converter.Convert(ctx, "docx", "ofd", "report.docx", w) // 转 OFD
+converter.Convert(ctx, "", "ofd", "report.docx", w)     // 按扩展名识别
 ```
 
 命令行：

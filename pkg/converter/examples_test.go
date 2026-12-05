@@ -13,6 +13,7 @@ import (
 	"github.com/zc310/ofd/pkg/converter"
 	_ "github.com/zc310/ofd/pkg/converter/import/csv"
 	_ "github.com/zc310/ofd/pkg/converter/import/eml"
+	_ "github.com/zc310/ofd/pkg/converter/import/html"
 	_ "github.com/zc310/ofd/pkg/converter/import/markdown"
 	pdfimport "github.com/zc310/ofd/pkg/converter/import/pdf"
 	_ "github.com/zc310/ofd/pkg/converter/import/svg"
@@ -30,6 +31,14 @@ func ExampleWithPermissionPolicy() {
 	err = converter.Text(context.Background(), data, &output,
 		converter.WithPermissionPolicy(permission.Policy{}))
 	fmt.Println(err == nil)
+	// Output: true
+}
+
+func ExampleWithTempInputLimit() {
+	// 超限会在调用 Chrome 前失败；也适用于 Office 和 XPS 的非路径输入。
+	err := converter.Convert(context.Background(), "mhtml", "pdf",
+		[]byte("input exceeds limit"), io.Discard, converter.WithTempInputLimit(4))
+	fmt.Println(err != nil)
 	// Output: true
 }
 

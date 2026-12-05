@@ -3,6 +3,7 @@ package converter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/zc310/ofd/internal/render"
@@ -18,6 +19,11 @@ func init() {
 type pngEncoder struct{}
 
 var errPNGCompressionLevel = errors.New("PNG 压缩级别必须为 0-9（0 使用编码器默认级别）")
+
+var (
+	errImageOutput = errors.New("未设置图像输出参数")
+	errImageFormat = errors.New("不是图像格式")
+)
 
 func (e *pngEncoder) Name() string         { return "png" }
 func (e *pngEncoder) Kind() Kind           { return KindImage }
@@ -83,16 +89,23 @@ type nopWriteCloser struct {
 func (nopWriteCloser) Close() error { return nil }
 
 // Image 渲染 OFD 文档。输出格式由 PNG、JPG、WEBP、TIFF、SVG 或 WithFormat 选项决定，
-// 默认 PNG；输出目标由 Writer 或 ImageWriter 选项提供。
+// 默认 PNG；仅接受 KindImage 格式，输出目标由 Writer 或 ImageWriter 选项提供。
 func Image(ctx context.Context, input interface{}, opts ...Option) error {
 	conv := newConverter(ctx, opts...)
 	if err := conv.checkCancelled(); err != nil {
 		return err
 	}
+	format, err := lookupFormat(imageFormatName(conv))
+	if err != nil {
+		return err
+	}
+	if format.Kind != KindImage {
+		return fmt.Errorf("输出格式 %s %w", format.Name, errImageFormat)
+	}
 	if err := conv.validateConfig(); err != nil {
 		return err
 	}
-	return encodeWithConverterFormat(imageFormatName(conv), input, nil, conv)
+	return encodeFormat(format, input, nil, conv) //nolint:contextcheck // 上下文由 newConverter 保存在 conv 中，编码链通过 conv.Context 访问。
 }
 
 // imageFormatName 返回 Converter 中配置的图像格式名，未配置时回退到 PNG。

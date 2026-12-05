@@ -16,10 +16,10 @@ package office
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/zc310/ofd/internal/contextio"
+	"github.com/zc310/ofd/internal/convert/inputfile"
 	"github.com/zc310/ofd/internal/convert/office"
 	"github.com/zc310/ofd/internal/pdf2ofd"
 	"github.com/zc310/ofd/pkg/converter"
@@ -58,7 +58,7 @@ func (o *officeImporter) Extensions() []string { return o.format.extensions }
 func (o *officeImporter) MIME() string         { return o.format.mime }
 
 func (o *officeImporter) Import(input any, output io.Writer, conv *converter.Converter) error {
-	pdf, err := convertToPDF(input, conv)
+	pdf, err := convertToPDF(input, "."+o.format.name, conv)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,8 @@ func (o *officeImporter) Import(input any, output io.Writer, conv *converter.Con
 
 // officeTransformer 把 Office 文档直接转换为 PDF。
 type officeTransformer struct {
-	from []string
+	from      []string
+	extension string
 }
 
 func (o *officeTransformer) From() []string { return o.from }
@@ -77,7 +78,7 @@ func (o *officeTransformer) Transform(input any, output io.Writer, conv *convert
 	if output == nil {
 		return fmt.Errorf("未设置 PDF 输出参数")
 	}
-	pdf, err := convertToPDF(input, conv)
+	pdf, err := convertToPDF(input, o.extension, conv)
 	if err != nil {
 		return err
 	}
@@ -87,19 +88,18 @@ func (o *officeTransformer) Transform(input any, output io.Writer, conv *convert
 
 // convertToPDF 把 Office 输入（路径、[]byte 或 io.Reader）交给 LibreOffice
 // 转换为 PDF 字节。非路径输入会先写入临时文件。
-func convertToPDF(input any, conv *converter.Converter) ([]byte, error) {
+func convertToPDF(input any, extension string, conv *converter.Converter) ([]byte, error) {
 	ctx := conv.Context()
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	if reader, ok := input.(io.Reader); ok {
-		input = contextio.Reader(ctx, reader)
 	}
 	tempDir := ""
 	if conv != nil {
 		tempDir = conv.TempDir()
 	}
-	path, cleanup, err := officeInputPath(input, tempDir)
+	path, cleanup, err := inputfile.Prepare(ctx, input, inputfile.Options{
+		TempDir: tempDir, Extension: extension, Limit: conv.TempInputLimit(),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -115,53 +115,14 @@ func convertToPDF(input any, conv *converter.Converter) ([]byte, error) {
 	return office.ConvertToPDF(ctx, path, options)
 }
 
-// officeInputPath 把输入统一为本地文件路径。非路径输入写入临时文件，返回的
-// cleanup 负责删除临时文件；路径输入返回空 cleanup。
-func officeInputPath(input any, tempDir string) (string, func(), error) {
-	switch value := input.(type) {
-	case string:
-		if strings.TrimSpace(value) == "" {
-			return "", func() {}, fmt.Errorf("Office 输入文件名为空")
-		}
-		return value, func() {}, nil
-	case []byte:
-		return writeTempInput(value, tempDir)
-	case io.Reader:
-		data, err := io.ReadAll(value)
-		if err != nil {
-			return "", func() {}, fmt.Errorf("读取 Office 输入失败: %w", err)
-		}
-		return writeTempInput(data, tempDir)
-	default:
-		return "", func() {}, fmt.Errorf("不支持的 Office 输入类型 %T", input)
-	}
-}
-
-func writeTempInput(data []byte, tempDir string) (string, func(), error) {
-	file, err := os.CreateTemp(tempDir, "ofd-office-input-*")
-	if err != nil {
-		return "", func() {}, fmt.Errorf("创建临时文件失败: %w", err)
-	}
-	path := file.Name()
-	cleanup := func() { os.Remove(path) }
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		cleanup()
-		return "", func() {}, fmt.Errorf("写入临时文件失败: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		cleanup()
-		return "", func() {}, fmt.Errorf("关闭临时文件失败: %w", err)
-	}
-	return path, cleanup, nil
-}
-
 func init() {
-	names := make([]string, 0, len(formats))
 	for _, item := range formats {
-		names = append(names, item.name)
 		converter.RegisterImporter(&officeImporter{format: item})
+		// 每种后缀单独注册直接转换器，让无文件名输入也能携带明确的格式。
+		for _, ext := range item.extensions {
+			converter.RegisterTransformer(&officeTransformer{
+				from: []string{strings.TrimPrefix(ext, ".")}, extension: ext,
+			})
+		}
 	}
-	// 所有 Office 格式都注册到 PDF 的直接转换器，避免经过 OFD 中间格式。
-	converter.RegisterTransformer(&officeTransformer{from: names})
 }

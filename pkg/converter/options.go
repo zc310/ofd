@@ -240,6 +240,14 @@ func WithTempDir(dir string) Option {
 	}
 }
 
+// WithTempInputLimit 限制 Office、HTML/MHTML、XPS 的 []byte/io.Reader 临时输入字节数。
+// 默认不限制；maxBytes 为 0 或负值时不限制。路径输入不受此选项影响。
+func WithTempInputLimit(maxBytes int64) Option {
+	return func(c *Converter) {
+		c.tempInputLimit = max(0, maxBytes)
+	}
+}
+
 // WithMarkdownTables 设置 OFD 转 Markdown 时是否识别并输出表格，默认关闭。
 // 表格识别基于文字位置（X 对齐与空白间隔），对无边框表格有效，但双栏正文、
 // 公式排版等也可能被误判，因此默认关闭，按需开启。

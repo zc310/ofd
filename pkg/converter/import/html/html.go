@@ -15,11 +15,10 @@ package html
 import (
 	"fmt"
 	"io"
-	"os"
-	"strings"
 
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/internal/convert/browser"
+	"github.com/zc310/ofd/internal/convert/inputfile"
 	"github.com/zc310/ofd/internal/pdf2ofd"
 	"github.com/zc310/ofd/pkg/converter"
 )
@@ -47,7 +46,7 @@ func (h *htmlImporter) Extensions() []string { return h.format.extensions }
 func (h *htmlImporter) MIME() string         { return h.format.mime }
 
 func (h *htmlImporter) Import(input any, output io.Writer, conv *converter.Converter) error {
-	pdf, err := convertToPDF(input, conv)
+	pdf, err := convertToPDF(input, "."+h.format.name, conv)
 	if err != nil {
 		return err
 	}
@@ -56,7 +55,8 @@ func (h *htmlImporter) Import(input any, output io.Writer, conv *converter.Conve
 
 // htmlTransformer 把 HTML/MHTML 直接转换为 PDF。
 type htmlTransformer struct {
-	from []string
+	from      []string
+	extension string
 }
 
 func (h *htmlTransformer) From() []string { return h.from }
@@ -66,7 +66,7 @@ func (h *htmlTransformer) Transform(input any, output io.Writer, conv *converter
 	if output == nil {
 		return fmt.Errorf("未设置 PDF 输出参数")
 	}
-	pdf, err := convertToPDF(input, conv)
+	pdf, err := convertToPDF(input, h.extension, conv)
 	if err != nil {
 		return err
 	}
@@ -76,19 +76,18 @@ func (h *htmlTransformer) Transform(input any, output io.Writer, conv *converter
 
 // convertToPDF 把 HTML 输入（路径、[]byte 或 io.Reader）交给 Chrome 渲染为
 // PDF 字节。非路径输入会先写入临时文件。
-func convertToPDF(input any, conv *converter.Converter) ([]byte, error) {
+func convertToPDF(input any, extension string, conv *converter.Converter) ([]byte, error) {
 	ctx := conv.Context()
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	if reader, ok := input.(io.Reader); ok {
-		input = contextio.Reader(ctx, reader)
 	}
 	tempDir := ""
 	if conv != nil {
 		tempDir = conv.TempDir()
 	}
-	path, cleanup, err := htmlInputPath(input, tempDir)
+	path, cleanup, err := inputfile.Prepare(ctx, input, inputfile.Options{
+		TempDir: tempDir, Extension: extension, Limit: conv.TempInputLimit(),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -112,53 +111,11 @@ func convertToPDF(input any, conv *converter.Converter) ([]byte, error) {
 	return browser.ConvertFileToPDF(ctx, path, options)
 }
 
-// htmlInputPath 把输入统一为本地文件路径。非路径输入写入临时文件，返回的
-// cleanup 负责删除临时文件；路径输入返回空 cleanup。
-func htmlInputPath(input any, tempDir string) (string, func(), error) {
-	switch value := input.(type) {
-	case string:
-		if strings.TrimSpace(value) == "" {
-			return "", func() {}, fmt.Errorf("HTML 输入文件名为空")
-		}
-		return value, func() {}, nil
-	case []byte:
-		return writeTempInput(value, tempDir)
-	case io.Reader:
-		data, err := io.ReadAll(value)
-		if err != nil {
-			return "", func() {}, fmt.Errorf("读取 HTML 输入失败: %w", err)
-		}
-		return writeTempInput(data, tempDir)
-	default:
-		return "", func() {}, fmt.Errorf("不支持的 HTML 输入类型 %T", input)
-	}
-}
-
-func writeTempInput(data []byte, tempDir string) (string, func(), error) {
-	file, err := os.CreateTemp(tempDir, "ofd-html-input-*.html")
-	if err != nil {
-		return "", func() {}, fmt.Errorf("创建临时文件失败: %w", err)
-	}
-	path := file.Name()
-	cleanup := func() { os.Remove(path) }
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		cleanup()
-		return "", func() {}, fmt.Errorf("写入临时文件失败: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		cleanup()
-		return "", func() {}, fmt.Errorf("关闭临时文件失败: %w", err)
-	}
-	return path, cleanup, nil
-}
-
 func init() {
-	names := make([]string, 0, len(formats))
 	for _, item := range formats {
-		names = append(names, item.name)
 		converter.RegisterImporter(&htmlImporter{format: item})
+		converter.RegisterTransformer(&htmlTransformer{
+			from: []string{item.name}, extension: "." + item.name,
+		})
 	}
-	// 所有 HTML 格式都注册到 PDF 的直接转换器，避免经过 OFD 中间格式。
-	converter.RegisterTransformer(&htmlTransformer{from: names})
 }
