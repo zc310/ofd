@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -34,6 +35,7 @@ class NpmReleaseTest(unittest.TestCase):
         self.write_metadata()
         self.addCleanup(mock.patch.stopall)
         mock.patch("sys.stdout", new_callable=io.StringIO).start()
+        mock.patch("sys.stderr", new_callable=io.StringIO).start()
 
     def write_metadata(self):
         (self.package / "package.json").write_text(json.dumps(self.metadata), encoding="utf-8")
@@ -198,6 +200,83 @@ class NpmReleaseTest(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.args[0][2], "main.tgz")
         self.assertEqual(published.call_args_list[-1].args, ("@zc310/gofd", self.version))
+
+    def publish_error(self, code):
+        return subprocess.CalledProcessError(
+            1, ["npm", "publish"],
+            output=json.dumps({"error": {"code": code, "summary": "上传失败"}}),
+            stderr=f"npm error code {code}\n",
+        )
+
+    def test_save_conflict_retries_missing_version_then_succeeds(self):
+        error = self.publish_error("E409")
+        success = subprocess.CompletedProcess(["npm", "publish"], 0, "{}\n", "")
+        with mock.patch.object(NPM.subprocess, "run", side_effect=[error, success]) as run, \
+                mock.patch.object(NPM, "published", return_value=False) as published, \
+                mock.patch.object(NPM.time, "sleep") as sleep:
+            NPM.publish_archive(
+                Path("arm64.tgz"), Path(".npmrc"), "@zc310/gofd-linux-arm64", self.version,
+            )
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0], run.call_args_list[1])
+        self.assertIn("--json", run.call_args.args[0])
+        published.assert_called_once_with("@zc310/gofd-linux-arm64", self.version)
+        sleep.assert_called_once_with(10)
+
+    def test_save_conflict_skips_version_that_has_become_visible(self):
+        with mock.patch.object(
+            NPM.subprocess, "run", side_effect=self.publish_error("E409"),
+        ) as run, \
+                mock.patch.object(NPM, "published", return_value=True) as published, \
+                mock.patch.object(NPM.time, "sleep") as sleep:
+            NPM.publish_archive(
+                Path("arm64.tgz"), Path(".npmrc"), "@zc310/gofd-linux-arm64", self.version,
+            )
+        self.assertEqual(run.call_count, 1)
+        published.assert_called_once_with("@zc310/gofd-linux-arm64", self.version)
+        sleep.assert_not_called()
+
+    def test_persistent_save_conflict_stops_before_publishing_main(self):
+        self.publish_mocks()
+        error = self.publish_error("E409")
+        with mock.patch.dict(os.environ, {"NODE_AUTH_TOKEN": "test-token"}), \
+                mock.patch.object(NPM.subprocess, "run", side_effect=error) as run, \
+                mock.patch.object(NPM.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "4 次上传后仍返回 E409") as caught:
+                NPM.publish(self.root, self.tag, False)
+        self.assertEqual(run.call_count, 4)
+        self.assertTrue(all(call.args[0][2] == "linux-amd64.tgz" for call in run.call_args_list))
+        self.assertEqual(sleep.call_args_list, [mock.call(10), mock.call(20), mock.call(40)])
+        self.assertIs(caught.exception.__cause__, error)
+
+    def test_non_conflict_or_unstructured_upload_failures_are_not_retried(self):
+        errors = [self.publish_error(code) for code in ("E403", "EOTP", "E429", "E500")]
+        errors.extend([
+            subprocess.CalledProcessError(1, ["npm", "publish"], output="不是 JSON"),
+            subprocess.CalledProcessError(1, ["npm", "publish"], output="[]"),
+        ])
+        for error in errors:
+            with self.subTest(output=error.stdout), \
+                    mock.patch.object(NPM.subprocess, "run", side_effect=error) as run, \
+                    mock.patch.object(NPM, "published") as published, \
+                    mock.patch.object(NPM.time, "sleep") as sleep:
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    NPM.publish_archive(Path("main.tgz"), Path(".npmrc"), NPM.PACKAGE_NAME, self.version)
+                self.assertIs(caught.exception, error)
+                self.assertEqual(run.call_count, 1)
+                published.assert_not_called()
+                sleep.assert_not_called()
+
+    def test_registry_lookup_failure_after_conflict_does_not_trigger_another_upload(self):
+        with mock.patch.object(
+            NPM.subprocess, "run", side_effect=self.publish_error("E409"),
+        ) as run, \
+                mock.patch.object(NPM, "published", side_effect=RuntimeError("查询失败")), \
+                mock.patch.object(NPM.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "查询失败"):
+                NPM.publish_archive(Path("main.tgz"), Path(".npmrc"), NPM.PACKAGE_NAME, self.version)
+        self.assertEqual(run.call_count, 1)
+        sleep.assert_not_called()
 
     @unittest.skipUnless(shutil.which("npm"), "未安装 npm")
     def test_actual_tarballs_include_entrypoints_license_and_platform_library(self):

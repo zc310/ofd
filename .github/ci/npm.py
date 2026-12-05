@@ -7,8 +7,10 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,6 +26,7 @@ PLATFORMS = {
     "darwin-amd64": ("darwin", "x64", "libofd.dylib"),
     "darwin-arm64": ("darwin", "arm64", "libofd.dylib"),
 }
+PUBLISH_RETRY_DELAYS = (10, 20, 40)
 
 
 def platform_name(platform):
@@ -169,6 +172,45 @@ def published(name, version):
         raise RuntimeError(f"查询 {name}@{version} 失败：{error.reason}") from error
 
 
+def publish_archive(archive, config, name, version):
+    """仅对 registry 保存冲突重试；冲突后先确认目标版本是否已经落库。"""
+    command = [
+        "npm", "publish", str(archive), "--access", "public", "--ignore-scripts",
+        "--userconfig", str(config), "--json",
+    ]
+    for attempt in range(len(PUBLISH_RETRY_DELAYS) + 1):
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, check=True)
+        except subprocess.CalledProcessError as error:
+            print(error.stdout or "", end="", file=sys.stderr, flush=True)
+            print(error.stderr or "", end="", file=sys.stderr, flush=True)
+            try:
+                payload = json.loads(error.stdout or "{}")
+            except json.JSONDecodeError:
+                raise error
+            details = payload.get("error") if isinstance(payload, dict) else None
+            if not isinstance(details, dict) or details.get("code") != "E409":
+                raise
+            if published(name, version):
+                print(f"跳过 {name}@{version}：冲突后确认版本已存在", flush=True)
+                return
+            if attempt == len(PUBLISH_RETRY_DELAYS):
+                raise RuntimeError(
+                    f"{name}@{version} 在 {attempt + 1} 次上传后仍返回 E409；"
+                    "请稍后使用相同 release_tag 补发"
+                ) from error
+            delay = PUBLISH_RETRY_DELAYS[attempt]
+            print(
+                f"{name}@{version} 返回 E409，目标版本尚不存在；{delay} 秒后重试",
+                file=sys.stderr, flush=True,
+            )
+            time.sleep(delay)
+        else:
+            print(result.stdout or "", end="", flush=True)
+            print(result.stderr or "", end="", file=sys.stderr, flush=True)
+            return
+
+
 def publish(root, tag, dry_run):
     version = release_version(root, tag)
     missing = [platform for platform in PLATFORMS if not published(platform_name(platform), version)]
@@ -187,11 +229,15 @@ def publish(root, tag, dry_run):
             NATIVE.download(assets[platform], archive)
             NATIVE.verify_checksum(assets[platform], archive)
             library = NATIVE.extract_library(archive, platform, directory)
-            archives.append(build_platform(root, platform, library, output, version))
+            archives.append((
+                build_platform(root, platform, library, output, version), platform_name(platform),
+            ))
         if need_main:
-            archives.append(build_main(root, output, version))
+            archives.append((build_main(root, output, version), PACKAGE_NAME))
         if dry_run:
-            print("dry-run：跳过上传；计划上传：" + ", ".join(archive.name for archive in archives))
+            print("dry-run：跳过上传；计划上传：" + ", ".join(
+                archive.name for archive, _ in archives
+            ))
             return
         if not os.environ.get("NODE_AUTH_TOKEN"):
             raise ValueError("请配置 NODE_AUTH_TOKEN（工作流使用 NPM_TOKEN Secret）")
@@ -201,12 +247,8 @@ def publish(root, tag, dry_run):
             "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n", encoding="utf-8",
         )
         # 平台包全部成功后才上传主包；补发时跳过已存在版本。
-        for archive in archives:
-            subprocess.run(
-                ["npm", "publish", str(archive), "--access", "public", "--ignore-scripts",
-                 "--userconfig", str(config)],
-                check=True,
-            )
+        for archive, name in archives:
+            publish_archive(archive, config, name, version)
 
 
 def main():
