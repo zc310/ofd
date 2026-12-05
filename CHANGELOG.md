@@ -7,6 +7,10 @@
 
 ## 未发布
 
+## 已发布
+
+### v0.2.5
+
 - **调整 `compare.DocumentPair` 的选项参数**：最后一个参数由进度回调改为
   `*compare.DocumentPairOptions`，原回调请移入 `OnProgress`，例如
   `&compare.DocumentPairOptions{OnProgress: progress}`；传 `nil` 仍使用默认设置。
@@ -16,8 +20,6 @@
 - **PDF 比较报告不再包含 `pdfinfo` 工具版本**：文档检查改用 pdfcpu；
   读取 JSON 报告中 `environment.tools.pdfinfo` 或 `pdf.tools.pdfinfo` 的调用方应移除该字段依赖。
   默认文字和视觉比较仍分别使用 `pdftotext` 与 `pdftoppm`。
-
-## 已发布
 
 ### v0.2.4
 

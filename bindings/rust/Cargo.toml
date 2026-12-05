@@ -4,7 +4,7 @@ resolver = "2"
 
 [workspace.package]
 # 与 Makefile VERSION 一致，由 Go 回归测试检查。
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
 rust-version = "1.74"
 license = "Apache-2.0"

@@ -4,11 +4,11 @@ version = 3
 
 [[package]]
 name = "gofd"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "gofd-sys",
 ]
 
 [[package]]
 name = "gofd-sys"
-version = "0.2.4"
+version = "0.2.5"
