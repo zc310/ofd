@@ -13,12 +13,12 @@ require (
 	github.com/beevik/etree v1.8.1
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
-	github.com/chromedp/cdproto v0.160.13
-	github.com/chromedp/chromedp v0.24.2
+	github.com/chromedp/cdproto v0.161.1
+	github.com/chromedp/chromedp v0.24.3
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v0.11.1
-	github.com/emmansun/gmsm v0.45.4
+	github.com/emmansun/gmsm v0.45.5
 	github.com/go-text/typesetting v0.3.6-0.20261130183003-cf5d8b724510
 	github.com/goccy/go-json v0.12.0
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
@@ -34,7 +34,6 @@ require (
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/natefinch/lumberjack/v3 v3.0.0-alpha
 	github.com/ncruces/zenity v0.10.15
-	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/pkg/sftp v1.13.13
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -57,8 +56,8 @@ require (
 	github.com/yuin/goldmark/v2 v2.1.16
 	go.etcd.io/bbolt v1.5.0
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/crypto v0.59.0
-	golang.org/x/exp/shiny v0.0.0-20261201173642-769317750722
+	golang.org/x/crypto v0.60.0
+	golang.org/x/exp/shiny v0.0.0-20261204235906-32bfc6760be1
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
@@ -73,7 +72,6 @@ require (
 	github.com/BurntSushi/graphics-go v0.0.0-20160129215708-b43f31a4a966 // indirect
 	github.com/BurntSushi/xgb v0.0.0-20210121224620-deaf085860bc // indirect
 	github.com/BurntSushi/xgbutil v0.0.0-20190907113008-ad855c713046 // indirect
-	github.com/Cyenoch/mygoicons v0.4.0 // indirect
 	github.com/akavel/rsrc v0.10.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
