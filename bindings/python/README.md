@@ -232,6 +232,7 @@ PyPI 发布由 [Publish PyPI package](../../.github/workflows/pypi.yml) 在 GitH
 Release 的原生包公开后执行：下载所选平台的原生 ZIP，构建带平台标签的 wheel
 并上传，已存在的 wheel 跳过。发布前检查 Makefile、`pyproject.toml` 和
 `gofd.__version__` 一致。仓库需配置 Actions Secret `PYPI_API_TOKEN`。
+上传启用 Twine 详细日志；遇到 HTTP 400 等错误时，查看响应正文定位拒绝原因。
 
 当前发布 Linux amd64/arm64 和 macOS amd64/arm64；Windows wheel 待运行时 DLL
 依赖在 CI 中验证后启用。

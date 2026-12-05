@@ -278,7 +278,7 @@ def publish(root, tag, dry_run, platform_names):
         env["TWINE_USERNAME"] = "__token__"
         env["TWINE_PASSWORD"] = token
         command = [
-            sys.executable, "-m", "twine", "upload", "--skip-existing",
+            sys.executable, "-m", "twine", "upload", "--skip-existing", "--verbose",
             *(str(wheel) for wheel in wheels),
         ]
         subprocess.run(command, env=env, check=True)
