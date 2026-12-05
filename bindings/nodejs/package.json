@@ -1,6 +1,6 @@
 {
   "name": "gofd",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Go OFD 引擎的 Node.js 转换接口",
   "license": "Apache-2.0",
   "repository": {
@@ -39,9 +39,9 @@
     "typescript": "^5.9.3"
   },
   "optionalDependencies": {
-    "gofd-linux-x64": "0.2.5",
-    "gofd-linux-arm64": "0.2.5",
-    "gofd-darwin-x64": "0.2.5",
-    "gofd-darwin-arm64": "0.2.5"
+    "gofd-linux-x64": "0.2.6",
+    "gofd-linux-arm64": "0.2.6",
+    "gofd-darwin-x64": "0.2.6",
+    "gofd-darwin-arm64": "0.2.6"
   }
 }

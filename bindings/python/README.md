@@ -219,8 +219,9 @@ make package-python
 setuptools）：
 
 ```bash
-python3 -B .github/ci/pypi.py check --tag v0.2.5
-python3 -B .github/ci/pypi.py package --tag v0.2.5 --platform linux-amd64 \
+release_version=$(sed -n 's/^VERSION ?= //p' Makefile)
+python3 -B .github/ci/pypi.py check --tag "v${release_version}"
+python3 -B .github/ci/pypi.py package --tag "v${release_version}" --platform linux-amd64 \
   --library /tmp/ofd/.build/shared/linux-amd64/libofd.so \
   --output-dir /tmp/ofd/pypi-wheels
 ```

@@ -16,7 +16,7 @@ from .converter import convert, convert_file, convert_pages
 from .errors import AbiMismatchError, ErrorKind, LibraryNotFoundError, OfdError
 
 # 与 Makefile 的 VERSION 一致，由 bindings/python/tests/test_converter.py 守住。
-__version__ = "0.2.5"
+__version__ = "0.2.6"
 
 __all__ = [
     "AbiMismatchError",
