@@ -4,7 +4,7 @@ const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const koffi = require('koffi');
 const ffi = require('../src/ffi.cjs');
-const gofd = require('gofd');
+const gofd = require('@zc310/gofd');
 
 test('成功、失败及非法缓冲区的结果均只释放一次', () => {
   const native = { free: mock.fn() };

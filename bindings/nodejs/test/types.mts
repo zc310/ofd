@@ -1,5 +1,5 @@
-import { converter, ErrorCode, OfdError, capabilities, setLibraryPath } from 'gofd';
-import { convert, type ConvertOptions } from 'gofd/converter';
+import { converter, ErrorCode, OfdError, capabilities, setLibraryPath } from '@zc310/gofd';
+import { convert, type ConvertOptions } from '@zc310/gofd/converter';
 import type { Buffer } from 'node:buffer';
 
 const options: ConvertOptions = { to: 'png', signal: new AbortController().signal, timeoutMs: 1000 };

@@ -1,5 +1,5 @@
 {
-  "name": "gofd",
+  "name": "@zc310/gofd",
   "version": "0.2.6",
   "description": "Go OFD 引擎的 Node.js 转换接口",
   "license": "Apache-2.0",

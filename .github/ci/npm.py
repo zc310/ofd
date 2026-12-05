@@ -1,4 +1,4 @@
-"""校验版本，发布 gofd 主包及 @zc310 scope 下携带共享库的平台包。"""
+"""校验版本，发布 @zc310/gofd 主包及携带共享库的平台包。"""
 
 import argparse
 import importlib.util
@@ -17,6 +17,7 @@ SPEC = importlib.util.spec_from_file_location("native_release", Path(__file__).w
 NATIVE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NATIVE)
 ROOT = Path(__file__).resolve().parents[2]
+PACKAGE_NAME = "@zc310/gofd"
 PLATFORMS = {
     "linux-amd64": ("linux", "x64", "libofd.so"),
     "linux-arm64": ("linux", "arm64", "libofd.so"),
@@ -27,7 +28,7 @@ PLATFORMS = {
 
 def platform_name(platform):
     system, arch, _ = PLATFORMS[platform]
-    return f"@zc310/gofd-{system}-{arch}"
+    return f"{PACKAGE_NAME}-{system}-{arch}"
 
 
 def platform_dependencies(version):
@@ -47,13 +48,15 @@ def release_version(root, tag):
     expected = platform_dependencies(version)
     # 已有 tag 尚未采用 scope；补发时由 build_main 把依赖改为 scoped 包的别名。
     legacy = {name: version for name in expected}
-    if metadata["name"] != "gofd" or metadata["version"] != version:
+    if metadata["name"] not in (PACKAGE_NAME, "gofd") or metadata["version"] != version:
         raise ValueError("npm 包名或版本与 Makefile 不一致")
     if metadata.get("optionalDependencies") not in (expected, legacy):
         raise ValueError("npm 平台依赖与发行平台或版本不一致")
     lock = json.loads((package / "package-lock.json").read_text(encoding="utf-8"))
     if lock["version"] != version or lock["packages"][""]["version"] != version:
         raise ValueError("package-lock.json 版本与 Makefile 不一致")
+    if lock.get("name") != metadata["name"] or lock["packages"][""].get("name") != metadata["name"]:
+        raise ValueError("package-lock.json 包名与 package.json 不一致")
     if lock["packages"][""].get("optionalDependencies") != metadata["optionalDependencies"]:
         raise ValueError("package-lock.json 平台依赖与发行平台或版本不一致")
     return version
@@ -99,10 +102,28 @@ def build_main(root, output, version):
         )
         metadata_path = directory / "package.json"
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        metadata["name"] = PACKAGE_NAME
         metadata["optionalDependencies"] = platform_dependencies(version)
         metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        # 旧 tag 的文档也使用实际发布的包名，避免安装及导入示例仍指向无 scope 包。
+        readme = directory / "README.md"
+        if readme.is_file():
+            content = readme.read_text(encoding="utf-8")
+            for old, new in (
+                ("# gofd：", f"# {PACKAGE_NAME}："),
+                ("npm install gofd", f"npm install {PACKAGE_NAME}"),
+                ("'gofd'", f"'{PACKAGE_NAME}'"),
+                ("'gofd/", f"'{PACKAGE_NAME}/"),
+                ("`gofd`", f"`{PACKAGE_NAME}`"),
+                ("`gofd/", f"`{PACKAGE_NAME}/"),
+            ):
+                content = content.replace(old, new)
+            for platform in PLATFORMS:
+                name = platform_name(platform)
+                content = content.replace(f"`{name.split('/')[1]}`", f"`{name}`")
+            readme.write_text(content, encoding="utf-8")
         shutil.copy2(root / "LICENSE", directory / "LICENSE")
-        return pack(directory, output.resolve(), "gofd", version)
+        return pack(directory, output.resolve(), PACKAGE_NAME, version)
 
 
 def build_platform(root, platform, library, output, version):
@@ -121,7 +142,7 @@ def build_platform(root, platform, library, output, version):
             metadata["libc"] = ["glibc"]
         (directory / "package.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         (directory / "README.md").write_text(
-            f"# {name}\n\n由 gofd 自动安装的平台依赖，与主包使用相同版本。\n"
+            f"# {name}\n\n由 {PACKAGE_NAME} 自动安装的平台依赖，与主包使用相同版本。\n"
             "Linux 要求 glibc 2.34+；macOS 要求 13+。不单独提供 JavaScript 接口。\n",
             encoding="utf-8",
         )
@@ -151,9 +172,9 @@ def published(name, version):
 def publish(root, tag, dry_run):
     version = release_version(root, tag)
     missing = [platform for platform in PLATFORMS if not published(platform_name(platform), version)]
-    need_main = not published("gofd", version)
+    need_main = not published(PACKAGE_NAME, version)
     if not missing and not need_main:
-        print(f"跳过 gofd {version}：全部 npm 包均已存在")
+        print(f"跳过 {PACKAGE_NAME} {version}：全部 npm 包均已存在")
         return
     # 主包发布前也要求所有配套 Release 产物完整，避免半成品发行。
     assets = NATIVE.require_native_assets(tag, tuple(PLATFORMS))

@@ -3,7 +3,7 @@
 const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const ffi = require('../src/ffi.cjs');
-const { converter, setLibraryPath } = require('gofd');
+const { converter, setLibraryPath } = require('@zc310/gofd');
 
 function fakeLibrary(t, asyncCall) {
   const native = {

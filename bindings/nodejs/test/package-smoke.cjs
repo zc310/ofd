@@ -13,7 +13,7 @@ async function main() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gofd-installed-'));
   try {
     const packages = [
-      path.join(output, `gofd-${version}.tgz`),
+      path.join(output, `zc310-gofd-${version}.tgz`),
       `gofd-${process.platform}-${process.arch}@file:${
         path.join(output, `zc310-gofd-${process.platform}-${process.arch}-${version}.tgz`)}`,
     ];
@@ -28,13 +28,13 @@ async function main() {
     const source = `
       const assert = require('node:assert/strict');
       const fs = require('node:fs/promises');
-      const gofd = require('gofd');
+      const gofd = require('@zc310/gofd');
       (async () => {
         assert.equal(gofd.version(), ${JSON.stringify(version)});
         const expected = 'gofd-' + process.platform + '-' + process.arch;
         assert.ok(gofd.libraryPath().includes('/node_modules/' + expected + '/'));
-        const esm = await import('gofd');
-        const subpath = await import('gofd/converter');
+        const esm = await import('@zc310/gofd');
+        const subpath = await import('@zc310/gofd/converter');
         assert.equal(esm.converter, gofd.converter);
         assert.equal(subpath.convert, gofd.converter.convert);
         const ofd = await gofd.converter.convert(

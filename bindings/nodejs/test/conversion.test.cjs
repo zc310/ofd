@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { unzipSync } = require('fflate');
-const gofd = require('gofd');
+const gofd = require('@zc310/gofd');
 const { convert, convertFile, convertPages } = gofd.converter;
 const csv = Buffer.from('Name,Value\nHello Node,42\n');
 
@@ -23,12 +23,12 @@ try {
 test('包版本与 Makefile 一致，ESM 和 CommonJS 共用接口', async () => {
   const source = await fs.readFile(path.join(__dirname, '../../../Makefile'), 'utf8');
   const version = /^VERSION\s*\?=\s*(\S+)/m.exec(source)[1];
-  assert.equal(require('gofd/package.json').version, version);
-  const esm = await import('gofd');
-  const subpath = await import('gofd/converter');
+  assert.equal(require('@zc310/gofd/package.json').version, version);
+  const esm = await import('@zc310/gofd');
+  const subpath = await import('@zc310/gofd/converter');
   assert.equal(esm.converter, gofd.converter);
   assert.equal(subpath.convert, convert);
-  assert.equal(require('gofd/converter').convertPages, convertPages);
+  assert.equal(require('@zc310/gofd/converter').convertPages, convertPages);
   if (!skip) assert.equal(gofd.version(), version);
 });
 

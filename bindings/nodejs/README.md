@@ -1,4 +1,4 @@
-# gofd：Node.js SDK
+# @zc310/gofd：Node.js SDK
 
 通过 Koffi 调用与 Python/Rust 共用的 `libofd` C ABI，提供异步文档转换、
 多页图片、超时及 `AbortSignal` 取消。支持 Node.js 22+、TypeScript、ESM 与 CommonJS。
@@ -8,7 +8,7 @@
 发布到 npm 后：
 
 ```bash
-npm install gofd
+npm install @zc310/gofd
 ```
 
 主包通过同版本的 `optionalDependencies` 自动安装当前平台的共享库；
@@ -38,7 +38,7 @@ Koffi 也使用平台依赖，安装时不能使用 `--omit=optional`。
 
 ```js
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { converter, OfdError, ErrorCode } from 'gofd';
+import { converter, OfdError, ErrorCode } from '@zc310/gofd';
 
 const input = await readFile('input.ofd');
 const pdf = await converter.convert(input, { to: 'pdf' });
@@ -71,8 +71,8 @@ try {
 }
 ```
 
-CommonJS 使用 `const { converter } = require('gofd')`。
-也可以通过 `import { convert, convertPages } from 'gofd/converter'` 导入转换函数。
+CommonJS 使用 `const { converter } = require('@zc310/gofd')`。
+也可以通过 `import { convert, convertPages } from '@zc310/gofd/converter'` 导入转换函数。
 文件输出拒绝覆盖任何已有文件，重复执行示例前请更换输出路径。
 
 ## API 与输出约定
@@ -117,7 +117,7 @@ setLibraryPath(path: string | null): void;
   输入、ZIP 及返回图片均保存在内存中；ZIP 解包及结果复制会占用 JavaScript 执行时间，
   大文档需预留内存和调度余量。文件转换也在内存完成后写入新文件。
 - `version()` 等运行时查询是同步轻量调用；`version()` 返回实际加载的原生库版本，
-  包版本见 `gofd/package.json`。应部署同版本的主包、平台包和原生库。
+  包版本见 `@zc310/gofd/package.json`。应部署同版本的主包、平台包和原生库。
 
 `OfdError.code` 为 `INVALID_ARGUMENT`、`PROCESSING_FAILED`、`CANCELLED`、
 `DEADLINE_EXCEEDED`、`IO_ERROR`、`INTERNAL_ERROR`、`UNSUPPORTED`、
@@ -161,11 +161,12 @@ tarball，并验证主包。
 重复运行跳过已有版本；网络、认证、限流和服务端错误会中止发布。
 工作流支持通过 `release_tag` 补发已有 tag，发布工具取自本次工作流提交，
 被打包的绑定源码取自指定 tag。
-发布工具会把主包的平台依赖统一写为 `@zc310/gofd-*` 的 npm 别名，
-因此也支持补发仍使用无 scope 依赖的旧 tag，源码的库加载路径无需调整。
+发布工具会把主包名统一写为 `@zc310/gofd`，把平台依赖写为 `@zc310/gofd-*` 的
+npm 别名，并同步旧文档中的安装及导入示例。因此也支持补发仍使用无 scope 包名
+及依赖的旧 tag，源码的库加载路径无需调整。
 已发布的无 scope 平台包可以保留，新的主包不再依赖它们。
 
-需在仓库 Actions Secrets 配置 `NPM_TOKEN`，使用具有 `gofd` 及上述四个平台包
+需在仓库 Actions Secrets 配置 `NPM_TOKEN`，使用具有 `@zc310/gofd` 及上述四个平台包
 发布权限的 granular access token，四个平台包位于 `@zc310` scope。
 首次发布前需确认该 scope 的发布权限也已授予 token。在 npm 创建 token 时，选择包的
 **Read and write (publish and stage)** 权限，并勾选

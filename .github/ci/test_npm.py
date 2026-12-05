@@ -27,7 +27,7 @@ class NpmReleaseTest(unittest.TestCase):
         self.package = self.root / "bindings/nodejs"
         self.package.mkdir(parents=True)
         self.metadata = {
-            "name": "gofd", "version": self.version,
+            "name": "@zc310/gofd", "version": self.version,
             "optionalDependencies": NPM.platform_dependencies(self.version),
         }
         (self.root / "Makefile").write_text(f"VERSION ?= {self.version}\n", encoding="utf-8")
@@ -38,7 +38,8 @@ class NpmReleaseTest(unittest.TestCase):
     def write_metadata(self):
         (self.package / "package.json").write_text(json.dumps(self.metadata), encoding="utf-8")
         (self.package / "package-lock.json").write_text(json.dumps({
-            "version": self.version, "packages": {"": self.metadata},
+            "name": self.metadata["name"], "version": self.version,
+            "packages": {"": self.metadata},
         }), encoding="utf-8")
 
     def test_requires_matching_tag_and_exact_platform_versions(self):
@@ -58,11 +59,30 @@ class NpmReleaseTest(unittest.TestCase):
             NPM.release_version(self.root, self.tag)
 
     def test_existing_unscoped_tag_can_be_republished(self):
+        self.metadata["name"] = "gofd"
         self.metadata["optionalDependencies"] = {
             name: self.version for name in self.metadata["optionalDependencies"]
         }
         self.write_metadata()
         self.assertEqual(NPM.release_version(self.root, self.tag), self.version)
+
+    def test_rejects_unrelated_package_names_and_lock_name_mismatches(self):
+        self.metadata["name"] = "@another/gofd"
+        self.write_metadata()
+        with self.assertRaisesRegex(ValueError, "npm 包名"):
+            NPM.release_version(self.root, self.tag)
+        self.metadata["name"] = "@zc310/gofd"
+        self.write_metadata()
+        lock_path = self.package / "package-lock.json"
+        for field in ("root", "package"):
+            with self.subTest(field=field):
+                self.write_metadata()
+                lock = json.loads(lock_path.read_text(encoding="utf-8"))
+                entry = lock if field == "root" else lock["packages"][""]
+                entry["name"] = "gofd"
+                lock_path.write_text(json.dumps(lock), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "package-lock.json 包名"):
+                    NPM.release_version(self.root, self.tag)
 
     def test_rejects_alias_version_and_lock_dependency_mismatches(self):
         self.metadata["optionalDependencies"]["gofd-linux-arm64"] = (
@@ -86,16 +106,16 @@ class NpmReleaseTest(unittest.TestCase):
             self.addCleanup(error.close)
             with mock.patch.object(NPM.urllib.request, "urlopen", side_effect=error):
                 if status == 404:
-                    self.assertFalse(NPM.published("gofd", self.version))
+                    self.assertFalse(NPM.published("@zc310/gofd", self.version))
                 else:
                     with self.assertRaises(RuntimeError):
-                        NPM.published("gofd", self.version)
+                        NPM.published("@zc310/gofd", self.version)
         response = mock.MagicMock()
         response.__enter__.return_value = io.BytesIO(json.dumps({
-            "name": "gofd", "version": self.version,
+            "name": "@zc310/gofd", "version": self.version,
         }).encode())
         with mock.patch.object(NPM.urllib.request, "urlopen", return_value=response):
-            self.assertTrue(NPM.published("gofd", self.version))
+            self.assertTrue(NPM.published("@zc310/gofd", self.version))
 
     def test_scoped_registry_lookup_escapes_package_name(self):
         response = mock.MagicMock()
@@ -167,16 +187,30 @@ class NpmReleaseTest(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.args[0][2], "linux-arm64.tgz")
 
+    def test_published_platforms_only_publish_missing_scoped_main(self):
+        self.publish_mocks()
+        with mock.patch.object(
+            NPM, "published", side_effect=lambda name, _: name != "@zc310/gofd",
+        ) as published, \
+                mock.patch.dict(os.environ, {"NODE_AUTH_TOKEN": "test-token"}), \
+                mock.patch.object(NPM.subprocess, "run") as run:
+            NPM.publish(self.root, self.tag, False)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][2], "main.tgz")
+        self.assertEqual(published.call_args_list[-1].args, ("@zc310/gofd", self.version))
+
     @unittest.skipUnless(shutil.which("npm"), "未安装 npm")
     def test_actual_tarballs_include_entrypoints_license_and_platform_library(self):
         source = NPM.ROOT
         version = NPM.NATIVE.makefile_version(source)
         output = self.root / "packages"
         main = NPM.build_main(source, output, version)
+        self.assertEqual(main.name, f"zc310-gofd-{version}.tgz")
         with tarfile.open(main, "r:gz") as archive:
             self.assertIn("package/src/index.d.ts", archive.getnames())
             self.assertNotIn("package/package-lock.json", archive.getnames())
             metadata = json.load(archive.extractfile("package/package.json"))
+            self.assertEqual(metadata["name"], "@zc310/gofd")
             self.assertEqual(
                 metadata["optionalDependencies"]["gofd-linux-arm64"],
                 f"npm:@zc310/gofd-linux-arm64@{version}",
@@ -202,21 +236,39 @@ class NpmReleaseTest(unittest.TestCase):
             NPM.ROOT / "bindings/nodejs/src", self.package / "src",
         )
         shutil.copy2(NPM.ROOT / "LICENSE", self.root / "LICENSE")
-        self.metadata["files"] = ["src", "LICENSE"]
+        self.metadata["name"] = "gofd"
+        self.metadata["files"] = ["src", "LICENSE", "README.md"]
         self.metadata["optionalDependencies"] = {
             name: self.version for name in self.metadata["optionalDependencies"]
         }
         self.write_metadata()
+        readme = (
+            "# gofd：Node.js SDK\n\nnpm install gofd\n"
+            "import { converter } from 'gofd';\n"
+            "const gofd = require('gofd');\n"
+            "import { convert } from 'gofd/converter';\n"
+            "包版本见 `gofd/package.json`；平台包 `gofd-linux-arm64`。\n"
+        )
+        (self.package / "README.md").write_text(readme, encoding="utf-8")
         original = (self.package / "package.json").read_bytes()
         version = NPM.release_version(self.root, self.tag)
         main = NPM.build_main(self.root, self.root / "packages", version)
         with tarfile.open(main, "r:gz") as archive:
             metadata = json.load(archive.extractfile("package/package.json"))
+            packed_readme = archive.extractfile("package/README.md").read().decode("utf-8")
+        self.assertEqual(metadata["name"], "@zc310/gofd")
+        self.assertIn("npm install @zc310/gofd", packed_readme)
+        self.assertIn("from '@zc310/gofd';", packed_readme)
+        self.assertIn("require('@zc310/gofd')", packed_readme)
+        self.assertIn("from '@zc310/gofd/converter';", packed_readme)
+        self.assertIn("`@zc310/gofd/package.json`", packed_readme)
+        self.assertIn("`@zc310/gofd-linux-arm64`", packed_readme)
         self.assertEqual(metadata["optionalDependencies"], {
             f"gofd-{system}-{arch}": f"npm:@zc310/gofd-{system}-{arch}@{self.version}"
             for system, arch, _ in NPM.PLATFORMS.values()
         })
         self.assertEqual((self.package / "package.json").read_bytes(), original)
+        self.assertEqual((self.package / "README.md").read_text(encoding="utf-8"), readme)
 
 
 if __name__ == "__main__":
