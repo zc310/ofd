@@ -149,6 +149,7 @@ class PyPIReleaseTest(unittest.TestCase):
             PYPI.ROOT / "bindings/python", self.root / "bindings/python",
             ignore=shutil.ignore_patterns("build", "*.egg-info", "__pycache__", ".venv"),
         )
+        shutil.copy2(PYPI.ROOT / "LICENSE", self.root / "LICENSE")
         library = self.root / "libofd.so"
         library.write_bytes(b"dummy")
         output = self.root / "wheels"
@@ -157,7 +158,13 @@ class PyPIReleaseTest(unittest.TestCase):
         with zipfile.ZipFile(wheel) as archive:
             self.assertIn("gofd/native/libofd.so", archive.namelist())
             metadata = archive.read(f"gofd-{version}.dist-info/WHEEL").decode("utf-8")
+            package_metadata = archive.read(f"gofd-{version}.dist-info/METADATA").decode("utf-8")
+            self.assertEqual(
+                archive.read(f"gofd-{version}.dist-info/licenses/LICENSE"),
+                (self.root / "LICENSE").read_bytes(),
+            )
         self.assertIn("Tag: py3-none-manylinux_2_34_x86_64", metadata)
+        self.assertIn("License-Expression: Apache-2.0", package_metadata)
 
     def test_cli_checks_release_source_outside_the_publisher_checkout(self):
         result = subprocess.run(

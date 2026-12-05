@@ -49,11 +49,6 @@ jobs:
           path: release-source
           persist-credentials: false
 
-      - name: Check release versions and publisher
-        run: |
-          python3 -B "$GITHUB_WORKSPACE/.github/ci/test_pypi.py"
-          python3 -B "$GITHUB_WORKSPACE/.github/ci/pypi.py" check --root "$PWD" --tag "$RELEASE_TAG"
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -62,6 +57,11 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install build twine wheel "setuptools>=77"
+
+      - name: Check release versions and publisher
+        run: |
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/test_pypi.py"
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/pypi.py" check --root "$PWD" --tag "$RELEASE_TAG"
 
       # PyPI 上传凭据只交给正式发布步骤；GitHub Token 仅用于查询 Release。
       - name: Verify release packages
