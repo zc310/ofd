@@ -35,20 +35,32 @@ jobs:
     name: Verify and publish gofd
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: release-source
     steps:
-      - uses: actions/checkout@v7
+      # 发布工具跟随本次工作流提交，允许修复工具后补发已有 tag。
+      - name: Check out publisher
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out release source
+        uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.release_tag }}
+          path: release-source
           persist-credentials: false
 
       - name: Check release versions and publisher
         run: |
-          python3 -B .github/ci/test_crates.py
-          python3 -B .github/ci/crates.py check --tag "$RELEASE_TAG"
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/test_crates.py"
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/crates.py" check --root "$PWD" --tag "$RELEASE_TAG"
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: release-source/go.mod
+          cache-dependency-path: release-source/go.sum
           cache: true
 
       - name: Prepare stable Rust
@@ -71,10 +83,13 @@ jobs:
             cargo doc --manifest-path bindings/rust/Cargo.toml --workspace --no-deps
 
       - name: Verify release packages
-        run: python3 -B .github/ci/crates.py dry-run --tag "$RELEASE_TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B "$GITHUB_WORKSPACE/.github/ci/crates.py" dry-run --root "$PWD" --tag "$RELEASE_TAG"
 
-      # 凭据只交给正式发布步骤，构建、测试和试打包均不需要 Token。
+      # crates.io 上传凭据只交给正式发布步骤；GitHub Token 仅用于查询 Release。
       - name: Publish unpublished versions
         env:
+          GH_TOKEN: ${{ github.token }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: python3 -B .github/ci/crates.py publish --tag "$RELEASE_TAG"
+        run: python3 -B "$GITHUB_WORKSPACE/.github/ci/crates.py" publish --root "$PWD" --tag "$RELEASE_TAG"

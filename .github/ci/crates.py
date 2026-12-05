@@ -73,9 +73,13 @@ def published(name, version):
 def require_native_assets(tag):
     """Rust 包发布前，配套原生库及下载校验文件必须已在公开 Release 中可用。"""
     encoded_tag = urllib.parse.quote(tag, safe="")
+    headers = {"User-Agent": "zc310-ofd-release", "Accept": "application/vnd.github+json"}
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(
         f"https://api.github.com/repos/zc310/ofd/releases/tags/{encoded_tag}",
-        headers={"User-Agent": "zc310-ofd-release", "Accept": "application/vnd.github+json"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -164,15 +168,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("check", "package", "dry-run", "publish"))
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--root", type=Path, default=ROOT, help="发行源码目录，默认使用脚本所在仓库")
     arguments = parser.parse_args()
     try:
+        root = arguments.root.resolve()
         if arguments.command == "check":
-            version = release_version(ROOT, arguments.tag)
+            version = release_version(root, arguments.tag)
             print(f"发行版本检查通过：{version}")
         elif arguments.command == "package":
-            package(ROOT, arguments.tag)
+            package(root, arguments.tag)
         else:
-            publish(ROOT, arguments.tag, arguments.command == "dry-run")
+            publish(root, arguments.tag, arguments.command == "dry-run")
     except (ValueError, KeyError, OSError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"错误：{error}\n")
 

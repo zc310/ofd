@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -48,6 +49,38 @@ class CratesReleaseTest(unittest.TestCase):
 
     def test_accepts_matching_release_versions(self):
         self.assertEqual(CRATES.release_version(self.root, self.tag), self.version)
+
+    def test_cli_checks_release_source_outside_the_publisher_checkout(self):
+        result = CRATES.subprocess.run(
+            [sys.executable, "-B", str(Path(CRATES.__file__).resolve()), "check",
+             "--root", str(self.root), "--tag", self.tag],
+            cwd=self.root, capture_output=True, text=True, check=True,
+        )
+        self.assertIn(f"发行版本检查通过：{self.version}", result.stdout)
+
+    def test_cli_defaults_to_the_publisher_checkout(self):
+        with mock.patch.object(sys, "argv", ["crates.py", "check", "--tag", self.tag]), \
+                mock.patch.object(CRATES, "release_version", return_value=self.version) as check:
+            CRATES.main()
+        check.assert_called_once_with(CRATES.ROOT, self.tag)
+
+    def test_cli_packages_and_publishes_only_the_selected_release_source(self):
+        for command in ("package", "dry-run", "publish"):
+            with self.subTest(command=command), \
+                    mock.patch.object(sys, "argv", [
+                        "crates.py", command, "--root", str(self.root), "--tag", self.tag,
+                    ]), \
+                    mock.patch.dict(os.environ, {"CARGO_REGISTRY_TOKEN": "test-only"}), \
+                    mock.patch.object(CRATES, "published", return_value=False), \
+                    mock.patch.object(CRATES.subprocess, "run") as run:
+                CRATES.main()
+                arguments = run.call_args.args[0]
+                manifest = arguments[arguments.index("--manifest-path") + 1]
+                self.assertEqual(manifest, str(self.root / "bindings/rust/Cargo.toml"))
+                self.assertEqual(run.call_args.kwargs["cwd"], self.root)
+                self.assertEqual("--dry-run" in arguments, command == "dry-run")
+                for _, member in CRATES.PACKAGES:
+                    self.assertFalse((self.root / "bindings/rust" / member / "LICENSE").exists())
 
     def test_rejects_tag_workspace_dependency_and_lock_mismatches(self):
         cases = [
@@ -188,6 +221,9 @@ class CratesReleaseTest(unittest.TestCase):
 
 class NativeAssetsTest(unittest.TestCase):
     def setUp(self):
+        environment = mock.patch.dict(os.environ, {}, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.release = {"draft": False, "assets": [
             {"name": f"gofd-native-{platform}.zip{suffix}"}
             for platform in CRATES.NATIVE_PLATFORMS
@@ -196,11 +232,39 @@ class NativeAssetsTest(unittest.TestCase):
 
     def check(self):
         response = io.BytesIO(json.dumps(self.release).encode())
-        with mock.patch.object(CRATES.urllib.request, "urlopen", return_value=response):
+        with mock.patch.object(CRATES.urllib.request, "urlopen", return_value=response) as urlopen:
             CRATES.require_native_assets("v1.2.3")
+        return urlopen.call_args.args[0]
 
     def test_accepts_complete_native_assets(self):
-        self.check()
+        request = self.check()
+        self.assertFalse(request.has_header("Authorization"))
+
+    def test_native_asset_query_uses_github_token_with_gh_token_priority(self):
+        cases = [
+            ({"GH_TOKEN": "gh-test"}, "gh-test"),
+            ({"GITHUB_TOKEN": "github-test"}, "github-test"),
+            ({"GH_TOKEN": "gh-test", "GITHUB_TOKEN": "github-test"}, "gh-test"),
+            ({"GH_TOKEN": "", "GITHUB_TOKEN": "github-test"}, "github-test"),
+        ]
+        for environment, expected in cases:
+            with self.subTest(environment=environment), \
+                    mock.patch.dict(os.environ, environment, clear=True):
+                request = self.check()
+                self.assertEqual(request.get_header("Authorization"), f"Bearer {expected}")
+                self.assertEqual(
+                    request.full_url,
+                    "https://api.github.com/repos/zc310/ofd/releases/tags/v1.2.3",
+                )
+
+    def test_native_asset_query_failures_stop_release_verification(self):
+        for code in (401, 403, 404, 429, 500):
+            with self.subTest(code=code):
+                error = urllib.error.HTTPError("https://api.github.com", code, "", {}, None)
+                self.addCleanup(error.close)
+                with mock.patch.object(CRATES.urllib.request, "urlopen", side_effect=error):
+                    with self.assertRaisesRegex(RuntimeError, "查询 GitHub Release"):
+                        CRATES.require_native_assets("v1.2.3")
 
     def test_rejects_missing_archive_or_checksum(self):
         for index in (0, 1):

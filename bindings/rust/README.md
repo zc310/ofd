@@ -206,6 +206,8 @@ crate 的许可证副本，结束后清理；这些临时文件已忽略，不�
 本地在干净的源码检出中运行
 `python3 -B .github/ci/crates.py package --tag v<版本>` 生成并验证包含许可证的包；
 CI 的 `dry-run` 和 `publish` 也自动处理许可证。
+脚本的各子命令均支持 `--root <发行源码目录>`，可使用当前发布工具处理另一份
+干净的 tag 检出；省略时使用脚本所在仓库的源码。
 直接执行原始 `cargo package` 不会生成许可证副本，维护发布应使用上述脚本。
 发布前检查包内文件，并验证解包后的文档和实际转换。
 原生库的分发独立于 crates.io；用户仍需配置 `OFD_LIB_DIR`
@@ -218,14 +220,23 @@ CI 的 `dry-run` 和 `publish` 也自动处理许可证。
 GitHub Release。完成后调用 [Publish Rust crates](../../.github/workflows/crates.yml)
 发布两个 Rust 包，避免 crate 已发布而原生包尚不可下载。
 Rust 工作流也支持通过 `workflow_dispatch` 的 `release_tag` 输入重跑已有 tag。
+补发时在 Actions → **Publish Rust crates** → **Run workflow** 中选择包含工具修复的
+分支，并将 `release_tag` 填为已有 tag（如 `v0.2.5`）。发布工具来自所选分支的
+本次工作流提交，发行源码仍从指定 tag 单独检出，无需删除 tag 或重建 Release。
+旧任务的 **Re-run jobs** 沿用旧工作流提交，应用工具修复应新建一次手动运行。
 
 首次启用时，在仓库 **Settings → Secrets and variables → Actions** 添加
 `CARGO_REGISTRY_TOKEN`，内容为具有 `gofd`、`gofd-sys` 发布权限的 crates.io Token。
-凭据只传给正式上传步骤，不写入源码，也不交给构建、测试或试打包步骤。
+该凭据只传给正式上传步骤，不写入源码，也不交给构建、测试或试打包步骤。
+工作流在试打包和正式发布步骤中另传入自动提供的只读 GitHub Token，用于查询
+Release，避免匿名 GitHub API 请求限流，无需新增 Secret。本地执行 `dry-run` 或
+`publish` 时可设置 `GH_TOKEN`（优先）或 `GITHUB_TOKEN` 来认证 Release 查询；
+未设置时使用匿名查询。
 
 发布前同步 Makefile `VERSION`、`internal/version.Version`、Rust workspace 版本、
 `gofd` 的 `gofd-sys` 依赖版本和 `Cargo.lock`，再提交并推送对应 `v<版本>` tag。
-工作流从该 tag 检出，校验上述版本，构建共享库并运行转换测试、静态检查、
+工作流从该 tag 检出发行源码，使用本次工作流提交中的发布工具校验上述版本，
+构建共享库并运行转换测试、静态检查、
 docs.rs 文档构建和试打包，最后按依赖顺序发布。
 正式上传前还会核对对应 GitHub Release 已公开，并包含六种原生 ZIP 和校验文件；
 手动重跑同样执行此检查。
