@@ -23,6 +23,7 @@ ifeq ($(origin CXX),default)
 CXX := $(shell $(GO) env CXX)
 endif
 GOHOSTOS := $(shell $(GO) env GOHOSTOS)
+GOHOSTARCH := $(shell $(GO) env GOHOSTARCH)
 
 ifeq ($(GOOS),windows)
 ifeq ($(GOARCH),amd64)
@@ -65,6 +66,18 @@ WASM_OPT_ENABLED ?= 1
 WASM_OPT_FLAGS := --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-simd --enable-reference-types --disable-gc --disable-strings --disable-memory64 --disable-compact-imports -Oz --strip-producers
 DIST_DIR := /tmp/ofd/dist
 BUILD_DIR := /tmp/ofd/.build
+SHARED_DIR ?= $(BUILD_DIR)/shared/$(PLATFORM)
+SHARED_SUFFIX := $(if $(filter windows,$(GOOS)),dll,$(if $(filter darwin,$(GOOS)),dylib,so))
+SHARED_LDFLAGS := $(GO_LDFLAGS) $(VERSION_LDFLAG)
+ifeq ($(GOOS),windows)
+# GNU/LLVM MinGW 都提供导入库，Rust 链接不必依赖链接器直接读取 DLL 的能力。
+SHARED_LDFLAGS += -extldflags '-Wl,--out-implib=$(abspath $(SHARED_DIR))/libofd.dll.a'
+endif
+ifeq ($(GOOS),darwin)
+# dylib 不记录 CI 临时目录；宿主通过运行时库路径或应用 rpath 加载。
+SHARED_LDFLAGS += -extldflags '-Wl,-install_name,@rpath/libofd.dylib'
+endif
+RUST_TARGET_DIR ?= $(BUILD_DIR)/rust
 BIN_DIR := $(BUILD_DIR)/bin/$(PLATFORM)
 PACKAGE_DIR := $(BUILD_DIR)/packages/$(PLATFORM)
 
@@ -154,6 +167,7 @@ DARWIN_PACKAGE_TARGET := $(if $(filter linux,$(GOHOSTOS)),package-tools,package)
 .PHONY: package-viewer-deb package-viewer-rpm package-viewer-linux check-viewer-packaging
 .PHONY: package-pdf-compare
 .PHONY: build-pagediff package-pagediff-zip package-pagediff-dmg package-pagediff-installer package-pagediff-icon package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging
+.PHONY: build-shared package-shared test-rust check-shared-packaging
 
 all: package $(DEFAULT_THUMBNAILER_PACKAGE_TARGETS)
 ifneq ($(and $(filter linux,$(GOHOSTOS)),$(filter linux,$(GOOS)),$(filter linux,$(ARM64_GOOS))),)
@@ -161,6 +175,28 @@ ifneq ($(GOARCH),arm64)
 	$(MAKE) GOOS=linux GOARCH=arm64 package-thumbnailer-linux
 endif
 endif
+
+# 共享库必须启用 CGO；交叉构建需调用方准备目标平台的 C 工具链。
+build-shared:
+	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "共享库不支持 $(GOOS)" >&2; exit 1;; esac
+	@mkdir -p "$(SHARED_DIR)"
+	CC=$(CC) CGO_ENABLED=1 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -ldflags "$(SHARED_LDFLAGS)" -buildmode=c-shared -o "$(SHARED_DIR)/libofd.$(SHARED_SUFFIX)" ./cmd/ofd-shared
+	cp cmd/ofd-shared/ofd.h "$(SHARED_DIR)/ofd.h"
+
+package-shared: build-shared
+	python3 -B cmd/ofd-shared/packaging/package.py \
+		--library-dir "$(abspath $(SHARED_DIR))" --output-dir "$(abspath $(DIST_DIR))" \
+		--platform "$(GOOS)" --arch "$(GOARCH)" --version "$(VERSION)" \
+		$(if $(and $(filter $(GOHOSTOS),$(GOOS)),$(filter $(GOHOSTARCH),$(GOARCH))),--verify-native,)
+
+check-shared-packaging:
+	python3 -B cmd/ofd-shared/packaging/package_test.py
+
+test-rust: build-shared
+	OFD_LIB_DIR="$(abspath $(SHARED_DIR))" CARGO_TARGET_DIR="$(abspath $(RUST_TARGET_DIR))" \
+		LD_LIBRARY_PATH="$(abspath $(SHARED_DIR)):$$LD_LIBRARY_PATH" \
+		DYLD_LIBRARY_PATH="$(abspath $(SHARED_DIR)):$$DYLD_LIBRARY_PATH" \
+		PATH="$(abspath $(SHARED_DIR)):$$PATH" cargo test --manifest-path bindings/rust/Cargo.toml --workspace
 
 build-pagediff:
 	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff 不支持 $(GOOS)" >&2; exit 1;; esac
@@ -196,6 +232,10 @@ package-pagediff-installer: build-pagediff package-pagediff-icon
 help:
 	@printf '%s\n' \
 		'make build                    Build all command programs' \
+		'make build-shared             Build the C ABI shared library for Rust and C' \
+		'make package-shared           Package libofd, headers, license and checksums for Rust/C' \
+		'make check-shared-packaging   Test shared library packaging' \
+		'make test-rust                Build the shared library and test Rust bindings' \
 		'make build-wails              Build the experimental native Wails reader' \
 		'make build-pagediff           Build the desktop OFD/PDF comparison tool' \
 		'make package-pagediff-zip     Build the Linux, Windows or macOS ZIP package' \

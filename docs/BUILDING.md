@@ -21,6 +21,12 @@ go run ./cmd/ofd-validator --format text testdata/ofd-creator/helloworld.ofd
 # 当前平台的命令行工具
 make build-tools
 
+# 当前平台的 Rust/C 转换共享库（需要 C 编译器）
+make build-shared
+
+# 同时生成共享库 ZIP、版本清单和 SHA-256
+make package-shared
+
 # 当前平台的命令行工具与 PageDiff ZIP 包
 make package-tools
 
@@ -36,6 +42,23 @@ make package-wasm-web
 
 构建输出默认位于 `/tmp/ofd/.build`，发布包位于 `/tmp/ofd/dist`，可通过 Make 变量
 `BUILD_DIR`、`DIST_DIR` 覆盖。工具 ZIP 包包含二进制与对应 README。
+
+`make build-shared` 单独输出 `libofd` 共享库和 C 头文件到
+`/tmp/ofd/.build/shared/<GOOS>-<GOARCH>`，可用 `SHARED_DIR` 覆盖。
+该目标始终启用 CGO，交叉构建需要目标 C 工具链；Rust 绑定通过 `OFD_LIB_DIR`
+链接共享库。调用示例、运行时加载与平台限制见 [Rust 转换接口](../bindings/rust/README.md)。
+`make test-rust` 可构建共享库并运行跨语言测试。
+`make package-shared` 生成 `gofd-native-<系统>-<架构>.zip` 和 `.zip.sha256`，
+包含共享库、C 头文件、许可证、独立说明及版本/ABI 清单，Windows 另附导入库。
+Linux/macOS 使用本机 CGO 构建，Windows 使用对应 MinGW 工具链。
+
+推送与 Makefile、Rust 元数据一致的 `v<版本>` tag 后，
+[Release](../.github/workflows/release.yml) 会生成 Linux/macOS/Windows 的
+amd64/arm64 共享库包并上传 GitHub Release，再调用
+[Rust 发布工作流](../.github/workflows/crates.yml) 验证并发布 `gofd-sys`、`gofd` 到 crates.io。
+手动重跑 Rust 发布也会检查配套原生包是否完整公开。仓库需配置 Actions Secret
+`CARGO_REGISTRY_TOKEN`；重复运行跳过已有版本。配置和维护步骤见
+[Rust 发布维护](../bindings/rust/README.md#发布维护)。
 
 `make package` 会构建桌面、命令行、Android 和 WASM 包，并在 Linux 主机上生成配置启用
 的交叉平台包。只构建单个工具可使用 `make package-converter`、`make package-validator`、

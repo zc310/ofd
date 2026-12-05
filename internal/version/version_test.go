@@ -53,6 +53,29 @@ func TestVersionHasNoVPrefix(t *testing.T) {
 	}
 }
 
+// Rust 元数据必须声明版本，检查其与统一发行版本及底层绑定依赖一致。
+func TestRustPackageVersionsMatchRelease(t *testing.T) {
+	makefile, err := findMakefile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(filepath.Dir(makefile), "bindings", "rust")
+	workspace, err := os.ReadFile(filepath.Join(root, "Cargo.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(workspace), `version = "`+Version+`"`) {
+		t.Errorf("Rust workspace 版本必须与 Makefile VERSION=%s 一致", Version)
+	}
+	manifest, err := os.ReadFile(filepath.Join(root, "ofd", "Cargo.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), `gofd-sys = { version = "`+Version+`"`) {
+		t.Errorf("Rust gofd-sys 依赖版本必须为 %s", Version)
+	}
+}
+
 // findMakefile 向上查找 Makefile，不写死相对层数：internal/version 一旦搬家，
 // 写死 "../../.." 的测试会以"文件不存在"失败，而那与版本号无关。
 func findMakefile() (string, error) {

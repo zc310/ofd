@@ -1,0 +1,18 @@
+[package]
+name = "gofd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "复用 Go OFD 转换引擎的安全 Rust 接口"
+readme = "README.md"
+keywords = ["ofd", "pdf", "converter", "ffi"]
+categories = ["api-bindings"]
+include = ["src/**", "examples/**", "tests/**", "README.md", "LICENSE", "Cargo.toml"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[dependencies]
+gofd-sys = { version = "0.2.4", path = "../ofd-sys" }

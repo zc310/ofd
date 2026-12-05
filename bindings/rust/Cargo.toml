@@ -1,0 +1,11 @@
+[workspace]
+members = ["ofd-sys", "ofd"]
+resolver = "2"
+
+[workspace.package]
+# 与 Makefile VERSION 一致，由 Go 回归测试检查。
+version = "0.2.4"
+edition = "2021"
+rust-version = "1.74"
+license = "Apache-2.0"
+repository = "https://github.com/zc310/ofd"

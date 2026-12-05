@@ -87,6 +87,29 @@ Office、HTML、OCR 等部分转换功能需要额外程序，见[运行依赖](
 
 PageDiff 的 Linux 免安装包为 `pagediff-linux-<架构>.zip`，解压后运行 `./PageDiff/pagediff`。Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`，要求 macOS 13 或以上，应用采用 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证。窗口和报告使用 MyGo 原生绘制，不需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
 
+## Rust/C 原生共享库
+
+Rust `gofd`、`gofd-sys` 用户需下载与 crate 同版本、同系统及同架构的原生包。
+这些包包含 `libofd` 共享库、稳定 C 头文件、许可证、独立使用说明和 `manifest.json`，
+Windows 另附 `libofd.dll.a` 导入库；每个 ZIP 都有同名 `.zip.sha256` 校验文件。
+
+| 下载文件 | 推荐 Rust 目标 |
+|---|---|
+| `gofd-native-linux-amd64.zip` | `x86_64-unknown-linux-gnu` |
+| `gofd-native-linux-arm64.zip` | `aarch64-unknown-linux-gnu` |
+| `gofd-native-darwin-amd64.zip` | `x86_64-apple-darwin` |
+| `gofd-native-darwin-arm64.zip` | `aarch64-apple-darwin` |
+| `gofd-native-windows-amd64.zip` | `x86_64-pc-windows-gnu` |
+| `gofd-native-windows-arm64.zip` | `aarch64-pc-windows-gnullvm` |
+
+解压后，`OFD_LIB_DIR` 指向共享库所在目录；运行时还需设置系统库加载路径
+（Linux 的 `LD_LIBRARY_PATH`、macOS 的 `DYLD_LIBRARY_PATH` 或应用 rpath、
+Windows 的 `PATH` 或程序所在目录）。无需安装 Go，Windows 当前不支持 MSVC。
+官方 Linux 包基于 Ubuntu 24.04/glibc，不适用于 musl；macOS 包要求 macOS 13 或以上。
+安装示例见 [Rust SDK 指南](https://github.com/zc310/ofd/blob/main/bindings/rust/README.md)。
+
+Release 流程先完成原生包上传，再发布 crates.io 包；如原生包构建失败，不会继续发布 Rust 包。
+
 ## Linux 的 DEB 和 RPM 怎么选
 
 DEB 适用于 Debian、Ubuntu 等使用 APT 的发行版；RPM 适用于 Fedora 等使用 RPM/DNF 的发行版。

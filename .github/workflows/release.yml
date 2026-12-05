@@ -48,6 +48,12 @@ jobs:
       - name: Check PageDiff packaging
         run: python3 -B cmd/pagediff/packaging/package_test.py
 
+      - name: Build Linux amd64 Rust/C native package
+        run: |
+          python3 -B .github/ci/crates.py check --tag "$RELEASE_TAG"
+          make check-shared-packaging
+          make package-shared GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
+
       - name: Build Linux viewer and command-line tools
         run: |
           make package-desktop VERSION="${RELEASE_TAG#v}"
@@ -78,6 +84,7 @@ jobs:
             /tmp/ofd/dist/*.zip
             /tmp/ofd/dist/*.deb
             /tmp/ofd/dist/*.rpm
+            /tmp/ofd/dist/gofd-native-*.sha256
           if-no-files-found: error
           retention-days: 1
 
@@ -109,6 +116,9 @@ jobs:
           make package-viewer GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
           make package-wails GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
 
+      - name: Build Linux arm64 Rust/C native package
+        run: make package-shared GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
+
       - name: Install nFPM
         run: |
           make install-nfpm
@@ -134,6 +144,7 @@ jobs:
             /tmp/ofd/dist/*.zip
             /tmp/ofd/dist/*.deb
             /tmp/ofd/dist/*.rpm
+            /tmp/ofd/dist/gofd-native-*.sha256
           if-no-files-found: error
           retention-days: 1
 
@@ -182,6 +193,7 @@ jobs:
             make package-windows-amd64 VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
+            make package-shared GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc VERSION="${RELEASE_TAG#v}"
           '
 
       - uses: actions/upload-artifact@v7
@@ -190,6 +202,7 @@ jobs:
           path: |
             /tmp/ofd/dist/*.zip
             /tmp/ofd/dist/*setup.exe
+            /tmp/ofd/dist/gofd-native-*.sha256
           if-no-files-found: error
           retention-days: 1
 
@@ -211,6 +224,7 @@ jobs:
             make package-windows-arm64 VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
+            make package-shared GOOS=windows GOARCH=arm64 CC=aarch64-w64-mingw32-clang VERSION="${RELEASE_TAG#v}"
           '
 
       - uses: actions/upload-artifact@v7
@@ -219,6 +233,7 @@ jobs:
           path: |
             /tmp/ofd/dist/*.zip
             /tmp/ofd/dist/*setup.exe
+            /tmp/ofd/dist/gofd-native-*.sha256
           if-no-files-found: error
           retention-days: 1
 
@@ -256,6 +271,9 @@ jobs:
 
       - name: Check OFD Viewer macOS packaging
         run: python3 -B cmd/ofd-viewer/packaging/macos_test.py
+
+      - name: Build macOS Rust/C native package
+        run: make package-shared GOOS=darwin GOARCH=${{ matrix.arch }} VERSION="${RELEASE_TAG#v}"
 
       - name: Build macOS viewer ZIP and app bundle
         run: |
@@ -297,6 +315,7 @@ jobs:
           path: |
             /tmp/ofd/dist/*.zip
             /tmp/ofd/dist/*.dmg
+            /tmp/ofd/dist/gofd-native-*.sha256
           if-no-files-found: error
           retention-days: 1
 
@@ -404,3 +423,12 @@ jobs:
             --verify-tag \
             --notes-file docs/RELEASE-ASSETS.md \
             --generate-notes
+
+  publish-crates:
+    name: Publish Rust crates after native assets
+    needs: publish
+    uses: ./.github/workflows/crates.yml
+    with:
+      release_tag: ${{ github.event.inputs.release_tag || github.ref_name }}
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

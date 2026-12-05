@@ -72,3 +72,10 @@ AGENTS.md
 .golangci.yml
 *.ofd
 *.pdf
+
+# Rust 构建产物；本地验证优先通过 CARGO_TARGET_DIR 放到 /tmp/ofd。
+/bindings/rust/target/
+
+# crate 发布时临时从根目录 LICENSE 生成，完成后清理。
+/bindings/rust/ofd/LICENSE
+/bindings/rust/ofd-sys/LICENSE

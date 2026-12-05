@@ -1,0 +1,80 @@
+name: Publish Rust crates
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Published GitHub Release tag
+        required: true
+        type: string
+    secrets:
+      CARGO_REGISTRY_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish to crates.io
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag }}
+  CARGO_TARGET_DIR: /tmp/ofd/crates-ci/target
+  OFD_LIB_DIR: /tmp/ofd/crates-ci/lib
+  LD_LIBRARY_PATH: /tmp/ofd/crates-ci/lib
+
+jobs:
+  publish:
+    name: Verify and publish gofd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          persist-credentials: false
+
+      - name: Check release versions and publisher
+        run: |
+          python3 -B .github/ci/test_crates.py
+          python3 -B .github/ci/crates.py check --tag "$RELEASE_TAG"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          cargo --version
+
+      - name: Build native library and verify Rust bindings
+        run: |
+          make test-rust SHARED_DIR="$OFD_LIB_DIR" RUST_TARGET_DIR="$CARGO_TARGET_DIR" VERSION="${RELEASE_TAG#v}"
+          go test ./cmd/ofd-shared ./internal/version -count=1
+          cargo fmt --manifest-path bindings/rust/Cargo.toml --all -- --check
+          cargo clippy --manifest-path bindings/rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Verify docs.rs build without the native library
+        run: |
+          env -u OFD_LIB_DIR -u LD_LIBRARY_PATH DOCS_RS=1 \
+            CARGO_TARGET_DIR=/tmp/ofd/crates-ci/docs RUSTDOCFLAGS="-D warnings" \
+            cargo doc --manifest-path bindings/rust/Cargo.toml --workspace --no-deps
+
+      - name: Verify release packages
+        run: python3 -B .github/ci/crates.py dry-run --tag "$RELEASE_TAG"
+
+      # 凭据只交给正式发布步骤，构建、测试和试打包均不需要 Token。
+      - name: Publish unpublished versions
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: python3 -B .github/ci/crates.py publish --tag "$RELEASE_TAG"
