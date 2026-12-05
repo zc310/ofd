@@ -1,0 +1,207 @@
+"""校验版本，构建并发布 gofd npm 主包及携带共享库的平台包。"""
+
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SPEC = importlib.util.spec_from_file_location("native_release", Path(__file__).with_name("pypi.py"))
+NATIVE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(NATIVE)
+ROOT = Path(__file__).resolve().parents[2]
+PLATFORMS = {
+    "linux-amd64": ("linux", "x64", "libofd.so"),
+    "linux-arm64": ("linux", "arm64", "libofd.so"),
+    "darwin-amd64": ("darwin", "x64", "libofd.dylib"),
+    "darwin-arm64": ("darwin", "arm64", "libofd.dylib"),
+}
+
+
+def platform_name(platform):
+    system, arch, _ = PLATFORMS[platform]
+    return f"gofd-{system}-{arch}"
+
+
+def release_version(root, tag):
+    version = NATIVE.makefile_version(root)
+    if tag != f"v{version}":
+        raise ValueError(f"tag {tag!r} 与 Makefile VERSION={version} 不一致")
+    package = root / "bindings/nodejs"
+    metadata = json.loads((package / "package.json").read_text(encoding="utf-8"))
+    expected = {platform_name(platform): version for platform in PLATFORMS}
+    if metadata["name"] != "gofd" or metadata["version"] != version:
+        raise ValueError("npm 包名或版本与 Makefile 不一致")
+    if metadata.get("optionalDependencies") != expected:
+        raise ValueError("npm 平台依赖与发行平台或版本不一致")
+    lock = json.loads((package / "package-lock.json").read_text(encoding="utf-8"))
+    if lock["version"] != version or lock["packages"][""]["version"] != version:
+        raise ValueError("package-lock.json 版本与 Makefile 不一致")
+    if lock["packages"][""].get("optionalDependencies") != expected:
+        raise ValueError("package-lock.json 平台依赖与发行平台或版本不一致")
+    return version
+
+
+def verify_package(archive, name, version, library=None):
+    """打包后再检查实际 tarball，避免元数据或原生库缺失。"""
+    with tarfile.open(archive, "r:gz") as packed:
+        names = packed.getnames()
+        metadata = json.load(packed.extractfile("package/package.json"))
+        if metadata["name"] != name or metadata["version"] != version:
+            raise ValueError("npm tarball 包名或版本不一致")
+        if "package/LICENSE" not in names:
+            raise ValueError("npm tarball 缺少 LICENSE")
+        if library and f"package/{library}" not in names:
+            raise ValueError(f"npm 平台包缺少 {library}")
+        if not library:
+            for entry in ("src/index.cjs", "src/index.mjs", "src/index.d.ts",
+                          "src/converter.cjs", "src/converter.mjs", "src/converter.d.ts"):
+                if f"package/{entry}" not in names:
+                    raise ValueError(f"npm 主包缺少 {entry}")
+        if any("/node_modules/" in name or name.startswith("package/test/") for name in names):
+            raise ValueError("npm tarball 不得包含依赖目录或测试")
+
+
+def pack(directory, output, name, version, library=None):
+    output.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["npm", "pack", "--json", "--ignore-scripts", "--pack-destination", str(output)],
+        cwd=directory, text=True, capture_output=True, check=True,
+    )
+    archive = output / json.loads(result.stdout)[0]["filename"]
+    verify_package(archive, name, version, library)
+    return archive
+
+
+def build_main(root, output, version):
+    with tempfile.TemporaryDirectory(prefix="gofd-npm-main-") as temporary:
+        directory = Path(temporary) / "package"
+        shutil.copytree(
+            root / "bindings/nodejs", directory,
+            ignore=shutil.ignore_patterns("node_modules", "*.tgz", "native"),
+        )
+        shutil.copy2(root / "LICENSE", directory / "LICENSE")
+        return pack(directory, output.resolve(), "gofd", version)
+
+
+def build_platform(root, platform, library, output, version):
+    system, arch, filename = PLATFORMS[platform]
+    name = platform_name(platform)
+    with tempfile.TemporaryDirectory(prefix="gofd-npm-native-") as temporary:
+        directory = Path(temporary)
+        metadata = {
+            "name": name, "version": version,
+            "description": f"gofd 的 {system}/{arch} 原生共享库",
+            "license": "Apache-2.0", "os": [system], "cpu": [arch],
+            "files": [filename, "LICENSE", "README.md"],
+            "repository": {"type": "git", "url": "git+https://github.com/zc310/ofd.git"},
+        }
+        if system == "linux":
+            metadata["libc"] = ["glibc"]
+        (directory / "package.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        (directory / "README.md").write_text(
+            f"# {name}\n\n由 gofd 自动安装的平台依赖，与主包使用相同版本。\n"
+            "Linux 要求 glibc 2.34+；macOS 要求 13+。不单独提供 JavaScript 接口。\n",
+            encoding="utf-8",
+        )
+        shutil.copy2(root / "LICENSE", directory / "LICENSE")
+        shutil.copy2(library, directory / filename)
+        return pack(directory, output.resolve(), name, version, filename)
+
+
+def published(name, version):
+    """只有明确的 404 才允许作为新版本发布。"""
+    url = f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='')}/{version}"
+    request = urllib.request.Request(url, headers={"User-Agent": NATIVE.USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            metadata = json.load(response)
+        if metadata.get("name") != name or metadata.get("version") != version:
+            raise ValueError(f"npm registry 返回不匹配的版本：{name}@{version}")
+        return True
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise RuntimeError(f"查询 {name}@{version} 失败：HTTP {error.code}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"查询 {name}@{version} 失败：{error.reason}") from error
+
+
+def publish(root, tag, dry_run):
+    version = release_version(root, tag)
+    missing = [platform for platform in PLATFORMS if not published(platform_name(platform), version)]
+    need_main = not published("gofd", version)
+    if not missing and not need_main:
+        print(f"跳过 gofd {version}：全部 npm 包均已存在")
+        return
+    # 主包发布前也要求所有配套 Release 产物完整，避免半成品发行。
+    assets = NATIVE.require_native_assets(tag, tuple(PLATFORMS))
+    with tempfile.TemporaryDirectory(prefix="gofd-npm-publish-") as temporary:
+        directory = Path(temporary)
+        output = directory / "packages"
+        archives = []
+        for platform in missing:
+            archive = directory / f"gofd-native-{platform}.zip"
+            NATIVE.download(assets[platform], archive)
+            NATIVE.verify_checksum(assets[platform], archive)
+            library = NATIVE.extract_library(archive, platform, directory)
+            archives.append(build_platform(root, platform, library, output, version))
+        if need_main:
+            archives.append(build_main(root, output, version))
+        if dry_run:
+            print("dry-run：跳过上传；计划上传：" + ", ".join(archive.name for archive in archives))
+            return
+        if not os.environ.get("NODE_AUTH_TOKEN"):
+            raise ValueError("请配置 NODE_AUTH_TOKEN（工作流使用 NPM_TOKEN Secret）")
+        config = directory / ".npmrc"
+        config.write_text(
+            "registry=https://registry.npmjs.org/\n"
+            "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n", encoding="utf-8",
+        )
+        # 平台包全部成功后才上传主包；补发时跳过已存在版本。
+        for archive in archives:
+            subprocess.run(
+                ["npm", "publish", str(archive), "--access", "public", "--ignore-scripts",
+                 "--userconfig", str(config)],
+                check=True,
+            )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("check", "package", "dry-run", "publish"))
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--tag", required=True)
+    parser.add_argument("--platform", choices=tuple(PLATFORMS))
+    parser.add_argument("--library", type=Path)
+    parser.add_argument("--output-dir", type=Path)
+    arguments = parser.parse_args()
+    try:
+        root = arguments.root.resolve()
+        version = release_version(root, arguments.tag)
+        if arguments.command == "check":
+            print(f"发行版本检查通过：{version}")
+        elif arguments.command == "package":
+            if not arguments.output_dir:
+                raise ValueError("package 需要 --output-dir")
+            if arguments.platform:
+                if not arguments.library:
+                    raise ValueError("平台包需要 --library")
+                print(build_platform(root, arguments.platform, arguments.library,
+                                     arguments.output_dir, version))
+            print(build_main(root, arguments.output_dir, version))
+        else:
+            publish(root, arguments.tag, arguments.command == "dry-run")
+    except (ValueError, KeyError, OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"错误：{error}\n")
+
+
+if __name__ == "__main__":
+    main()

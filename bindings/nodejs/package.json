@@ -1,0 +1,47 @@
+{
+  "name": "gofd",
+  "version": "0.2.5",
+  "description": "Go OFD 引擎的 Node.js 转换接口",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zc310/ofd.git",
+    "directory": "bindings/nodejs"
+  },
+  "engines": { "node": ">=22" },
+  "main": "./src/index.cjs",
+  "module": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.mjs",
+      "require": "./src/index.cjs"
+    },
+    "./converter": {
+      "types": "./src/converter.d.ts",
+      "import": "./src/converter.mjs",
+      "require": "./src/converter.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["src", "LICENSE", "README.md"],
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "test:types": "tsc -p test/tsconfig.json"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "koffi": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  },
+  "optionalDependencies": {
+    "gofd-linux-x64": "0.2.5",
+    "gofd-linux-arm64": "0.2.5",
+    "gofd-darwin-x64": "0.2.5",
+    "gofd-darwin-arm64": "0.2.5"
+  }
+}

@@ -87,9 +87,10 @@ Office、HTML、OCR 等部分转换功能需要额外程序，见[运行依赖](
 
 PageDiff 的 Linux 免安装包为 `pagediff-linux-<架构>.zip`，解压后运行 `./PageDiff/pagediff`。Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`，要求 macOS 13 或以上，应用采用 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证。窗口和报告使用 MyGo 原生绘制，不需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
 
-## Rust/Python/C 原生共享库
+## Rust/Python/Node.js/C 原生共享库
 
-Rust `gofd`、`gofd-sys` 与 Python `gofd` 用户需下载与包同版本、同系统及同架构的原生包。
+Rust `gofd`、`gofd-sys` 及自行部署 Python/Node.js 共享库时，
+需下载与绑定包同版本、同系统及同架构的原生包。
 这些包包含 `libofd` 共享库、稳定 C 头文件、许可证、独立使用说明和 `manifest.json`，
 Windows 另附 `libofd.dll.a` 导入库；每个 ZIP 都有同名 `.zip.sha256` 校验文件。
 
@@ -108,10 +109,13 @@ Windows 的 `PATH` 或程序所在目录）。无需安装 Go，Windows 当前�
 官方 Linux 包基于 Ubuntu 24.04/glibc，不适用于 musl；macOS 包要求 macOS 13 或以上。
 安装示例见 [Rust SDK 指南](https://github.com/zc310/ofd/blob/main/bindings/rust/README.md)
 和 [Python SDK 指南](https://github.com/zc310/ofd/blob/main/bindings/python/README.md)。
+Node.js 见 [Node.js SDK 指南](https://github.com/zc310/ofd/blob/main/bindings/nodejs/README.md)。
 
 Release 流程先完成原生包上传，再发布 crates.io 包；如原生包构建失败，不会继续发布 Rust 包。
 PyPI 的 `gofd` 与原生包同版本，`pip install gofd` 会自动取得 Linux/macOS 平台库；
 Windows 暂从源码安装并设置 `OFD_LIB_DIR`。
+npm 的 `gofd` 通过平台依赖自动取得 Linux/macOS 原生库，需 Node.js 22+；
+Windows 与 musl 暂不提供 npm 平台包。npm 发布在原生包上传后进行，平台包先于主包发布。
 
 ## Linux 的 DEB 和 RPM 怎么选
 

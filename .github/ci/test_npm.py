@@ -1,0 +1,161 @@
+"""不上传包，验证 npm 平台包、版本检查及发布失败恢复。"""
+
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import tarfile
+import tempfile
+import unittest
+from unittest import mock
+import urllib.error
+
+SPEC = importlib.util.spec_from_file_location("npm_release", Path(__file__).with_name("npm.py"))
+NPM = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(NPM)
+
+
+class NpmReleaseTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="ofd-npm-test-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.version = "1.2.3"
+        self.tag = "v" + self.version
+        self.package = self.root / "bindings/nodejs"
+        self.package.mkdir(parents=True)
+        self.metadata = {
+            "name": "gofd", "version": self.version,
+            "optionalDependencies": {
+                NPM.platform_name(platform): self.version for platform in NPM.PLATFORMS
+            },
+        }
+        (self.root / "Makefile").write_text(f"VERSION ?= {self.version}\n", encoding="utf-8")
+        self.write_metadata()
+        self.addCleanup(mock.patch.stopall)
+        mock.patch("sys.stdout", new_callable=io.StringIO).start()
+
+    def write_metadata(self):
+        (self.package / "package.json").write_text(json.dumps(self.metadata), encoding="utf-8")
+        (self.package / "package-lock.json").write_text(json.dumps({
+            "version": self.version, "packages": {"": self.metadata},
+        }), encoding="utf-8")
+
+    def test_requires_matching_tag_and_exact_platform_versions(self):
+        self.assertEqual(NPM.release_version(self.root, self.tag), self.version)
+        with self.assertRaises(ValueError):
+            NPM.release_version(self.root, "v9.9.9")
+        self.metadata["optionalDependencies"]["gofd-linux-x64"] = "9.0.0"
+        self.write_metadata()
+        with self.assertRaises(ValueError):
+            NPM.release_version(self.root, self.tag)
+
+    def test_rejects_stale_package_lock(self):
+        (self.package / "package-lock.json").write_text(
+            json.dumps({"version": "0.0.0", "packages": {"": self.metadata}}), encoding="utf-8",
+        )
+        with self.assertRaises(ValueError):
+            NPM.release_version(self.root, self.tag)
+
+    def test_registry_only_treats_404_as_missing(self):
+        for status in (404, 401, 429, 500):
+            error = urllib.error.HTTPError("https://registry.npmjs.org", status, "", {}, io.BytesIO())
+            self.addCleanup(error.close)
+            with mock.patch.object(NPM.urllib.request, "urlopen", side_effect=error):
+                if status == 404:
+                    self.assertFalse(NPM.published("gofd", self.version))
+                else:
+                    with self.assertRaises(RuntimeError):
+                        NPM.published("gofd", self.version)
+        response = mock.MagicMock()
+        response.__enter__.return_value = io.BytesIO(json.dumps({
+            "name": "gofd", "version": self.version,
+        }).encode())
+        with mock.patch.object(NPM.urllib.request, "urlopen", return_value=response):
+            self.assertTrue(NPM.published("gofd", self.version))
+
+    def test_existing_release_does_not_download_or_publish(self):
+        with mock.patch.object(NPM, "published", return_value=True), \
+                mock.patch.object(NPM.NATIVE, "require_native_assets") as assets, \
+                mock.patch.object(NPM.subprocess, "run") as run:
+            NPM.publish(self.root, self.tag, False)
+        assets.assert_not_called()
+        run.assert_not_called()
+
+    def publish_mocks(self):
+        mock.patch.object(NPM, "published", return_value=False).start()
+        mock.patch.object(NPM.NATIVE, "require_native_assets", return_value={
+            platform: "https://example.invalid/native.zip" for platform in NPM.PLATFORMS
+        }).start()
+        mock.patch.object(NPM.NATIVE, "download").start()
+        mock.patch.object(NPM.NATIVE, "verify_checksum").start()
+        mock.patch.object(NPM.NATIVE, "extract_library", return_value=Path("library")).start()
+        mock.patch.object(NPM, "build_platform",
+                          side_effect=lambda root, platform, *args: Path(platform + ".tgz")).start()
+        mock.patch.object(NPM, "build_main", return_value=Path("main.tgz")).start()
+
+    def test_dry_run_never_uploads_or_requires_credentials(self):
+        self.publish_mocks()
+        with mock.patch.object(NPM.subprocess, "run") as run, \
+                mock.patch.dict(os.environ, {}, clear=True):
+            NPM.publish(self.root, self.tag, True)
+        run.assert_not_called()
+
+    def test_upload_requires_credentials(self):
+        self.publish_mocks()
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(NPM.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "NODE_AUTH_TOKEN"):
+                NPM.publish(self.root, self.tag, False)
+        run.assert_not_called()
+
+    def test_main_publishes_last_and_native_failure_stops_it(self):
+        self.publish_mocks()
+        with mock.patch.dict(os.environ, {"NODE_AUTH_TOKEN": "test-token"}), \
+                mock.patch.object(NPM.subprocess, "run") as run:
+            NPM.publish(self.root, self.tag, False)
+            self.assertEqual(len(run.call_args_list), 5)
+            self.assertEqual(run.call_args_list[-1].args[0][2], "main.tgz")
+            run.reset_mock()
+            run.side_effect = RuntimeError("native publish failed")
+            with self.assertRaises(RuntimeError):
+                NPM.publish(self.root, self.tag, False)
+            self.assertEqual(run.call_count, 1)
+
+    def test_partial_release_only_retries_missing_packages(self):
+        self.publish_mocks()
+        with mock.patch.object(NPM, "published",
+                               side_effect=lambda name, _: name != "gofd-linux-arm64"), \
+                mock.patch.dict(os.environ, {"NODE_AUTH_TOKEN": "test-token"}), \
+                mock.patch.object(NPM.subprocess, "run") as run:
+            NPM.publish(self.root, self.tag, False)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][2], "linux-arm64.tgz")
+
+    @unittest.skipUnless(shutil.which("npm"), "未安装 npm")
+    def test_actual_tarballs_include_entrypoints_license_and_platform_library(self):
+        source = NPM.ROOT
+        version = NPM.NATIVE.makefile_version(source)
+        output = self.root / "packages"
+        main = NPM.build_main(source, output, version)
+        with tarfile.open(main, "r:gz") as archive:
+            self.assertIn("package/src/index.d.ts", archive.getnames())
+            self.assertNotIn("package/package-lock.json", archive.getnames())
+        library = self.root / "library"
+        library.write_bytes(b"native-bytes")
+        for platform in NPM.PLATFORMS:
+            native = NPM.build_platform(source, platform, library, output, version)
+            with tarfile.open(native, "r:gz") as archive:
+                metadata = json.load(archive.extractfile("package/package.json"))
+                system, arch, filename = NPM.PLATFORMS[platform]
+                self.assertEqual(metadata["os"], [system])
+                self.assertEqual(metadata["cpu"], [arch])
+                if system == "linux":
+                    self.assertEqual(metadata["libc"], ["glibc"])
+                self.assertEqual(archive.extractfile("package/" + filename).read(), b"native-bytes")
+
+
+if __name__ == "__main__":
+    unittest.main()

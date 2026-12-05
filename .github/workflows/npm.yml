@@ -1,0 +1,72 @@
+name: Publish npm package
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Published GitHub Release tag
+        required: true
+        type: string
+    secrets:
+      NPM_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish to npm
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag }}
+
+jobs:
+  publish:
+    name: Verify and publish gofd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: release-source
+    steps:
+      # 发布工具跟随本次工作流提交，允许修复工具后补发已有 tag。
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          path: release-source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check release versions and publisher
+        run: |
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/test_npm.py"
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/npm.py" check --root "$PWD" --tag "$RELEASE_TAG"
+
+      - name: Verify release packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B "$GITHUB_WORKSPACE/.github/ci/npm.py" dry-run --root "$PWD" --tag "$RELEASE_TAG"
+
+      - name: Publish unpublished platform packages and main package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: python3 -B "$GITHUB_WORKSPACE/.github/ci/npm.py" publish --root "$PWD" --tag "$RELEASE_TAG"

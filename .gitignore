@@ -90,3 +90,7 @@ build/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Node.js 绑定的依赖和本地打包产物。
+/bindings/nodejs/node_modules/
+/bindings/nodejs/*.tgz

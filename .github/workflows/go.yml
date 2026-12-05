@@ -68,3 +68,43 @@ jobs:
 
       - name: Test Python bindings
         run: make test-python
+
+  nodejs-bindings:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: bindings/nodejs/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install binding dependencies
+        run: npm ci --ignore-scripts --prefix bindings/nodejs
+
+      - name: Test Node.js bindings and TypeScript declarations
+        run: make test-nodejs
+
+      - name: Test npm publisher and tarballs
+        run: python3 -B .github/ci/test_npm.py
+
+      - name: Install and verify actual platform packages
+        run: |
+          make package-nodejs
+          node bindings/nodejs/test/package-smoke.cjs /tmp/ofd/dist

@@ -30,6 +30,9 @@ make package-shared
 # 当前平台的 Python PyPI wheel（需要 C 编译器；Windows 需先解决运行时 DLL 依赖）
 make package-python
 
+# 当前平台的 Node.js npm 主包和原生平台包（需要 Node.js 22+ 和 C 编译器）
+make package-nodejs
+
 # 当前平台的命令行工具与 PageDiff ZIP 包
 make package-tools
 
@@ -48,10 +51,12 @@ make package-wasm-web
 
 `make build-shared` 单独输出 `libofd` 共享库和 C 头文件到
 `/tmp/ofd/.build/shared/<GOOS>-<GOARCH>`，可用 `SHARED_DIR` 覆盖。
-该目标始终启用 CGO，交叉构建需要目标 C 工具链；Rust/Python 绑定通过 `OFD_LIB_DIR`
+该目标始终启用 CGO，交叉构建需要目标 C 工具链；Rust/Python/Node.js 绑定通过 `OFD_LIB_DIR`
 链接或加载共享库。调用示例、运行时加载与平台限制见
-[Rust 转换接口](../bindings/rust/README.md)和 [Python 转换接口](../bindings/python/README.md)。
+[Rust 转换接口](../bindings/rust/README.md)、[Python 转换接口](../bindings/python/README.md)
+和 [Node.js 转换接口](../bindings/nodejs/README.md)。
 `make test-rust`、`make test-python` 可构建共享库并运行对应跨语言测试。
+Node.js 先运行 `npm ci --ignore-scripts --prefix bindings/nodejs`，再运行 `make test-nodejs`。
 `make package-shared` 生成 `gofd-native-<系统>-<架构>.zip` 和 `.zip.sha256`，
 包含共享库、C 头文件、许可证、独立说明及版本/ABI 清单，Windows 另附导入库。
 Linux/macOS 使用本机 CGO 构建，Windows 使用对应 MinGW 工具链。
@@ -69,6 +74,11 @@ amd64/arm64 共享库包并上传 GitHub Release，再调用
 amd64/arm64 与 macOS amd64/arm64 的原生 ZIP，构建带平台标签的 `gofd` wheel 并上传。
 仓库需配置 Actions Secret `PYPI_API_TOKEN`；重复运行跳过已有 wheel。
 Windows wheel 待运行时 DLL 依赖验证后启用。
+
+Release 同时调用 [npm 发布工作流](../.github/workflows/npm.yml)，复用上述四个
+Linux/macOS 原生 ZIP，先发布 `gofd-<系统>-<架构>` 平台依赖，再发布 `gofd` 主包。
+仓库需配置 `NPM_TOKEN`；主包、平台依赖与 lockfile 版本须与 Makefile 一致。
+重复运行跳过已发布版本，维护和预检方式见 [Node.js SDK](../bindings/nodejs/README.md#发布维护)。
 
 `make package` 会构建桌面、命令行、Android 和 WASM 包，并在 Linux 主机上生成配置启用
 的交叉平台包。只构建单个工具可使用 `make package-converter`、`make package-validator`、

@@ -441,3 +441,12 @@ jobs:
       release_tag: ${{ github.event.inputs.release_tag || github.ref_name }}
     secrets:
       PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+
+  publish-npm:
+    name: Publish Node.js package after native assets
+    needs: publish
+    uses: ./.github/workflows/npm.yml
+    with:
+      release_tag: ${{ github.event.inputs.release_tag || github.ref_name }}
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
