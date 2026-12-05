@@ -27,6 +27,9 @@ make build-shared
 # 同时生成共享库 ZIP、版本清单和 SHA-256
 make package-shared
 
+# 当前平台的 Python PyPI wheel（需要 C 编译器；Windows 需先解决运行时 DLL 依赖）
+make package-python
+
 # 当前平台的命令行工具与 PageDiff ZIP 包
 make package-tools
 
@@ -45,9 +48,10 @@ make package-wasm-web
 
 `make build-shared` 单独输出 `libofd` 共享库和 C 头文件到
 `/tmp/ofd/.build/shared/<GOOS>-<GOARCH>`，可用 `SHARED_DIR` 覆盖。
-该目标始终启用 CGO，交叉构建需要目标 C 工具链；Rust 绑定通过 `OFD_LIB_DIR`
-链接共享库。调用示例、运行时加载与平台限制见 [Rust 转换接口](../bindings/rust/README.md)。
-`make test-rust` 可构建共享库并运行跨语言测试。
+该目标始终启用 CGO，交叉构建需要目标 C 工具链；Rust/Python 绑定通过 `OFD_LIB_DIR`
+链接或加载共享库。调用示例、运行时加载与平台限制见
+[Rust 转换接口](../bindings/rust/README.md)和 [Python 转换接口](../bindings/python/README.md)。
+`make test-rust`、`make test-python` 可构建共享库并运行对应跨语言测试。
 `make package-shared` 生成 `gofd-native-<系统>-<架构>.zip` 和 `.zip.sha256`，
 包含共享库、C 头文件、许可证、独立说明及版本/ABI 清单，Windows 另附导入库。
 Linux/macOS 使用本机 CGO 构建，Windows 使用对应 MinGW 工具链。
@@ -59,6 +63,12 @@ amd64/arm64 共享库包并上传 GitHub Release，再调用
 手动重跑 Rust 发布也会检查配套原生包是否完整公开。仓库需配置 Actions Secret
 `CARGO_REGISTRY_TOKEN`；重复运行跳过已有版本。配置和维护步骤见
 [Rust 发布维护](../bindings/rust/README.md#发布维护)。
+
+推送与 Makefile、Python 元数据一致的 `v<版本>` tag 后，Release 在完成原生包上传后
+还会调用 [PyPI 发布工作流](../.github/workflows/pypi.yml)：从 Release 下载 Linux
+amd64/arm64 与 macOS amd64/arm64 的原生 ZIP，构建带平台标签的 `gofd` wheel 并上传。
+仓库需配置 Actions Secret `PYPI_API_TOKEN`；重复运行跳过已有 wheel。
+Windows wheel 待运行时 DLL 依赖验证后启用。
 
 `make package` 会构建桌面、命令行、Android 和 WASM 包，并在 Linux 主机上生成配置启用
 的交叉平台包。只构建单个工具可使用 `make package-converter`、`make package-validator`、

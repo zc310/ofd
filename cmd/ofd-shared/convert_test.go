@@ -61,7 +61,7 @@ func TestConvertProducesPDFAndSelectedImage(t *testing.T) {
 	}
 }
 
-func TestConvertRejectsInvalidOptionsAndUnselectedImages(t *testing.T) {
+func TestConvertRejectsInvalidOptions(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		from    string
@@ -76,8 +76,6 @@ func TestConvertRejectsInvalidOptionsAndUnselectedImages(t *testing.T) {
 		{name: "无穷DPI", to: "pdf", options: convertOptions{dpi: math.Inf(1)}},
 		{name: "超时溢出", to: "pdf", call: callOptions{timeoutMS: math.MaxUint64}},
 		{name: "无效取消令牌", to: "pdf", call: callOptions{cancelToken: math.MaxUint64}},
-		{name: "PNG未选页", to: "png"},
-		{name: "SVG未选页", to: "svg"},
 		{name: "未指定输出", to: ""},
 		{name: "未知输出", to: "unknown", wantErr: errUnsupported},
 		{name: "未知输入", from: "unknown", to: "pdf", wantErr: errUnsupported},

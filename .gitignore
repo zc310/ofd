@@ -79,3 +79,14 @@ AGENTS.md
 # crate 发布时临时从根目录 LICENSE 生成，完成后清理。
 /bindings/rust/ofd/LICENSE
 /bindings/rust/ofd-sys/LICENSE
+
+# Python 绑定构建与测试产物。
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

@@ -1,6 +1,6 @@
 use gofd::{
     capabilities,
-    converter::{convert, convert_file, ConvertOptions},
+    converter::{convert, convert_file, convert_pages, ConvertOptions},
     version, CallOptions, CancellationToken, ErrorKind,
 };
 use std::{
@@ -50,9 +50,78 @@ fn memory_conversion_reuses_call_options_with_distinct_conversion_options() {
 }
 
 #[test]
+fn all_png_pages_are_returned_in_order_and_match_individual_conversion() {
+    let csv = format!("Name,Value\n{}", "HelloRust,42\n".repeat(120));
+    let call = CallOptions::default();
+    let input = convert(
+        csv.as_bytes(),
+        "csv",
+        "ofd",
+        &ConvertOptions::default(),
+        &call,
+    )
+    .unwrap();
+    let options = ConvertOptions::default().with_dpi(24.0);
+    let pages = convert_pages(&input, "", "png", &options, &call).unwrap();
+    assert!(pages.len() > 1);
+    let raw = convert(&input, "", "png", &options, &call).unwrap();
+    assert!(raw.starts_with(b"PK"));
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+    assert_eq!(archive.len(), pages.len());
+    for (index, png) in pages.iter().enumerate() {
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let selected = options.clone().with_page(index as u32 + 1);
+        assert_eq!(
+            *png,
+            convert(&input, "ofd", "png", &selected, &call).unwrap()
+        );
+    }
+    let selected = convert_pages(&input, "ofd", "png", &options.with_page(2), &call).unwrap();
+    assert_eq!(selected, vec![pages[1].clone()]);
+}
+
+#[test]
+fn page_conversion_supports_imports_formats_and_distinct_errors() {
+    let options = ConvertOptions::default().with_dpi(24.0);
+    let call = CallOptions::default();
+    for (format, magic) in [
+        ("png", b"\x89PNG".as_slice()),
+        ("jpg", b"\xff\xd8".as_slice()),
+        ("webp", b"RIFF".as_slice()),
+    ] {
+        let pages = convert_pages(CSV, "csv", format, &options, &call).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert!(pages[0].starts_with(magic));
+    }
+    let svg = convert_pages(CSV, "csv", "svg", &options, &call).unwrap();
+    assert!(String::from_utf8_lossy(&svg[0]).contains("<svg"));
+    for format in ["pdf", "tiff", "ofd", ""] {
+        assert_eq!(
+            convert_pages(CSV, "csv", format, &options, &call)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidArgument,
+        );
+    }
+    assert_eq!(
+        convert_pages(b"invalid", "ofd", "png", &options, &call)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::ProcessingFailed,
+    );
+    let token = CancellationToken::new().unwrap();
+    token.cancel();
+    assert_eq!(
+        convert_pages(CSV, "csv", "png", &options, &call.with_cancellation(token))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Cancelled,
+    );
+}
+
+#[test]
 fn invalid_arguments_unsupported_formats_and_processing_errors_are_distinct() {
     for (to, options, call) in [
-        ("png", ConvertOptions::default(), CallOptions::default()),
         ("p\0df", ConvertOptions::default(), CallOptions::default()),
         ("", ConvertOptions::default(), CallOptions::default()),
         (
@@ -219,6 +288,18 @@ fn file_conversion_uses_utf8_paths_and_preserves_existing_files() {
         ErrorKind::Io
     );
     assert!(!failed.exists());
+    let zip_path = directory.0.join("pages.zip");
+    convert_file(
+        &input,
+        &zip_path,
+        "",
+        "png",
+        &ConvertOptions::default().with_dpi(24.0),
+        &call,
+    )
+    .unwrap();
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(fs::read(zip_path).unwrap())).unwrap();
+    assert_eq!(archive.len(), 1);
 }
 
 fn raw_convert(

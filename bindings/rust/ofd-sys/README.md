@@ -29,6 +29,9 @@ crate 内的 `include/ofd.h` 声明布局、状态码、所有权和调用约定
 `OfdCallOptions` 承载通用超时、取消，`OfdConvertOptions` 承载转换参数；
 非空选项均须填写 `struct_size` 和 `abi_version`。
 `ofd_convert` 和 `ofd_convert_file` 都是同步调用。
+`ofd_convert`/`ofd_convert_file` 在 PNG/JPEG/WebP/SVG 的 `page=0` 时返回/保存
+按全局页序排列的图片 ZIP（单页文档也如此），正页码输出单张图片。
+请使用配套原生库；结构布局与 ABI 版本保持不变。
 所有返回结果，包括失败结果，均须且只能使用 `ofd_result_free` 释放一次，
 不可交给 Rust 分配器。不要跨 ABI 传递或保留 Go 指针。
 

@@ -27,7 +27,8 @@ make package-shared
 交叉构建只打包。Windows 包含 `libofd.dll.a`；macOS dylib 使用
 `@rpath/libofd.dylib`，不会记录 CI 临时目录。
 
-Rust 接入、示例和运行时库路径设置见 [Rust 转换接口](../../bindings/rust/README.md)。
+Rust 接入、示例和运行时库路径设置见 [Rust 转换接口](../../bindings/rust/README.md)；
+Python 接入见 [Python 转换接口](../../bindings/python/README.md)。
 默认注册与转换 CLI 相同的导入器；外部工具要求见
 [构建指南](../../docs/BUILDING.md#运行依赖)。
 
@@ -70,7 +71,15 @@ ofd_call_options call = {
 };
 ```
 
-`page` 为 0 表示全部页面，PNG/JPEG/WebP/SVG 必须指定正页码，TIFF 支持多页。
+`page` 为 0 表示全部页面。PNG/JPEG/WebP/SVG 及其别名在 `page=0` 时
+一次解析后转换全部页面，成功结果为 ZIP（单页文档也如此）；
+正页码返回单张图片。TIFF 始终返回单个文件，其他文档格式返回单个文档。
+图片 ZIP 的条目按全局页序排列，名称为 `page-000001.png` 等，页码至少六位，
+扩展名取格式注册表的首个扩展名（JPEG 使用 `.jpg`），不含目录或元数据条目。
+ZIP 使用 Store，不重复压缩图片。输入、ZIP 和宿主复制的图片均需内存。
+整次转换共用超时和取消令牌，任意失败都不返回部分 ZIP。
+`ofd_convert_file` 使用相同规则，图片未选页时请使用 `.zip` 输出路径；
+输出内容不根据输出文件扩展名改变。请部署当前源码构建的配套原生库。
 `dpi` 为 0 时默认 96，其他值必须是有限正数；超时为 0 表示不设超时。
 结构长度不足或 ABI 版本不匹配返回参数错误。
 
@@ -119,7 +128,7 @@ ofd_result_free(result);
 按长度检查新增字段是否存在，并为缺失字段使用默认值。破坏性布局调整须升级 ABI 版本。
 能力位只增加、不重新分配，调用方忽略未知位。当前只声明转换能力。
 
-使用与 Rust 包配套发行的原生库。ABI 版本检查用于判断布局兼容，
+使用与 Rust/Python 包配套发行的原生库。ABI 版本检查用于判断布局兼容，
 能力查询用于判断已加载库的功能范围；新增导出函数还需要相应版本的原生库，
 不能仅凭 ABI 主版本相同就假设旧库含有新符号。
 
@@ -132,6 +141,6 @@ make test-rust
 make check-shared-packaging
 ```
 
-Go 测试使用内存创建的文档，Rust 测试通过 CSV 导入产生 OFD，
+Go 测试使用内存创建的文档，Rust 与 Python 测试通过 CSV 导入产生 OFD，
 不需要下载 OFD/PDF fixture。覆盖格式调用链、图片选页、并发、取消、超时、
 文件保护、两组选项的 ABI 与长度检查、未知尾部字段及跨语言内存释放。

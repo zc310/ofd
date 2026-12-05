@@ -143,12 +143,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 - `page` 为全局页码，从 1 开始；0 表示全部页面。
-- PNG/JPEG/WebP/SVG 必须指定 `page`，否则返回参数错误；TIFF 可输出单个多页文件。
+- PNG/JPEG/WebP/SVG 的 `page=0` 返回/保存包含全部页面的 ZIP，单页文档也返回 ZIP；
+  正页码输出单张图片。TIFF 始终输出单个文件。输出 ZIP 时使用 `.zip` 文件名。
 - 默认 DPI 为 96，背景及其他行为沿用 Go API 默认值。
 - 文件路径使用 UTF-8，父目录须已存在。输出已存在时返回 `ErrorKind::Io`，
   包括输出是输入本身、符号链接或硬链接的情况。
 - 文件转换先在内存完成，再创建新文件；转换失败不会创建输出，写入失败会清理本次文件。
   大文档需要为中间结果预留内存。
+
+### 一次转换全部页面图片
+
+```rust
+use gofd::{converter::{convert_pages, ConvertOptions}, CallOptions};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let input = std::fs::read("input.ofd")?;
+    let options = ConvertOptions::default().with_dpi(150.0);
+    let pages = convert_pages(&input, "ofd", "png", &options, &CallOptions::default())?;
+    let output = std::path::Path::new("/tmp/ofd/rust-pages");
+    std::fs::create_dir_all(output)?;
+    for (index, png) in pages.iter().enumerate() {
+        std::fs::write(output.join(format!("page-{}.png", index + 1)), png)?;
+    }
+    Ok(())
+}
+```
+
+`convert_pages` 返回 `Vec<Vec<u8>>`，每项为一页独立图片，按全局页序排列。
+支持 PNG/JPEG/WebP/SVG 及别名（如 `jpg`）；默认 `page=0` 转换全部页，
+正页码只返回对应页。文档只解析一次，超时和取消覆盖整次转换；失败不返回部分页。
+输入、内部图片 ZIP 和返回的全部图片暂存在内存中，大文档需预留内存。
+底层沿用 `ofd_convert`，未选页时返回不压缩的 ZIP，Rust 包负责解包。
+也可以直接用 `convert` 取得 ZIP，或用
+`convert_file("input.ofd", "pages.zip", "ofd", "png", &options, &call)` 保存 ZIP。
+请同时更新 crate 与当前源码构建的配套原生库。
 
 ### 超时和取消
 

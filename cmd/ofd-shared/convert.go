@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"strings"
 
+	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/pkg/converter"
 
@@ -57,9 +59,6 @@ func validate(from, to string, o convertOptions) (string, string, error) {
 	if !ok {
 		return "", "", fmt.Errorf("%w：输出格式 %q", errUnsupported, to)
 	}
-	if converter.IsImageFormat(format.Name) && format.Name != "tiff" && o.page == 0 {
-		return "", "", fmt.Errorf("%w：逐页图片输出必须指定 page；多页输出可使用 TIFF", errArgument)
-	}
 	return from, format.Name, nil
 }
 
@@ -77,6 +76,9 @@ func convertContext(ctx context.Context, input any, from, to string, o convertOp
 	if err != nil {
 		return nil, err
 	}
+	if converter.IsImageFormat(to) && to != "tiff" && o.page == 0 {
+		return convertPages(ctx, input, from, to, o)
+	}
 	opts := []converter.Option{converter.Page(int(o.page))}
 	if o.dpi != 0 {
 		opts = append(opts, converter.DPI(o.dpi))
@@ -87,6 +89,45 @@ func convertContext(ctx context.Context, input any, from, to string, o convertOp
 	}
 	return output.Bytes(), nil
 }
+
+// convertPages 一次解析并逐页编码，通过 ZIP 将多个独立产物交给宿主。
+func convertPages(ctx context.Context, input any, from, to string, o convertOptions) ([]byte, error) {
+	format, _ := converter.FormatByName(to) // 调用方已按注册表验证图片格式。
+	var output bytes.Buffer
+	archive := zip.NewWriter(contextio.Writer(ctx, &output))
+	opts := []converter.Option{
+		converter.Page(int(o.page)),
+		converter.Writer(func(page int) (io.WriteCloser, error) {
+			writer, err := archive.CreateHeader(&zip.FileHeader{
+				Name:   fmt.Sprintf("page-%06d%s", page, format.Extensions[0]),
+				Method: zip.Store,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return pageWriteCloser{writer}, nil
+		}),
+	}
+	if o.dpi != 0 {
+		opts = append(opts, converter.DPI(o.dpi))
+	}
+	convertErr := converter.Convert(ctx, from, to, input, nil, opts...)
+	closeErr := archive.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := errors.Join(convertErr, closeErr); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
+}
+
+// 每页完成时不关闭整个 ZIP，归档在所有页面编码结束后统一关闭。
+type pageWriteCloser struct {
+	io.Writer
+}
+
+func (pageWriteCloser) Close() error { return nil }
 
 func convertFile(input, output, from, to string, o convertOptions, call callOptions) error {
 	if input == "" || output == "" {

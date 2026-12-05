@@ -10,13 +10,17 @@
 //! ```
 
 use crate::{capabilities, ffi, CallOptions, Error, ErrorKind};
-use std::{mem::size_of, path::Path};
+use std::{
+    io::{Cursor, Read},
+    mem::size_of,
+    path::Path,
+};
 
 /// 转换专用配置，默认处理全部页面、96 DPI。超时和取消使用 [`CallOptions`]。
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct ConvertOptions {
-    /// 全局页码，从 1 开始；0 表示全部。PNG/JPEG/WebP/SVG 必须指定页码。
+    /// 全局页码，从 1 开始；0 表示全部。PNG/JPEG/WebP/SVG 未选页返回 ZIP，选页返回单图。
     pub page: u32,
     /// 0 使用默认 DPI，其他值必须是有限正数。
     pub dpi: f64,
@@ -54,7 +58,8 @@ fn require_converter() -> Result<(), Error> {
 
 /// 将内存中的文档转换为单个输出。from 为空时自动识别输入。
 ///
-/// PNG/JPEG/WebP/SVG 必须通过 options.page 指定页码；多页图像可使用 TIFF。
+/// PNG/JPEG/WebP/SVG 在 page=0 时返回全部页面的 ZIP，正页码返回单张图片。
+/// TIFF 返回单个多页文件。
 /// 失败时不返回部分产物；输入和输出均使用内存。
 pub fn convert(
     input: &[u8],
@@ -81,8 +86,61 @@ pub fn convert(
     })
 }
 
+/// 一次解析并转换 PNG/JPEG/WebP/SVG，按全局页序返回独立图片字节。
+///
+/// page=0 返回全部页面，正数只返回选中页。整次转换共用超时和取消令牌；
+/// 输入和全部结果暂存在内存中，失败时不返回部分页面。需要配套原生库。
+///
+/// ```no_run
+/// use gofd::{converter::{convert_pages, ConvertOptions}, CallOptions};
+///
+/// let input = std::fs::read("input.ofd")?;
+/// let pages = convert_pages(&input, "ofd", "png",
+///     &ConvertOptions::default().with_dpi(150.0), &CallOptions::default())?;
+/// let output = std::path::Path::new("/tmp/ofd/rust-pages");
+/// std::fs::create_dir_all(output)?;
+/// for (index, png) in pages.iter().enumerate() {
+///     std::fs::write(output.join(format!("page-{}.png", index + 1)), png)?;
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn convert_pages(
+    input: &[u8],
+    from: &str,
+    to: &str,
+    options: &ConvertOptions,
+    call: &CallOptions,
+) -> Result<Vec<Vec<u8>>, Error> {
+    if !matches!(
+        to.trim().to_ascii_lowercase().trim_start_matches('.'),
+        "png" | "jpg" | "jpeg" | "webp" | "svg"
+    ) {
+        return Err(Error::new(
+            ErrorKind::InvalidArgument,
+            "批量页面仅支持 PNG、JPEG、WebP 和 SVG",
+        ));
+    }
+    let data = convert(input, from, to, options, call)?;
+    if options.page != 0 {
+        return Ok(vec![data]);
+    }
+    let zip_error = |error| Error::new(ErrorKind::Internal, format!("页面 ZIP 无效：{error}"));
+    let mut archive = zip::ZipArchive::new(Cursor::new(data)).map_err(zip_error)?;
+    let mut pages = Vec::with_capacity(archive.len());
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).map_err(zip_error)?;
+        let mut page = Vec::new();
+        file.read_to_end(&mut page).map_err(|error| {
+            Error::new(ErrorKind::Internal, format!("读取页面图片失败：{error}"))
+        })?;
+        pages.push(page);
+    }
+    Ok(pages)
+}
+
 /// 转换文件并写入新路径，拒绝覆盖任何已有文件。
 ///
+/// PNG/JPEG/WebP/SVG 未选页时写入全部页面的 ZIP，正页码写入单张图片。
 /// 路径须为 UTF-8，父目录须已存在；转换完成后才创建输出文件。
 /// 转换结果暂存在内存中；写入失败时清理本次创建的输出。
 pub fn convert_file(

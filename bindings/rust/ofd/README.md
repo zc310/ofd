@@ -55,8 +55,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 也可使用 `converter::convert_file` 写入新文件。输出已存在时返回错误，
 不会覆盖输入或已有文件。默认处理全部页面、96 DPI；PNG/JPEG/WebP/SVG
-须通过 `ConvertOptions::default().with_page(1)` 显式选页，TIFF 支持单文件多页输出。
+在 `page=0` 时返回/保存图片 ZIP（单页文档也如此），
+通过 `ConvertOptions::default().with_page(1)` 选页后输出单张图片。
+TIFF 支持单文件多页输出；输出 ZIP 时使用 `.zip` 文件名。
 文件路径使用 UTF-8，父目录须已存在，文件转换结果暂存在内存中。
+
+全部页面图片使用 `converter::convert_pages`：
+
+```rust
+use gofd::{converter::{convert_pages, ConvertOptions}, CallOptions};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let input = std::fs::read("input.ofd")?;
+    let pages = convert_pages(&input, "ofd", "png",
+        &ConvertOptions::default().with_dpi(150.0), &CallOptions::default())?;
+    assert!(pages.iter().all(|png| png.starts_with(b"\x89PNG\r\n\x1a\n")));
+    Ok(())
+}
+```
+
+返回 `Vec<Vec<u8>>`，按全局页序排列；支持 PNG/JPEG/WebP/SVG 及别名，
+默认转换全部页，正 `page` 只返回对应页。文档只解析一次，
+超时和取消作用于整次转换；失败不返回部分页面。输入、内部图片 ZIP
+和返回图片暂存在内存中。底层沿用 `ofd_convert`，请同步更新配套原生库。
 
 ## 超时、取消与错误
 

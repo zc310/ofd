@@ -35,7 +35,8 @@ typedef struct {
     uint64_t cancel_token;
 } ofd_call_options;
 
-/* 转换专用选项。page 从 1 开始，0 表示全部；逐页图片必须指定 page（TIFF 除外）。
+/* 转换专用选项。page 从 1 开始，0 表示全部。
+ * PNG/JPEG/WebP/SVG 的 page=0 输出图片 ZIP，正页码输出单张图片；TIFF 输出单个文件。
  * dpi 为 0 时使用 Go API 默认值 96。 */
 typedef struct {
     uint32_t struct_size;
@@ -66,7 +67,10 @@ ofd_result ofd_version(void);
 /* 所有字符串使用 UTF-8 且以 NUL 结尾。from 可为 NULL 或空串以自动识别。
  * 输入、格式及选项只在同步调用期间借用；to 必须非空。
  * 所有指针必须有效；len 必须是 input 可读的实际字节数。
- * 不同调用可并发执行，库不会保留调用方指针。 */
+ * 不同调用可并发执行，库不会保留调用方指针。
+ * PNG/JPEG/WebP/SVG 未选页时返回 ZIP（单页文档也如此）：条目按全局页序排列，
+ * 命名为 page-000001.png 等，页码从 1 开始、至少六位，扩展名由输出格式决定。
+ * ZIP 使用 Store，不含目录及其他条目；失败不返回部分 ZIP。 */
 ofd_result ofd_convert(unsigned char *input, size_t len, char *from, char *to,
                        ofd_convert_options *options, ofd_call_options *call);
 

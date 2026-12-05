@@ -47,6 +47,7 @@ endif
 endif
 
 PLATFORM := $(GOOS)-$(GOARCH)
+PYTHON_PLATFORM ?= $(PLATFORM)
 BIN_SUFFIX := $(if $(filter windows,$(GOOS)),.exe,)
 # VERSION 是全仓库唯一的版本号来源：命令行程序的 --version、查看器关于对话框、
 # Android APK 版本名，以及报告和转换产物里的工具版本都读它（注入点见
@@ -167,7 +168,7 @@ DARWIN_PACKAGE_TARGET := $(if $(filter linux,$(GOHOSTOS)),package-tools,package)
 .PHONY: package-viewer-deb package-viewer-rpm package-viewer-linux check-viewer-packaging
 .PHONY: package-pdf-compare
 .PHONY: build-pagediff package-pagediff-zip package-pagediff-dmg package-pagediff-installer package-pagediff-icon package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging
-.PHONY: build-shared package-shared test-rust check-shared-packaging
+.PHONY: build-shared package-shared test-rust test-python package-python check-shared-packaging
 
 all: package $(DEFAULT_THUMBNAILER_PACKAGE_TARGETS)
 ifneq ($(and $(filter linux,$(GOHOSTOS)),$(filter linux,$(GOOS)),$(filter linux,$(ARM64_GOOS))),)
@@ -197,6 +198,19 @@ test-rust: build-shared
 		LD_LIBRARY_PATH="$(abspath $(SHARED_DIR)):$$LD_LIBRARY_PATH" \
 		DYLD_LIBRARY_PATH="$(abspath $(SHARED_DIR)):$$DYLD_LIBRARY_PATH" \
 		PATH="$(abspath $(SHARED_DIR)):$$PATH" cargo test --manifest-path bindings/rust/Cargo.toml --workspace
+
+test-python: build-shared
+	OFD_LIB_DIR="$(abspath $(SHARED_DIR))" \
+		PYTHONPATH="$(abspath bindings/python/src)$${PYTHONPATH:+:$$PYTHONPATH}" \
+		LD_LIBRARY_PATH="$(abspath $(SHARED_DIR)):$$LD_LIBRARY_PATH" \
+		DYLD_LIBRARY_PATH="$(abspath $(SHARED_DIR)):$$DYLD_LIBRARY_PATH" \
+		PATH="$(abspath $(SHARED_DIR)):$$PATH" \
+		python3 -B -m unittest discover -s bindings/python/tests -t bindings/python/tests
+
+# 构建当前平台的 PyPI wheel；Windows wheel 需先解决运行时 DLL 依赖。
+package-python: build-shared
+	python3 -B .github/ci/pypi.py package --tag "v$(VERSION)" --platform "$(PYTHON_PLATFORM)" \
+		--library "$(SHARED_DIR)/libofd.$(SHARED_SUFFIX)" --output-dir "$(DIST_DIR)"
 
 build-pagediff:
 	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff 不支持 $(GOOS)" >&2; exit 1;; esac
@@ -236,6 +250,8 @@ help:
 		'make package-shared           Package libofd, headers, license and checksums for Rust/C' \
 		'make check-shared-packaging   Test shared library packaging' \
 		'make test-rust                Build the shared library and test Rust bindings' \
+		'make test-python              Build the shared library and test Python bindings' \
+		'make package-python           Build the current platform PyPI wheel' \
 		'make build-wails              Build the experimental native Wails reader' \
 		'make build-pagediff           Build the desktop OFD/PDF comparison tool' \
 		'make package-pagediff-zip     Build the Linux, Windows or macOS ZIP package' \

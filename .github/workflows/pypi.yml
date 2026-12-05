@@ -1,0 +1,76 @@
+name: Publish PyPI package
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Published GitHub Release tag
+        required: true
+        type: string
+    secrets:
+      PYPI_API_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish to PyPI
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pypi-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag }}
+
+jobs:
+  publish:
+    name: Verify and publish gofd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: release-source
+    steps:
+      # 发布工具跟随本次工作流提交，允许修复工具后补发已有 tag。
+      - name: Check out publisher
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out release source
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          path: release-source
+          persist-credentials: false
+
+      - name: Check release versions and publisher
+        run: |
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/test_pypi.py"
+          python3 -B "$GITHUB_WORKSPACE/.github/ci/pypi.py" check --root "$PWD" --tag "$RELEASE_TAG"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packaging tools
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install build twine wheel "setuptools>=77"
+
+      # PyPI 上传凭据只交给正式发布步骤；GitHub Token 仅用于查询 Release。
+      - name: Verify release packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B "$GITHUB_WORKSPACE/.github/ci/pypi.py" dry-run --root "$PWD" --tag "$RELEASE_TAG"
+
+      - name: Publish unpublished wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: python3 -B "$GITHUB_WORKSPACE/.github/ci/pypi.py" publish --root "$PWD" --tag "$RELEASE_TAG"

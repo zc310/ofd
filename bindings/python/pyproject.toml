@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77", "wheel>=0.40"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gofd"
+# 与 Makefile 的 VERSION 一致，由 tests/test_converter.py 守住。
+version = "0.2.5"
+description = "复用 Go OFD 转换引擎的 Python 接口"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["ofd", "pdf", "converter", "ffi"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Graphics :: Conversion",
+]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/zc310/ofd"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# 平台 wheel 会把共享库放在包内 native 目录，包装层按该路径查找。
+gofd = ["native/*"]

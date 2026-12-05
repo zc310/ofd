@@ -16,7 +16,7 @@
 </p>
 
 用 Go 解析、创建、转换、渲染、校验和分析 OFD 文档。提供 Go API、命令行工具、
-HTTP 服务、Rust/C 转换接口，以及桌面、Android 和浏览器阅读器。
+HTTP 服务、Rust/Python/C 转换接口，以及桌面、Android 和浏览器阅读器。
 
 | 想做什么 | 入口 |
 |---|---|
@@ -27,7 +27,7 @@ HTTP 服务、Rust/C 转换接口，以及桌面、Android 和浏览器阅读器
 | 查看阅读器、比较工具与报告截图 | [运行截图](docs/SCREENSHOTS.md)（点击预览图查看原图） |
 | 让 AI 调用命令行工具 | [CLI Skill](SKILL.md)（工具选择、命令示例与安全边界） |
 | 接入自己的 Go 项目 | [Go API](#go-api)、[库使用指南](docs/GO-API.md) |
-| 在 Rust 或 C 中转换文档 | [gofd Rust 转换接口](bindings/rust/README.md)、[C 共享库](cmd/ofd-shared/README.md) |
+| 在 Rust、Python 或 C 中转换文档 | [gofd Rust 转换接口](bindings/rust/README.md)、[gofd Python 转换接口](bindings/python/README.md)、[C 共享库](cmd/ofd-shared/README.md) |
 | 组合签名、加密与完整性保护 | [安全能力指南](docs/SECURITY.md) |
 | 从源码运行和打包 | [构建与打包](#构建与打包)、[构建指南](docs/BUILDING.md) |
 | 查询兼容性与标准资料 | [支持清单](#支持清单与工具文档)、[文档目录](docs/README.md) |
