@@ -90,7 +90,7 @@ func (p *Document) walkPageText(page *parser.Page, visibility PageVisibility, op
 	budget.reset()
 	frame := contentFrame{
 		Scope: &contentSource{Document: p, budget: &budget}, Box: pageContent.Area.PhysicalBox,
-		Matrix: geom.Identity, Source: TextSourcePage,
+		Matrix: geom.Identity, Source: TextSourcePage, TextOnly: p.textOnly,
 	}
 	frame.TemplateScope = frame.Scope.templateScope
 	var annotations *spec.PageAnnot

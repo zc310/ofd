@@ -94,7 +94,12 @@ func (p *Document) templateScope(id spec.StID) (*models.PageContent, *Document, 
 		}
 	}
 	p.templateScopesMu.Unlock()
-	scope := NewDocument(p.background, resources, p.dpi)
+	var scope *Document
+	if p.textOnly {
+		scope = &Document{Document: resources, textOnly: true}
+	} else {
+		scope = NewDocument(p.background, resources, p.dpi)
+	}
 	for _, family := range fallbacks {
 		if err := scope.UseFallbackFont(family); err != nil {
 			scope.Close()

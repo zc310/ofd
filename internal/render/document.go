@@ -42,6 +42,8 @@ type Document struct {
 	templateScopes     *cache.LRU[templateScopeKey, *templateScopeEntry]
 	// closed 在关闭开始时置位，各资源缓存持有自己的锁时检查，防止在途构建重新发布。
 	closed atomic.Bool
+	// textOnly 只提取源文字与近似坐标，不加载字体或栅格化复合图元。
+	textOnly bool
 }
 
 const defaultRenderDPI = 96

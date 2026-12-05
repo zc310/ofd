@@ -125,6 +125,9 @@ func WalkItems[S Resources](frame Frame[S], items []spec.PageItem, visit Visitor
 		if !Present(item) {
 			continue
 		}
+		if frame.TextOnly && item.Kind != spec.PageItemText && item.Kind != spec.PageItemBlock && item.Kind != spec.PageItemComposite {
+			continue
+		}
 		if item.Kind == spec.PageItemBlock {
 			child := frame
 			child.Depth++

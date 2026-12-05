@@ -55,7 +55,9 @@
 `Formats`、`FormatByName`、`FormatByExtension` 返回独立的元信息副本，
 修改返回值及其 `Extensions` 不会改变注册表。
 
-`converter.Text` 与 OFD 比较共用 `internal/textdoc` 的字符坐标提取和聚行；TXT 额外补列对齐空格，比较使用紧凑行文本。字符定位包含 CTM、模板与复合对象变换。
+`converter.Text` 按源文字坐标近似聚行并补列对齐空格，不加载字体或度量实际字形，
+保留 CTM、模板与复合对象的坐标映射。缺省字宽、文字轮廓裁剪和复合对象墨迹裁边
+使用近似位置，因此空格或分行可能与依赖完整字体度量的 OFD 比较、阅读器有所不同。
 
 ```go
 err := converter.PDF(ctx, input, output, converter.Page(1))

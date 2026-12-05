@@ -1,6 +1,9 @@
 package render
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/zc310/ofd/internal/parser"
 	textlayout "github.com/zc310/ofd/internal/render/layout/text"
 	"github.com/zc310/ofd/pkg/spec"
@@ -57,6 +60,75 @@ func (p *Document) QueryTextLayouts(page *parser.Page, options TextQueryOptions)
 		return nil, err
 	}
 	return layouts, nil
+}
+
+// QueryTextSpans 提取不依赖字体度量的文字片段。单行和旋转文字不构造字符数组，
+// 跨行或非一对一定位复用无字体布局；使用独立视图，不改变调用方的字体和缓存。
+func (p *Document) QueryTextSpans(page *parser.Page, options TextQueryOptions) ([]TextLayout, error) {
+	var layouts []TextLayout
+	err := p.WalkTextSpans(page, options, func(layout TextLayout) error {
+		layouts = append(layouts, layout)
+		return nil
+	})
+	return layouts, err
+}
+
+// WalkTextSpans 逐片段交付轻量坐标，不保留页面的中间布局切片。
+func (p *Document) WalkTextSpans(page *parser.Page, options TextQueryOptions, visit func(TextLayout) error) error {
+	if err := p.beginOperation(); err != nil {
+		return err
+	}
+	defer p.operations.Done()
+	if !p.textOnly {
+		view := &Document{Document: p.Document, textOnly: true}
+		defer view.Close()
+		return view.WalkTextSpans(page, options, visit)
+	}
+	selected := selectedTextRuns(options.RunIndices)
+	var visitErr error
+	runIndex := 0
+	err := p.walkPageText(page, options.Visibility, options.Sources, func(frame contentFrame, item spec.PageItem) {
+		if visitErr != nil || item.Kind != spec.PageItemText || !item.Text.VisibleValue() {
+			return
+		}
+		object := *item.Text
+		position := 0
+		for _, code := range object.TextCode {
+			if code.Value != "" {
+				if _, wanted := selected[runIndex]; selected == nil || wanted {
+					layout := textlayout.BuildSpan(object, code, position)
+					if font := frame.Scope.GetFont(spec.StID(object.Font)); font != nil {
+						layout.FallbackFontFamily = font.FontName
+						if strings.TrimSpace(layout.FallbackFontFamily) == "" {
+							layout.FallbackFontFamily = font.FamilyName
+						}
+						layout.FallbackFontFamily = strings.TrimSpace(layout.FallbackFontFamily)
+					}
+					if visitErr = visit(frame.MapLayout(layout)); visitErr != nil {
+						return
+					}
+				}
+				runIndex++
+			}
+			if len(object.CGTransform) != 0 {
+				position += utf8.RuneCountInString(code.Value)
+			}
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return visitErr
+}
+
+// NewTextView 借用解析文档创建独立的无字体视图，供一次转换跨页复用。
+// 视图需 Close，但不关闭调用方的解析文档，也不共享字体或绘制缓存。
+func (p *Document) NewTextView() (*Document, error) {
+	if err := p.beginOperation(); err != nil {
+		return nil, err
+	}
+	defer p.operations.Done()
+	return &Document{Document: p.Document, textOnly: true}, nil
 }
 
 // QueryTextValues 返回文字值；与 QueryTextLayouts 使用相同来源、选择和遍历顺序。

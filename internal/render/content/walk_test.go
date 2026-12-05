@@ -42,6 +42,24 @@ func textItem(id spec.StID) spec.PageItem {
 	return spec.PageItem{Kind: spec.PageItemText, Text: &spec.TextObject{ID: id}}
 }
 
+func TestTextOnlyWalkSkipsGraphicsAndKeepsNestedText(t *testing.T) {
+	scope := &testResources{composites: map[spec.StRefID]Composite{
+		10: {Items: []spec.PageItem{textItem(4)}, Box: spec.StBox{Width: 10, Height: 10}, Source: spec.StBox{Width: 10, Height: 10}},
+	}}
+	items := []spec.PageItem{
+		{Kind: spec.PageItemImage, Image: &spec.ImageObject{ID: 1}},
+		{Kind: spec.PageItemPath, Path: &spec.PathObject{ID: 2}},
+		{Kind: spec.PageItemBlock, Block: &spec.PageBlock{Items: []spec.PageItem{textItem(3)}}},
+		{Kind: spec.PageItemComposite, Composite: &spec.CompositeObject{ID: 5, ResourceID: 10, Boundary: spec.StBox{Width: 10, Height: 10}}},
+	}
+	var ids []spec.StID
+	WalkItems(Frame[*testResources]{Scope: scope, Matrix: geom.Identity, TextOnly: true}, items,
+		func(_ Frame[*testResources], item spec.PageItem) { ids = append(ids, ItemID(item)) })
+	if !reflect.DeepEqual(ids, []spec.StID{3, 5, 4}) {
+		t.Fatalf("轻量遍历遗漏了嵌套文字或访问了无关图元：%v", ids)
+	}
+}
+
 func layer(id spec.StID, kind string, items ...spec.PageItem) *spec.Layer {
 	return &spec.Layer{ID: id, Type: kind, CTPageBlock: spec.CTPageBlock{Items: items}}
 }

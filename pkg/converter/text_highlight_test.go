@@ -44,3 +44,21 @@ func TestTextLayoutDoesNotJoinSeparatedOrUncertainTextRuns(t *testing.T) {
 		})
 	}
 }
+
+func TestTextLayoutAllowsEstimatedWidthErrorButKeepsWordGaps(t *testing.T) {
+	left := textdoc.Entry{Text: "a", X: 0, Y: 2, Width: 1, Size: 2, FontName: "Go", WidthEstimated: true}
+	right := left
+	right.Text = "b"
+	for _, tc := range []struct {
+		x    float64
+		want string
+	}{
+		{x: 1.12, want: "ab"},
+		{x: 1.8, want: "a b"},
+	} {
+		right.X = tc.x
+		if got := layoutTextRow([]textdoc.Entry{left, right}, 0, 2); got != tc.want {
+			t.Fatalf("估算字宽下 X=%g 的衔接错误：%q，期望 %q", tc.x, got, tc.want)
+		}
+	}
+}

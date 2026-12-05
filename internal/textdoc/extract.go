@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -32,6 +31,8 @@ type Entry struct {
 	Y     float64
 	Size  float64
 	Width float64
+	// WidthEstimated 表示轻量文字提取使用近似字宽。
+	WidthEstimated bool
 
 	// FontName 是字体资源里的字体名，解析不到时为空串。OFD 只在文字对象上给
 	// FontID，名字要查文档体的字体资源；结构化输出（DOCX 的 w:rFonts）需要它，
@@ -400,14 +401,4 @@ func wideRune(r rune) bool {
 		(r >= 0xFF00 && r <= 0xFF60) ||
 		(r >= 0xFFE0 && r <= 0xFFE6) ||
 		(r >= 0x20000 && r <= 0x3FFFD)
-}
-
-// sortByYThenX 按 Y 升序、Y 相同按 X 升序排序。
-func sortByYThenX(entries []Entry) {
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].Y != entries[j].Y {
-			return entries[i].Y < entries[j].Y
-		}
-		return entries[i].X < entries[j].X
-	})
 }

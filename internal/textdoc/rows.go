@@ -1,14 +1,20 @@
 package textdoc
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 )
 
 // Rows 按 Y 坐标把文字条目聚成行，行内按 X 排序。
 func Rows(entries []Entry) [][]Entry {
-	valid := make([]Entry, 0, len(entries))
+	return RowsInPlace(slices.Clone(entries))
+}
+
+// RowsInPlace 消费调用方独占的条目切片，原地过滤和排序，避免再次复制整页文字。
+func RowsInPlace(entries []Entry) [][]Entry {
+	valid := entries[:0]
 	for _, entry := range entries {
 		if entry.Text == "" || !Finite(entry.X) || !Finite(entry.Y) {
 			continue
@@ -18,7 +24,12 @@ func Rows(entries []Entry) [][]Entry {
 	if len(valid) == 0 {
 		return nil
 	}
-	sortByYThenX(valid)
+	slices.SortStableFunc(valid, func(a, b Entry) int {
+		if order := cmp.Compare(a.Y, b.Y); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.X, b.X)
+	})
 
 	rows := make([][]Entry, 0)
 	for start := 0; start < len(valid); {
@@ -35,7 +46,7 @@ func Rows(entries []Entry) [][]Entry {
 			end++
 		}
 		row := valid[start:end]
-		sort.SliceStable(row, func(i, j int) bool { return row[i].X < row[j].X })
+		slices.SortStableFunc(row, func(a, b Entry) int { return cmp.Compare(a.X, b.X) })
 		rows = append(rows, row)
 		start = end
 	}

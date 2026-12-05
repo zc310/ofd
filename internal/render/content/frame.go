@@ -65,6 +65,8 @@ type Frame[S Resources] struct {
 	DrawParam   *spec.DrawParam
 	Depth       int
 	InComposite bool
+	// TextOnly 跳过与文字提取无关的路径和图片，避免为它们构造裁剪几何。
+	TextOnly bool
 	// TemplateScope 在模板遍历期间绑定资源作用域；返回的释放函数必须同步调用。
 	TemplateScope func(spec.StID) (S, func(), error)
 }
@@ -106,6 +108,14 @@ func (f Frame[S]) MapLayout(layout textlayout.Layout) textlayout.Layout {
 	}
 	layout.Source = f.Source
 	layout.TemplateID = f.TemplateID
+	if f.Source == SourceSeal {
+		layout.Font = 0
+	}
+	if len(layout.Glyphs) == 0 && f.Matrix == geom.Identity &&
+		layout.Width >= 0 && layout.Height >= 0 &&
+		(spec.StBox{X: layout.X, Y: layout.Y, Width: layout.Width, Height: layout.Height}).IsFinite() {
+		return layout
+	}
 	bounds := mapBox(layout.X, layout.Y, layout.Width, layout.Height)
 	layout.X, layout.Y, layout.Width, layout.Height = bounds.X0, bounds.Y0, bounds.W(), bounds.H()
 	layout.Size *= math.Hypot(f.Matrix[0][1], f.Matrix[1][1])
@@ -123,9 +133,6 @@ func (f Frame[S]) MapLayout(layout textlayout.Layout) textlayout.Layout {
 		}
 		g.X, g.Y, g.Width, g.Height = r.X0, r.Y0, r.W(), r.H()
 		g.Angle += rotation
-	}
-	if f.Source == SourceSeal {
-		layout.Font = 0
 	}
 	return layout
 }

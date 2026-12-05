@@ -1,6 +1,8 @@
 package render
 
 import (
+	"unicode/utf8"
+
 	"github.com/zc310/ofd/internal/render/geom"
 	textlayout "github.com/zc310/ofd/internal/render/layout/text"
 	"github.com/zc310/ofd/pkg/spec"
@@ -54,6 +56,28 @@ func outlineRunMatrix(object spec.TextObject, x, y float64, ctm *spec.CTM) geom.
 func (p *Document) buildTextClipPath(text *spec.CtText, areaCTM spec.CTM, box spec.StBox) *geom.Path {
 	if text == nil || !areaCTM.IsFinite() || !text.CTM.IsFinite() || !box.IsFinite() {
 		return nil
+	}
+	if p.textOnly {
+		// 纯文本不读取字形轮廓，以源文字的近似矩形判断裁剪区域。
+		// 精确的轮廓裁剪仍由绘制和完整字符布局处理。
+		matrix := geom.Identity.Translate(box.X, box.Y).Mul(
+			geom.Matrix{{areaCTM[0], areaCTM[2], areaCTM[4]}, {areaCTM[1], areaCTM[3], areaCTM[5]}},
+		)
+		var path *geom.Path
+		position := 0
+		for _, code := range text.TextCode {
+			layout := textlayout.BuildSpan(spec.TextObject{CtText: *text}, code, position)
+			if layout.Width > 0 && layout.Height > 0 {
+				part := geom.Rectangle(layout.Width, layout.Height).Translate(layout.X, layout.Y).Transform(matrix)
+				if path == nil {
+					path = part
+				} else {
+					path = path.Or(part)
+				}
+			}
+			position += utf8.RuneCountInString(code.Value)
+		}
+		return path
 	}
 	combined := areaCTM
 	if text.CTM != nil {

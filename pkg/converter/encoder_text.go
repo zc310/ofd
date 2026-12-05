@@ -33,11 +33,6 @@ func (e *textEncoder) Extensions() []string { return []string{".txt"} }
 func (e *textEncoder) MIME() string         { return "text/plain" }
 func (e *textEncoder) Encode(input any, output io.Writer, conv *Converter) error {
 	if documents, ok := textDocumentViews(input); ok {
-		for i, document := range documents {
-			// 本次布局持有独立的字体与模板资源，底层解析文档仍由调用方持有。
-			documents[i] = render.NewDocument(conv.bgColor, document.Document, conv.dpi)
-			defer documents[i].Close()
-		}
 		input = documents
 	}
 	return encodeOFD(input, output, conv, e.textFromDocuments)
@@ -55,21 +50,38 @@ func (e *textEncoder) textFromDocuments(documents []*render.Document, output io.
 	if err != nil {
 		return err
 	}
+	views := make([]*render.Document, len(documents))
+	defer func() {
+		for _, view := range views {
+			view.Close()
+		}
+	}()
+	for i, document := range documents {
+		if document == nil || document.Document == nil {
+			continue
+		}
+		views[i], err = document.NewTextView()
+		if err != nil {
+			return err
+		}
+	}
 	writer := bufio.NewWriter(contextio.Writer(conv.Context(), output))
 	firstPage, previousNeedsNewline, hasOutput := true, false, false
-	err = walkDocumentPages(documents, start, end, func(ref documentPage) error {
+	var entries []textdoc.Entry
+	err = walkDocumentPages(views, start, end, func(ref documentPage) error {
 		if err := conv.checkCancelled(); err != nil {
 			return err
 		}
-		page, err := textdoc.ExtractPositionedPage(conv.Context(), ref.document, ref.page, render.TextQueryOptions{
+		page, err := textdoc.ExtractPlainPageInto(conv.Context(), ref.document, ref.page, render.TextQueryOptions{
 			Sources: render.TextOptions{IncludeAnnotations: true, IncludeWatermarks: true},
-		})
+		}, entries)
 		if err != nil {
 			if conv.Context().Err() != nil {
 				return conv.Context().Err()
 			}
 			return fmt.Errorf("提取第%d页文字失败: %w", ref.pageNumber, err)
 		}
+		entries = page.Entries
 		if !firstPage {
 			if previousNeedsNewline {
 				if err := writer.WriteByte('\n'); err != nil {
@@ -100,6 +112,7 @@ func (e *textEncoder) textFromDocuments(documents []*render.Document, output io.
 			hasOutput = hasOutput || len(lines) > 1 || lines[0] != ""
 		}
 		// 每页完成即写出，写入失败时不再提取后续页面。
+		clear(entries)
 		return writer.Flush()
 	})
 	if err != nil {
@@ -115,6 +128,7 @@ func (e *textEncoder) textFromDocuments(documents []*render.Document, output io.
 
 // Text 提取 input 中 OFD 文档的文字并写入 output。
 // 不会保留字体、颜色和布局信息；不同文字对象按行输出，不同页面使用分页符分隔。
+// 按源坐标近似聚行，不加载字体或度量实际字形宽度。
 // 按页写出；出错或取消时应丢弃已经写入的部分输出。
 func Text(ctx context.Context, input any, output io.Writer, opts ...Option) error {
 	return Encode(ctx, "text", input, output, opts...)
@@ -171,7 +185,7 @@ const textLayoutColumns = 80
 // arrangeTextLayout 将文字对象按 y 聚成行、行内按 x 排列，并用前导和间隔空格
 // 近似还原列位置。纯文本只有行列两个维度，因此只能做到近似对齐。
 func arrangeTextLayout(entries []textdoc.Entry, pageWidth float64) []string {
-	rows := textdoc.Rows(entries)
+	rows := textdoc.RowsInPlace(entries)
 	if len(rows) == 0 {
 		return nil
 	}
@@ -221,10 +235,14 @@ func layoutTextRow(row []textdoc.Entry, minX, unit float64) string {
 }
 
 func touchingTextEntries(previous, next textdoc.Entry) bool {
+	tolerance := 0.01
+	if previous.WidthEstimated {
+		tolerance = math.Max(tolerance, previous.Size*0.1)
+	}
 	return previous.FontName != "" && previous.FontName == next.FontName &&
 		previous.Width > 0 && previous.Size > 0 &&
 		math.Abs(previous.Size-next.Size) < 0.001 && math.Abs(previous.Y-next.Y) < 0.001 &&
-		math.Abs(previous.X+previous.Width-next.X) < 0.01
+		math.Abs(previous.X+previous.Width-next.X) < tolerance
 }
 
 // textColumn 把行内横向偏移换算成列号，并限制在版心列数内。
