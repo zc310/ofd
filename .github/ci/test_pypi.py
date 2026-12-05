@@ -141,7 +141,7 @@ class PyPIReleaseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "PYPI_API_TOKEN"):
                 PYPI.publish(self.root, self.tag, False, ("linux-amd64",))
 
-    def test_package_builds_platform_wheel(self):
+    def prepare_package_source(self):
         if importlib.util.find_spec("setuptools") is None:
             self.skipTest("未安装 setuptools")
         shutil.rmtree(self.root / "bindings/python")
@@ -150,6 +150,15 @@ class PyPIReleaseTest(unittest.TestCase):
             ignore=shutil.ignore_patterns("build", "*.egg-info", "__pycache__", ".venv"),
         )
         shutil.copy2(PYPI.ROOT / "LICENSE", self.root / "LICENSE")
+
+    def test_package_builds_platform_wheel(self):
+        self.prepare_package_source()
+        project = PYPI.tomllib.loads(
+            (self.root / "bindings/python/pyproject.toml").read_text(encoding="utf-8"),
+        )["project"]
+        classifier = "Topic :: Multimedia :: Graphics :: Graphics Conversion"
+        self.assertIn(classifier, project["classifiers"])
+        self.assertNotIn("Topic :: Multimedia :: Graphics :: Conversion", project["classifiers"])
         library = self.root / "libofd.so"
         library.write_bytes(b"dummy")
         output = self.root / "wheels"
@@ -165,6 +174,28 @@ class PyPIReleaseTest(unittest.TestCase):
             )
         self.assertIn("Tag: py3-none-manylinux_2_34_x86_64", metadata)
         self.assertIn("License-Expression: Apache-2.0", package_metadata)
+        self.assertIn(f"Classifier: {classifier}\n", package_metadata)
+
+    def test_legacy_tag_wheel_repairs_classifier_without_modifying_release_source(self):
+        self.prepare_package_source()
+        pyproject = self.root / "bindings/python/pyproject.toml"
+        legacy = pyproject.read_text(encoding="utf-8").replace(
+            "Topic :: Multimedia :: Graphics :: Graphics Conversion",
+            "Topic :: Multimedia :: Graphics :: Conversion",
+        )
+        pyproject.write_text(legacy, encoding="utf-8")
+        original = pyproject.read_bytes()
+        library = self.root / "libofd.so"
+        library.write_bytes(b"dummy")
+        version = PYPI.package_version(self.root)
+        wheel = PYPI.build_wheel(self.root, "linux-amd64", library, self.root / "wheels", version)
+        with zipfile.ZipFile(wheel) as archive:
+            metadata = archive.read(f"gofd-{version}.dist-info/METADATA").decode("utf-8")
+        self.assertIn(
+            "Classifier: Topic :: Multimedia :: Graphics :: Graphics Conversion\n", metadata,
+        )
+        self.assertNotIn("Classifier: Topic :: Multimedia :: Graphics :: Conversion\n", metadata)
+        self.assertEqual(pyproject.read_bytes(), original)
 
     def test_cli_checks_release_source_outside_the_publisher_checkout(self):
         result = subprocess.run(

@@ -233,6 +233,11 @@ Release 的原生包公开后执行：下载所选平台的原生 ZIP，构建�
 并上传，已存在的 wheel 跳过。发布前检查 Makefile、`pyproject.toml` 和
 `gofd.__version__` 一致。仓库需配置 Actions Secret `PYPI_API_TOKEN`。
 上传启用 Twine 详细日志；遇到 HTTP 400 等错误时，查看响应正文定位拒绝原因。
+补发已有 tag 时，从包含修复的 `main` 新建运行该工作流，`release_tag` 填原 tag；
+发布工具使用本次工作流提交，绑定源码和原生库仍取自原发行版本。
+构建时会在临时副本中将旧分类 `Topic :: Multimedia :: Graphics :: Conversion`
+修正为 PyPI 接受的 `Topic :: Multimedia :: Graphics :: Graphics Conversion`，
+无需修改原 tag 或提升版本。
 
 当前发布 Linux amd64/arm64 和 macOS amd64/arm64；Windows wheel 待运行时 DLL
 依赖在 CI 中验证后启用。

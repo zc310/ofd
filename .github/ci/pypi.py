@@ -164,6 +164,14 @@ def build_wheel(root, platform, library, output_dir, version):
                 ".ruff_cache", "dist",
             ),
         )
+        # 旧 tag 带有无效分类；仅修正构建副本，允许用新发布工具补发原版本。
+        pyproject = package / "pyproject.toml"
+        content = pyproject.read_text(encoding="utf-8")
+        content = content.replace(
+            "Topic :: Multimedia :: Graphics :: Conversion",
+            "Topic :: Multimedia :: Graphics :: Graphics Conversion",
+        )
+        pyproject.write_text(content, encoding="utf-8")
         native = package / "src/gofd/native"
         native.mkdir(parents=True, exist_ok=True)
         shutil.copy2(library, native / library_name)
