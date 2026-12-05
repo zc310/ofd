@@ -45,6 +45,26 @@ func ExtractPositionedPage(ctx context.Context, document *render.Document, page 
 	return Page{Entries: entries, Width: box.Width, Height: box.Height, Source: page, Owner: document.Document}, nil
 }
 
+// ExtractPlainPage 为纯文本导出提取近似位置，不加载字体或构造完整字符布局。
+func ExtractPlainPage(ctx context.Context, document *render.Document, page *parser.Page, options render.TextQueryOptions) (Page, error) {
+	if err := ctx.Err(); err != nil {
+		return Page{}, err
+	}
+	layouts, err := document.QueryTextSpans(page, options)
+	if err != nil {
+		return Page{}, err
+	}
+	entries, err := EntriesFromLayouts(ctx, layouts)
+	if err != nil {
+		return Page{}, err
+	}
+	box, err := page.PhysicalBox()
+	if err != nil {
+		return Page{}, err
+	}
+	return Page{Entries: entries, Width: box.Width, Height: box.Height, Source: page, Owner: document.Document}, nil
+}
+
 // EntriesFromLayouts 从映射到页面坐标的字符布局重建片段；绘制顺序不等于阅读顺序。
 // 定位复用渲染层对 GB/T 33190—2016 §8.1.5、§11.2、§11.3 的实现，
 // 聚行和片段间空格属于版面启发式，不是标准规定的文档逻辑结构。
@@ -56,7 +76,7 @@ func EntriesFromLayouts(ctx context.Context, layouts []render.TextLayout) ([]Ent
 		}
 		entry := Entry{Text: EnsureUTF8(layout.Text), X: layout.X, Y: layout.Y,
 			Width: layout.Width, Size: layout.Size, FontName: layout.FallbackFontFamily,
-			Bold: layout.Bold, Italic: layout.Italic}
+			Bold: layout.Bold, Italic: layout.Italic, WidthEstimated: layout.WidthEstimated}
 		switch layout.Source {
 		case render.TextSourceTemplate:
 			entry.Source = EntrySourceTemplate

@@ -1,6 +1,9 @@
 package render
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/zc310/ofd/internal/parser"
 	textlayout "github.com/zc310/ofd/internal/render/layout/text"
 	"github.com/zc310/ofd/pkg/spec"
@@ -57,6 +60,45 @@ func (p *Document) QueryTextLayouts(page *parser.Page, options TextQueryOptions)
 		return nil, err
 	}
 	return layouts, nil
+}
+
+// QueryTextSpans 提取不依赖字体度量的文字片段。普通横排不构造字符数组，
+// 跨行或旋转文字复用无字体布局；使用独立视图，不改变调用方的字体和缓存。
+func (p *Document) QueryTextSpans(page *parser.Page, options TextQueryOptions) ([]TextLayout, error) {
+	if err := p.beginOperation(); err != nil {
+		return nil, err
+	}
+	defer p.operations.Done()
+	view := &Document{Document: p.Document, textOnly: true}
+	defer view.Close()
+	selected := selectedTextRuns(options.RunIndices)
+	var layouts []TextLayout
+	runIndex := 0
+	err := view.walkPageText(page, options.Visibility, options.Sources, func(frame contentFrame, item spec.PageItem) {
+		if item.Kind != spec.PageItemText || !item.Text.VisibleValue() {
+			return
+		}
+		object := *item.Text
+		position := 0
+		for _, code := range object.TextCode {
+			if code.Value != "" {
+				if _, wanted := selected[runIndex]; selected == nil || wanted {
+					layout := textlayout.BuildSpan(object, code, position)
+					if font := frame.Scope.GetFont(spec.StID(object.Font)); font != nil {
+						layout.FallbackFontFamily = font.FontName
+						if strings.TrimSpace(layout.FallbackFontFamily) == "" {
+							layout.FallbackFontFamily = font.FamilyName
+						}
+						layout.FallbackFontFamily = strings.TrimSpace(layout.FallbackFontFamily)
+					}
+					layouts = append(layouts, frame.MapLayout(layout))
+				}
+				runIndex++
+			}
+			position += utf8.RuneCountInString(code.Value)
+		}
+	})
+	return layouts, err
 }
 
 // QueryTextValues 返回文字值；与 QueryTextLayouts 使用相同来源、选择和遍历顺序。

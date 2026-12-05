@@ -23,6 +23,10 @@ func (p *Document) compositeContentSource(object spec.CompositeObject, unit *spe
 	if path, ink := compositelayout.SingleFillPath(unit); path != nil {
 		return ink, w, h, ink.Width > 0
 	}
+	if p.textOnly {
+		// 纯文本按声明的单元坐标映射，不为兼容性墨迹裁边执行绘制。
+		return spec.StBox{Width: w, Height: h}, w, h, true
+	}
 	dpi := min(1200, max(10, p.dpi.DPI()*object.Boundary.Width/w))
 	if !budget.AllowOffscreenPixels(w, h, dpi) {
 		return spec.StBox{}, 0, 0, false

@@ -32,6 +32,8 @@ type Entry struct {
 	Y     float64
 	Size  float64
 	Width float64
+	// WidthEstimated 表示轻量文字提取使用近似字宽。
+	WidthEstimated bool
 
 	// FontName 是字体资源里的字体名，解析不到时为空串。OFD 只在文字对象上给
 	// FontID，名字要查文档体的字体资源；结构化输出（DOCX 的 w:rFonts）需要它，

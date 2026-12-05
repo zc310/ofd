@@ -33,6 +33,8 @@ type Layout struct {
 	X                  float64
 	Y                  float64
 	Width              float64
+	// WidthEstimated 表示纯文本使用了近似字宽，衔接片段时允许少量估算误差。
+	WidthEstimated bool
 	// Height 为字体上伸与下延之和，无度量时使用 EM 高度。
 	Height        float64
 	Font          uint64
