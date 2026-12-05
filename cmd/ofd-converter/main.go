@@ -257,7 +257,7 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVar(&opts.paper, "paper", "", "打印纸张尺寸: A4, A3, A5, Letter, Legal, B5, 16开；默认 A4（HTML/MHTML/EML/SVG/CSV/TSV）")
 	flags.BoolVar(&opts.landscape, "landscape", false, "横向打印，交换纸张宽高（HTML/MHTML/EML/SVG/CSV/TSV）")
 	flags.BoolVar(&opts.noPrintBackground, "no-print-background", false, "不打印背景颜色和图片（HTML/MHTML/EML）")
-	flags.BoolVar(&opts.allowRemote, "allow-remote", false, "允许加载外部资源（HTML/MHTML/EML，默认禁止；SVG 使用自包含资源）")
+	flags.BoolVar(&opts.allowRemote, "allow-remote", false, "允许加载外部资源（HTML/MHTML/EML/Markdown，默认禁止；Markdown 仅允许公网 HTTP(S) 图片；SVG 使用自包含资源）")
 	flags.StringVar(&opts.password, "password", "", "加密输入文档的打开口令（目前仅 PDF）")
 	flags.BoolVar(&opts.pdfStrict, "pdf-strict", false, "PDF 导入遇到内容缺失或近似转换诊断时失败")
 	flags.BoolVar(&opts.pdfSaveRepairedFonts, "pdf-save-repaired-fonts", false, "PDF 转 OFD 保存修复后的内嵌字体；默认保存原始字体")

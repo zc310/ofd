@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -91,6 +92,11 @@ func splitFrontMatter(source []byte) ([]byte, *frontMatter) {
 }
 
 func parseMarkdown(source []byte, baseDir string, options ...flow.Options) (*flow.Document, error) {
+	return parseMarkdownRemote(context.Background(), source, baseDir, false, nil, options...)
+}
+
+// parseMarkdownRemote 在 parseMarkdown 基础上显式控制远程图片下载，并把取消信号传给图片加载器。
+func parseMarkdownRemote(ctx context.Context, source []byte, baseDir string, allowRemote bool, newImages func(string) *imageLoader, options ...flow.Options) (*flow.Document, error) {
 	body, front := splitFrontMatter(source)
 	opts := markdownOptions()
 	if len(options) > 1 {
@@ -108,7 +114,7 @@ func parseMarkdown(source []byte, baseDir string, options ...flow.Options) (*flo
 	}
 	document := flow.New(opts)
 	document.Metadata.ID = "markdown"
-	md := parser.New(parser.WithExtensions(extension.GFMParser))
+	md := parser.New(parser.WithExtensions(extension.NewGFMParser()))
 	root := md.Parse(body)
 	if root == nil {
 		return document, nil
@@ -117,11 +123,16 @@ func parseMarkdown(source []byte, baseDir string, options ...flow.Options) (*flo
 	if err != nil {
 		return nil, err
 	}
-	images := newImageLoader(baseDir)
+	if newImages == nil {
+		newImages = newImageLoader
+	}
+	images := newImages(baseDir)
+	images.ctx = ctx
+	images.allowRemote = allowRemote
 	defer images.close()
-	parser := &mdParser{source: body, images: images, icons: icons}
-	document.Metadata.Title = parser.documentTitle(root)
-	document.Blocks = parser.blocks(root, 0)
+	p := &mdParser{source: body, images: images, icons: icons}
+	document.Metadata.Title = p.documentTitle(root)
+	document.Blocks = p.blocks(root, 0) //nolint:contextcheck // ctx 已存入 images.ctx，图片请求沿用本次转换的上下文。
 	if opts.Official != nil {
 		// 保留旧导入器的主送识别规则，映射到 flow 的顶格主送及首页溢出迁移。
 		// GB/T 9704—2012 §7.3.2：首个顶层正文段以冒号结束时按主送机关排布。
@@ -341,7 +352,7 @@ func (p *mdParser) standaloneImage(node ast.Node) (*flow.Image, bool) {
 	return p.loadImage(image)
 }
 
-// loadImage 读取本地或内联图片。远程图片按设计不下载，只记录警告并跳过。
+// loadImage 读取本地、内联或已启用的远程图片。未启用或读取失败时记录警告并跳过。
 func (p *mdParser) loadImage(node *ast.Image) (*flow.Image, bool) {
 	source := node.Destination.Value(p.source)
 	if source == "" {
@@ -351,8 +362,8 @@ func (p *mdParser) loadImage(node *ast.Image) (*flow.Image, bool) {
 	if len(logSource) > 256 {
 		logSource = logSource[:256] + "..."
 	}
-	if isRemote(source) {
-		slog.Warn("跳过远程图片", "source", logSource)
+	if isRemote(source) && !p.images.allowRemote {
+		slog.Warn("跳过远程图片（未启用远程资源）", "source", logSource)
 		return nil, false
 	}
 	data, err := p.images.load(source)

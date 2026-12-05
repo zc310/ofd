@@ -68,7 +68,7 @@ ofd-converter --help
 | `-paper`               | 打印纸张尺寸: `A4`, `A3`, `A5`, `Letter`, `Legal`, `B5`, `16开`；HTML/MHTML/EML/SVG、CSV/TSV 输入生效，默认 `A4` |
 | `-landscape`           | 横向打印，交换纸张宽高；HTML/MHTML/EML/SVG、CSV/TSV 输入生效，可与 `-paper` 配合使用 |
 | `-no-print-background` | 不打印背景颜色和图片；HTML/MHTML/EML 输入生效，不改变 SVG 图形本身的填充 |
-| `-allow-remote`        | 允许 HTML/MHTML 加载外部资源，或 EML 正文加载 HTTP(S) 图片；默认禁止。SVG 使用自包含资源 |
+| `-allow-remote`        | 允许 HTML/MHTML 加载外部资源、EML 正文加载 HTTP(S) 图片，或 Markdown 加载公网 HTTP(S) 图片；默认禁止。SVG 使用自包含资源 |
 | `-chrome-no-sandbox`   | 禁用 Chrome 沙箱（容器或 root 环境可能需要）；HTML/MHTML/EML/SVG 输入生效 |
 | `-password`            | 加密输入文档的打开口令；**目前仅 PDF 输入生效**，OFD 的包级加密尚不支持                                                                               |
 | `-pdf-strict`          | PDF 导入遇到已报告的内容缺失或近似转换时失败，默认关闭 |
@@ -162,7 +162,8 @@ Go 调用：`converter.Encode(ctx, "tex", input, output, converter.Page(2), conv
 | `-paper`、`-landscape`                                                   | HTML/MHTML/EML/SVG、CSV/TSV → PDF/OFD | 控制输出纸张尺寸和方向；CSV/TSV 由 Go 排版，其余由 Chrome 排版 |
 | `-csv-no-header`、`-csv-encoding`、`-csv-title`、`-csv-font`                | CSV/TSV 导入                      | 控制表头、文本编码、标题和嵌入字体 |
 | `-chrome-no-sandbox`、`-chrome`                                          | HTML/MHTML/EML/SVG → PDF/OFD      | 控制 Chrome 可执行文件和运行方式 |
-| `-no-print-background`、`-allow-remote`                                  | HTML/MHTML/EML → PDF/OFD          | 控制背景和外部资源；EML 仅放行正文 HTTP(S) 图片 |
+| `-no-print-background`                                                  | HTML/MHTML/EML → PDF/OFD          | 控制背景 |
+| `-allow-remote`                                                         | HTML/MHTML/EML → PDF/OFD、Markdown → OFD | 允许外部资源；EML 仅放行正文 HTTP(S) 图片，Markdown 仅允许公网 HTTP(S) 图片 |
 | `-soffice`                                                               | Office 文档 → PDF/OFD             | 仅影响 LibreOffice 调用                              |
 | `-xpstopdf`                                                              | XPS → PDF/OFD                     | 仅影响 xpstopdf 调用                                |
 | `-office-timeout`                                                        | Office、HTML/MHTML/EML/SVG、XPS → PDF/OFD | 单次转换超时秒数，默认 120 |

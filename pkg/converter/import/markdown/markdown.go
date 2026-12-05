@@ -6,7 +6,8 @@
 //	import _ "github.com/zc310/ofd/pkg/converter/import/markdown"
 //
 // 之后即可使用 converter.Convert(ctx, "md", "ofd", ...)。出于安全和确定性考虑，
-// 本地图片限于 Markdown 所在目录内的相对路径，远程图片不会被下载。
+// 本地图片限于 Markdown 所在目录内的相对路径；远程图片默认不下载，仅在 converter
+// 通过 WithAllowRemoteResources 显式允许时才下载 http(s) 图片。
 // 越界、无法读取或超出字节预算的图片只在日志中给出警告并跳过。
 package markdown
 
@@ -33,15 +34,17 @@ const converterName = "zc310/ofd"
 // 不存在的版本。
 var converterVersion = version.Version
 
-// markdownImporter 把 Markdown 输入导入为 OFD。
-type markdownImporter struct{}
+// markdownImporter 把 Markdown 输入导入为 OFD，缺省使用受限的图片加载器。
+type markdownImporter struct {
+	newImages func(string) *imageLoader
+}
 
 func (m *markdownImporter) Name() string         { return "markdown" }
 func (m *markdownImporter) Extensions() []string { return []string{".md", ".markdown", ".mdown"} }
 func (m *markdownImporter) MIME() string         { return "text/markdown" }
 
 func (m *markdownImporter) Import(input any, output io.Writer, conv *converter.Converter) error {
-	return Convert(conv.Context(), input, output)
+	return convert(conv.Context(), input, output, conv.AllowRemoteResources(), m.newImages)
 }
 
 // Convert 将 Markdown 输入转换为 OFD，input 支持文件路径、[]byte 或 io.Reader。
@@ -50,9 +53,17 @@ func (m *markdownImporter) Import(input any, output io.Writer, conv *converter.C
 // 单张最多 16 MiB，每次引用累计计入每篇 64 MiB 预算；超限图片警告并跳过。
 // 解析和流式排版阶段响应取消。
 // 缺省使用逻辑字体；可传入一份 flow.Options 指定实际字体、主题和页面。
+// 直接调用不下载远程图片；converter.Convert 配合 WithAllowRemoteResources(true)
+// 才会下载 http(s) 图片。
 //
 //nolint:contextcheck // 保留既有 nil context 约定，此时使用 Background；非空上下文原样传递。
 func Convert(ctx context.Context, input any, output io.Writer, options ...flow.Options) error {
+	return convert(ctx, input, output, false, nil, options...)
+}
+
+// convert 是 Convert 的内部形式；allowRemote 由 converter 的 WithAllowRemoteResources 决定，
+// 公开入口默认不下载远程图片。
+func convert(ctx context.Context, input any, output io.Writer, allowRemote bool, newImages func(string) *imageLoader, options ...flow.Options) error { //nolint:contextcheck // ctx 传给 parseMarkdownRemote，由图片加载器用于远程请求。
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -72,7 +83,7 @@ func Convert(ctx context.Context, input any, output io.Writer, options ...flow.O
 	if err != nil {
 		return err
 	}
-	document, err := parseMarkdown(source, baseDir, options...)
+	document, err := parseMarkdownRemote(ctx, source, baseDir, allowRemote, newImages, options...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

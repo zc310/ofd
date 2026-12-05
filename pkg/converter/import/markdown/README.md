@@ -6,6 +6,10 @@
 import _ "github.com/zc310/ofd/pkg/converter/import/markdown"
 
 err := converter.Convert(ctx, "markdown", "ofd", input, output)
+
+// 允许下载公网 HTTP(S) 图片并内嵌：
+err = converter.Convert(ctx, "markdown", "ofd", input, output,
+    converter.WithAllowRemoteResources(true))
 ```
 
 `input` 支持路径、字节和 `io.Reader`。本地图片和内联 base64 PNG/JPEG 的访问规则见下文；
@@ -18,11 +22,21 @@ err := converter.Convert(ctx, "markdown", "ofd", input, output)
   禁止绝对路径、`file:` URI 和 `../` 越界；普通图片支持 PNG、JPEG。
 - 目录访问使用 `os.Root` 限制符号链接解析。允许指向基准目录内的相对符号链接，
   越界链接及绝对符号链接均拒绝；检查和打开之间更换链接也不能绕过目录边界。
-- 字节和 `io.Reader` 输入没有基准目录，只允许内联图片，不读取当前工作目录或绝对路径。
-  HTTP、HTTPS、FTP、协议相对地址等外部资源不会下载，其他 URI scheme 也不加载。
+- 字节和 `io.Reader` 输入没有基准目录，默认只允许内联图片，不读取当前工作目录或绝对路径。
+  默认不下载 HTTP、HTTPS、FTP、协议相对地址等外部资源，其他 URI scheme 也不加载。
+- `converter.Convert` 配合 `converter.WithAllowRemoteResources(true)` 时，Markdown 导入会下载
+  `http://`、`https://` 图片并内嵌；FTP、协议相对地址及其他 scheme 仍不下载。下载受连接
+  10s、整体 30s 超时和最多 3 次重定向限制，只跟随 http(s) 跳转；失败或超时记录警告并跳过，
+  保留替代文本。直接调用 `markdown.Convert` 不下载远程图片。
+  CLI 可使用 `ofd-converter --allow-remote input.md output.ofd` 启用相同策略。
+  为防 SSRF，拨号前解析目标地址并拒绝环回、私网、共享地址段 `100.64.0.0/10`
+  （含云元数据 `100.100.100.200`）、链路本地（含云元数据 `169.254.169.254`）、
+  未指定及组播地址；受限地址一律降级跳过。
+  远程图片直连目标地址，不读取 `HTTP_PROXY` 等环境代理，避免代理绕过地址校验。
 - 本地文件按文件字节数、base64 图片按解码后原始 PNG/JPEG 字节数限制：
   单张最多 **16 MiB**，每篇累计最多 **64 MiB**。所有引用共享预算，包括列表、引用块和
-  Alerts 中的图片；重复引用及读到的无效图片字节也计入总量。超限图片跳过，继续处理正文。
+  Alerts 中的图片，以及启用远程下载后的 http(s) 图片；重复引用及读到的无效图片字节也计入总量。
+  超限图片跳过，继续处理正文。
   读取和 base64 解码均有流式上限，不按声明长度一次性读取或分配完整图片缓冲。
 
 ## 内容与版式

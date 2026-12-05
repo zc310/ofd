@@ -220,7 +220,8 @@ func main() {
   `converter.Convert` 的 `from` 留空时，字节和 Reader 输入可识别 OFD 及已注册的
   PDF、PNG、JPEG、经典 TIFF；自定义导入器可实现 `converter.Sniffer`。
   ZIP Reader 会读完以检查中央目录，识别规则见[导入其他格式](docs/GO-API.md#导入其他格式)。
-  Markdown 图片只加载文档目录内的相对路径或内联数据，禁止绝对路径和符号链接越界；
+  Markdown 图片默认只加载文档目录内的相对路径或内联数据，禁止绝对路径和符号链接越界；
+  `converter.WithAllowRemoteResources(true)` 或 CLI `--allow-remote` 可允许下载公网 HTTP(S) 图片。
   单图 16 MiB、每篇累计 64 MiB，详见[图片资源访问策略](pkg/converter/import/markdown/README.md#图片资源访问策略)。
 - **文档权限**：阅读、导出、编辑和签署等入口执行对应权限及有效期检查，策略与显式诊断授权见
   [阅读器权限策略](docs/GO-API.md#阅读器权限策略)。归档检查、原件保存与长期保存处理属于独立用途，

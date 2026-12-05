@@ -2,14 +2,19 @@ package markdown
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"image"
 	"image/png"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuin/goldmark/v2/parser"
 )
@@ -199,5 +204,157 @@ func TestInvalidImageBytesStillConsumeSharedBudget(t *testing.T) {
 	}
 	if _, err := loader.load("data:image/png;base64,YmFk"); err == nil {
 		t.Fatal("预算耗尽后仍加载了图片")
+	}
+}
+
+func TestRemoteImageDownloadsWhenEnabled(t *testing.T) {
+	data := imageTestData(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write(data)
+	}))
+	defer server.Close()
+	loader := newImageLoader("")
+	loader.allowRemote = true
+	loader.allowPrivateAddrs = true
+	loader.ctx = t.Context()
+	t.Cleanup(loader.close)
+	got, err := loader.load(server.URL + "/image.png")
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("远程图片下载失败: %v", err)
+	}
+}
+
+func TestRemoteImageRejectsUnsupportedSchemes(t *testing.T) {
+	for _, source := range []string{
+		"ftp://example.com/image.png",
+		"//example.com/image.png",
+		"file:///tmp/image.png",
+	} {
+		loader := newImageLoader("")
+		loader.allowRemote = true
+		loader.ctx = t.Context()
+		if got, err := loader.load(source); err == nil || got != nil {
+			t.Fatalf("不支持的远程协议被读取: %q", source)
+		}
+		loader.close()
+	}
+}
+
+func TestRemoteImageRejectsNonSuccessStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		http.Error(writer, "missing", http.StatusNotFound)
+	}))
+	defer server.Close()
+	loader := newImageLoader("")
+	loader.allowRemote = true
+	loader.allowPrivateAddrs = true
+	loader.ctx = t.Context()
+	t.Cleanup(loader.close)
+	if got, err := loader.load(server.URL + "/missing.png"); err == nil || got != nil {
+		t.Fatalf("非成功状态的远程图片被读取: %v", err)
+	}
+}
+
+func TestRemoteImageHonoursByteLimit(t *testing.T) {
+	data := imageTestData(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write(data)
+	}))
+	defer server.Close()
+	loader := newImageLoader("")
+	loader.allowRemote = true
+	loader.allowPrivateAddrs = true
+	loader.ctx = t.Context()
+	loader.maxBytes = 8
+	t.Cleanup(loader.close)
+	if got, err := loader.load(server.URL + "/image.png"); err == nil || got != nil {
+		t.Fatalf("超过单图上限的远程图片被读取: %v", err)
+	}
+}
+
+func TestRemoteImageHonoursTimeout(t *testing.T) {
+	data := imageTestData(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		_, _ = writer.Write(data)
+	}))
+	defer server.Close()
+	loader := newImageLoader("")
+	loader.allowRemote = true
+	loader.allowPrivateAddrs = true
+	loader.ctx = t.Context()
+	loader.timeout = 50 * time.Millisecond
+	t.Cleanup(loader.close)
+	if got, err := loader.load(server.URL + "/slow.png"); err == nil || got != nil {
+		t.Fatalf("超时的远程图片被读取: %v", err)
+	}
+}
+
+func TestRemoteImageHonoursCancellation(t *testing.T) {
+	data := imageTestData(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write(data)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	loader := newImageLoader("")
+	loader.allowRemote = true
+	loader.allowPrivateAddrs = true
+	loader.ctx = ctx
+	t.Cleanup(loader.close)
+	if got, err := loader.load(server.URL + "/image.png"); err == nil || got != nil {
+		t.Fatalf("取消后的远程图片被读取: %v", err)
+	}
+}
+
+func TestRemoteImageRejectsPrivateAddressesByDefault(t *testing.T) {
+	data := imageTestData(t)
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests++
+		_, _ = writer.Write(data)
+	}))
+	defer server.Close()
+	loader := newImageLoader("")
+	loader.allowRemote = true
+	loader.ctx = t.Context()
+	t.Cleanup(loader.close)
+	if got, err := loader.load(server.URL + "/image.png"); err == nil || got != nil {
+		t.Fatalf("受限回环地址的图片被读取: %v", err)
+	}
+	if requests != 0 {
+		t.Fatal("受限地址仍建立了连接")
+	}
+}
+
+func TestIsBlockedRemoteIP(t *testing.T) {
+	for _, tc := range []struct {
+		address string
+		blocked bool
+	}{
+		{"127.0.0.1", true},
+		{"10.0.0.1", true},
+		{"172.16.0.1", true},
+		{"192.168.1.1", true},
+		{"100.64.0.0", true},
+		{"100.100.100.200", true},
+		{"100.127.255.255", true},
+		{"::ffff:100.100.100.200", true},
+		{"169.254.169.254", true},
+		{"224.0.0.1", true},
+		{"0.0.0.0", true},
+		{"::1", true},
+		{"fe80::1", true},
+		{"fc00::1", true},
+		{"invalid", true},
+		{"100.63.255.255", false},
+		{"100.128.0.0", false},
+		{"8.8.8.8", false},
+		{"2606:4700:4700::1111", false},
+	} {
+		if got := isBlockedRemoteIP(net.ParseIP(tc.address)); got != tc.blocked {
+			t.Fatalf("isBlockedRemoteIP(%q)=%t，期望 %t", tc.address, got, tc.blocked)
+		}
 	}
 }

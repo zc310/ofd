@@ -3,13 +3,17 @@ package markdown_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/klauspost/compress/zip"
@@ -234,18 +238,57 @@ func assertValidOFD(t *testing.T, data []byte) {
 
 func writeTestPNG(t *testing.T, path string) {
 	t.Helper()
+	imageData := testPNGBytes(t)
+	if err := os.WriteFile(path, imageData, 0o600); err != nil {
+		t.Fatalf("写入图片失败: %v", err)
+	}
+}
+
+func testPNGBytes(t *testing.T) []byte {
+	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 4, 3))
 	for y := 0; y < 3; y++ {
 		for x := 0; x < 4; x++ {
 			img.Set(x, y, color.RGBA{R: 0x33, G: 0x66, B: 0x99, A: 0xff})
 		}
 	}
-	file, err := os.Create(path)
-	if err != nil {
-		t.Fatalf("创建图片失败: %v", err)
-	}
-	defer file.Close()
-	if err := png.Encode(file, img); err != nil {
+	var output bytes.Buffer
+	if err := png.Encode(&output, img); err != nil {
 		t.Fatalf("编码 PNG 失败: %v", err)
 	}
+	return output.Bytes()
+}
+
+func TestConvertMarkdownRemoteImageOption(t *testing.T) {
+	data := testPNGBytes(t)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = writer.Write(data)
+	}))
+	defer server.Close()
+	source := fmt.Sprintf("# 远程图片\n\n![remote](%s/image.png)\n", server.URL)
+
+	var skipped bytes.Buffer
+	if err := converter.Convert(ctxTODO, "markdown", "ofd", []byte(source), &skipped); err != nil {
+		t.Fatalf("默认转换失败: %v", err)
+	}
+	if requests.Load() != 0 {
+		t.Fatal("默认行为下载了远程图片")
+	}
+	assertValidOFD(t, skipped.Bytes())
+
+	// 开启远程资源后，回环地址仍被 SSRF 防护拒绝，图片降级为替代文本。
+	var output bytes.Buffer
+	if err := converter.Convert(ctxTODO, "markdown", "ofd", []byte(source), &output,
+		converter.WithAllowRemoteResources(true)); err != nil {
+		t.Fatalf("开启远程资源后转换失败: %v", err)
+	}
+	if requests.Load() != 0 {
+		t.Fatal("受限回环地址仍被连接")
+	}
+	if bytes.Contains(output.Bytes(), []byte("PNG")) {
+		t.Fatal("受限地址图片被内嵌")
+	}
+	assertValidOFD(t, output.Bytes())
 }

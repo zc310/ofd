@@ -209,7 +209,9 @@ func WithPrintBackground(enabled bool) Option {
 }
 
 // WithAllowRemoteResources 设置是否允许加载外部资源（默认禁止，仅允许本地与
-// data: 资源）。HTML/MHTML 与 EML 转换使用；EML 正文仅允许 data 图片及可选 HTTP(S) 图片。
+// data: 资源）。HTML/MHTML、EML 与 Markdown 转换使用；EML 正文仅允许 data 图片及可选 HTTP(S) 图片。
+// Markdown 导入默认跳过远程图片，开启后下载公网 HTTP(S) 图片，受连接 10s、整体 30s 超时
+// 及既有单图/累计字节预算约束。
 func WithAllowRemoteResources(enabled bool) Option {
 	return func(c *Converter) {
 		c.allowRemote = enabled
