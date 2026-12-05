@@ -14,7 +14,8 @@ async function main() {
   try {
     const packages = [
       path.join(output, `gofd-${version}.tgz`),
-      path.join(output, `gofd-${process.platform}-${process.arch}-${version}.tgz`),
+      `gofd-${process.platform}-${process.arch}@file:${
+        path.join(output, `zc310-gofd-${process.platform}-${process.arch}-${version}.tgz`)}`,
     ];
     const env = { ...process.env };
     for (const key of ['OFD_LIB_DIR', 'OFD_LIB_PATH', 'NODE_PATH',

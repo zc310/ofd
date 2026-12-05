@@ -17,10 +17,13 @@ Koffi 也使用平台依赖，安装时不能使用 `--omit=optional`。
 
 | 平台包 | 系统要求 |
 |---|---|
-| `gofd-linux-x64` | Linux x86_64，glibc 2.34+ |
-| `gofd-linux-arm64` | Linux ARM64，glibc 2.34+ |
-| `gofd-darwin-x64` | macOS Intel，macOS 13+ |
-| `gofd-darwin-arm64` | macOS Apple Silicon，macOS 13+ |
+| `@zc310/gofd-linux-x64` | Linux x86_64，glibc 2.34+ |
+| `@zc310/gofd-linux-arm64` | Linux ARM64，glibc 2.34+ |
+| `@zc310/gofd-darwin-x64` | macOS Intel，macOS 13+ |
+| `@zc310/gofd-darwin-arm64` | macOS Apple Silicon，macOS 13+ |
+
+主包通过 npm 依赖别名将上述包安装到 `gofd-<系统>-<架构>` 路径，
+绑定层按此路径加载共享库。
 
 暂不发布 Windows 和 musl 平台包。自行提供原生库时可通过 `OFD_LIB_DIR`、
 `OFD_LIB_PATH` 或 `setLibraryPath()` 指定；Windows DLL 的运行时依赖仍需验证。
@@ -145,7 +148,8 @@ node bindings/nodejs/test/package-smoke.cjs /tmp/ofd/dist
 验证自动发现平台库及实际转换。也可使用 `.github/ci/npm.py package`
 的 `--tag v<版本>`、`--platform linux-amd64`、`--library <共享库路径>`、
 `--output-dir /tmp/ofd/npm-packages` 指定输入；版本以 Makefile 的 `VERSION` 为准。
-未发布时可在应用中同时安装这两个本地 `.tgz` 文件。
+未发布时，可运行上述 `package-smoke.cjs`，在隔离应用中按依赖别名安装平台
+tarball，并验证主包。
 
 ## 发布维护
 
@@ -157,8 +161,25 @@ node bindings/nodejs/test/package-smoke.cjs /tmp/ofd/dist
 重复运行跳过已有版本；网络、认证、限流和服务端错误会中止发布。
 工作流支持通过 `release_tag` 补发已有 tag，发布工具取自本次工作流提交，
 被打包的绑定源码取自指定 tag。
+发布工具会把主包的平台依赖统一写为 `@zc310/gofd-*` 的 npm 别名，
+因此也支持补发仍使用无 scope 依赖的旧 tag，源码的库加载路径无需调整。
+已发布的无 scope 平台包可以保留，新的主包不再依赖它们。
 
-需在仓库 Actions Secrets 配置 `NPM_TOKEN`，具有 `gofd` 及上述四个平台包的发布权限。
+需在仓库 Actions Secrets 配置 `NPM_TOKEN`，使用具有 `gofd` 及上述四个平台包
+发布权限的 granular access token，四个平台包位于 `@zc310` scope。
+首次发布前需确认该 scope 的发布权限也已授予 token。在 npm 创建 token 时，选择包的
+**Read and write (publish and stage)** 权限，并勾选
+**Bypass two-factor authentication**；该选项默认未开启，未开启时无人值守发布可能
+返回 `EOTP`。配置方式见 [npm token 文档](https://docs.npmjs.com/creating-and-viewing-access-tokens)。
+对于已存在的包，还需检查各包 Settings 中的 Publishing access，允许使用带
+bypass 2FA 的 granular token；若选择 **Require two-factor authentication and disallow tokens**，
+即使 token 开启 bypass 2FA 也无法发布。
+
+遇到 `EOTP` 时，按上述要求重新创建 token 并更新仓库的 `NPM_TOKEN` Secret，
+检查包的发布设置后，重新运行工作流；也可手动触发 **Publish npm package**，
+将 `release_tag` 设置为需要补发的已有 tag。脚本会跳过已成功发布的版本。
+一次性验证码不适合作为持续发布凭据。
+
 包名首次发布前需确认可用及账户权限。配置发布凭据不会自动发布本地改动；
 实际发布由 Release 或手动工作流触发。预检可以使用
 `.github/ci/npm.py check --tag v<版本>` 和 `dry-run --tag v<版本>`；

@@ -1,4 +1,4 @@
-"""校验版本，构建并发布 gofd npm 主包及携带共享库的平台包。"""
+"""校验版本，发布 gofd 主包及 @zc310 scope 下携带共享库的平台包。"""
 
 import argparse
 import importlib.util
@@ -27,7 +27,15 @@ PLATFORMS = {
 
 def platform_name(platform):
     system, arch, _ = PLATFORMS[platform]
-    return f"gofd-{system}-{arch}"
+    return f"@zc310/gofd-{system}-{arch}"
+
+
+def platform_dependencies(version):
+    """用依赖别名保留绑定源码的加载路径，实际包发布到账号 scope。"""
+    return {
+        platform_name(platform).split("/")[1]: f"npm:{platform_name(platform)}@{version}"
+        for platform in PLATFORMS
+    }
 
 
 def release_version(root, tag):
@@ -36,15 +44,17 @@ def release_version(root, tag):
         raise ValueError(f"tag {tag!r} 与 Makefile VERSION={version} 不一致")
     package = root / "bindings/nodejs"
     metadata = json.loads((package / "package.json").read_text(encoding="utf-8"))
-    expected = {platform_name(platform): version for platform in PLATFORMS}
+    expected = platform_dependencies(version)
+    # 已有 tag 尚未采用 scope；补发时由 build_main 把依赖改为 scoped 包的别名。
+    legacy = {name: version for name in expected}
     if metadata["name"] != "gofd" or metadata["version"] != version:
         raise ValueError("npm 包名或版本与 Makefile 不一致")
-    if metadata.get("optionalDependencies") != expected:
+    if metadata.get("optionalDependencies") not in (expected, legacy):
         raise ValueError("npm 平台依赖与发行平台或版本不一致")
     lock = json.loads((package / "package-lock.json").read_text(encoding="utf-8"))
     if lock["version"] != version or lock["packages"][""]["version"] != version:
         raise ValueError("package-lock.json 版本与 Makefile 不一致")
-    if lock["packages"][""].get("optionalDependencies") != expected:
+    if lock["packages"][""].get("optionalDependencies") != metadata["optionalDependencies"]:
         raise ValueError("package-lock.json 平台依赖与发行平台或版本不一致")
     return version
 
@@ -87,6 +97,10 @@ def build_main(root, output, version):
             root / "bindings/nodejs", directory,
             ignore=shutil.ignore_patterns("node_modules", "*.tgz", "native"),
         )
+        metadata_path = directory / "package.json"
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        metadata["optionalDependencies"] = platform_dependencies(version)
+        metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         shutil.copy2(root / "LICENSE", directory / "LICENSE")
         return pack(directory, output.resolve(), "gofd", version)
 
