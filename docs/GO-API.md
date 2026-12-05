@@ -85,7 +85,16 @@ HTML 的 PNG/JPEG/WebP 页面直接编码到 base64 输出流，并复用串行�
 ## 导入其他格式
 
 使用 `converter.Convert(ctx, from, to, input, output, options...)`，并空白导入所需导入器。
-`from` 为空时按输入文件扩展名或内容识别格式。
+`from` 为空时，路径按 `.ofd` 或已注册导入器的扩展名识别；仅支持输出的扩展名
+（例如 `.txt`、`.webp`）会返回“不支持导入格式”。
+`[]byte` 和 `io.Reader` 按内容识别 OFD，以及已注册的 PDF、PNG、JPEG、经典 TIFF 导入器。
+Reader 使用头部探测并保留完整内容供后续转换；ZIP Reader 会读完并在内存中复用，
+通过中央目录中的根条目 `OFD.xml` 确认 OFD，不解压条目。
+其他格式的字节或 Reader 输入需显式指定 `from`。
+
+自定义导入器可额外实现 `converter.Sniffer` 的 `Sniff(header []byte) bool`，
+接收开头至多 512 字节的只读头部，以参与内容识别。OFD 优先；
+多个导入器匹配时按注册名称的字典序选择。显式指定 `from` 会跳过探测。
 
 ```go
 import (

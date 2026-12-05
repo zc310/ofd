@@ -10,6 +10,7 @@
 package pdf
 
 import (
+	"bytes"
 	"context"
 	"io"
 
@@ -23,6 +24,10 @@ type pdfImporter struct{}
 func (p *pdfImporter) Name() string         { return "pdf" }
 func (p *pdfImporter) Extensions() []string { return []string{".pdf"} }
 func (p *pdfImporter) MIME() string         { return "application/pdf" }
+
+func (p *pdfImporter) Sniff(header []byte) bool {
+	return bytes.HasPrefix(header, []byte("%PDF-"))
+}
 
 func (p *pdfImporter) Import(input any, output io.Writer, conv *converter.Converter) error {
 	return pdf2ofd.ConvertWithOptions(conv.Context(), input, output, conv.InputPassword(), conv.PDFImportOptions())

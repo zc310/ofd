@@ -300,6 +300,18 @@ func ExampleConvert() {
 	// Output: true
 }
 
+func ExampleConvert_reader() {
+	data, err := creator.Marshal(creator.Document{ID: "reader-example", Pages: []creator.Page{{}}})
+	if err != nil {
+		panic(err)
+	}
+	// from 为空时也会识别 Reader；探测过程保留全部输入字节。
+	var output bytes.Buffer
+	err = converter.Convert(context.Background(), "", "pdf", bytes.NewReader(data), &output)
+	fmt.Println(err == nil && bytes.HasPrefix(output.Bytes(), []byte("%PDF-")))
+	// Output: true
+}
+
 func ExamplePDFLossyImages() {
 	var output bytes.Buffer
 	err := converter.PDF(context.Background(), "../../testdata/ofd-creator/helloworld.ofd", &output,

@@ -217,6 +217,9 @@ func main() {
   转换取消或失败后应丢弃部分输出，并处理调用方输出文件的关闭错误。
   图像转换必须提供输出目标；Office、HTML/MHTML、XPS 的字节或 Reader 临时输入
   可用 `converter.WithTempInputLimit(n)` 限制字节数，默认不限制。
+  `converter.Convert` 的 `from` 留空时，字节和 Reader 输入可识别 OFD 及已注册的
+  PDF、PNG、JPEG、经典 TIFF；自定义导入器可实现 `converter.Sniffer`。
+  ZIP Reader 会读完以检查中央目录，识别规则见[导入其他格式](docs/GO-API.md#导入其他格式)。
 - **文档权限**：阅读、导出、编辑和签署等入口执行对应权限及有效期检查，策略与显式诊断授权见
   [阅读器权限策略](docs/GO-API.md#阅读器权限策略)。归档检查、原件保存与长期保存处理属于独立用途，
   不因声明或过期拒绝；业务归档授权与访问控制由调用方负责，普通阅读/导出权限不因此豁免。

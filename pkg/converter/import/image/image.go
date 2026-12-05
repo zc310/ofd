@@ -245,6 +245,20 @@ func (i *Importer) MIME() string {
 	}
 }
 
+// Sniff 仅识别 PNG、JPEG 和经典 TIFF；ZIP 图片包仍需扩展名或显式指定格式。
+func (i *Importer) Sniff(header []byte) bool {
+	switch i.NameValue {
+	case "png":
+		return bytes.HasPrefix(header, []byte("\x89PNG\r\n\x1a\n"))
+	case "jpeg":
+		return bytes.HasPrefix(header, []byte("\xff\xd8\xff"))
+	case "tiff":
+		return isTIFF(header)
+	default:
+		return false
+	}
+}
+
 func (i *Importer) Import(input any, output io.Writer, conv *converter.Converter) error {
 	options := []Option{
 		WithOCR(conv.ImageOCREnabled()),

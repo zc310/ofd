@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/internal/parser"
@@ -149,6 +151,15 @@ type Importer interface {
 	Import(input any, output io.Writer, conv *Converter) error
 }
 
+// Sniffer 是 Importer 可选实现的内容识别接口。
+// Convert 在 from 为空且输入为 []byte 或 io.Reader 时调用它。
+// header 是输入开头至多 512 字节的只读切片，可能不足一个完整文件头；
+// 实现应仅在魔数足以确认格式时返回 true，并允许并发调用。
+// 多个导入器匹配时按注册名称的字典序选择；原生 OFD 识别优先。
+type Sniffer interface {
+	Sniff(header []byte) bool
+}
+
 type registeredImporter struct {
 	importer   Importer
 	extensions []string
@@ -263,6 +274,8 @@ func ImportFormats() []string {
 // Convert 在输入格式 from 与输出格式 to 之间转换。from 为空时按文件扩展名或
 // 内容识别。to 为 "ofd" 时使用导入器（X→OFD）；from 为 "ofd" 时使用导出器
 // （OFD→X）；两者都不是时先导入为 OFD 再导出。
+// input 支持路径、[]byte 和 io.Reader；内容识别使用已注册导入器的 Sniffer。
+// Reader 的探测字节会保留给转换器；ZIP 输入需读完以检查中央目录中的 OFD.xml。
 func Convert(ctx context.Context, from, to string, input any, output io.Writer, opts ...Option) (err error) {
 	conv := newConverter(ctx, opts...)
 	defer func() { err = conv.resultError(err) }()
@@ -276,11 +289,15 @@ func Convert(ctx context.Context, from, to string, input any, output io.Writer, 
 	}
 	from = normalizeFormatName(from)
 	if from == "" {
-		detected, err := detectInputFormat(input)
+		detected, prepared, err := detectInputFormat(conv.Context(), input) //nolint:contextcheck // 上下文由 newConverter 保存在 conv 中，探测沿用 conv.Context。
 		if err != nil {
 			return err
 		}
 		from = detected
+		input = prepared
+		if err := conv.checkCancelled(); err != nil {
+			return err
+		}
 	}
 	switch {
 	case from == "ofd" && to == "ofd":
@@ -326,45 +343,90 @@ func normalizeFormatName(format string) string {
 	return key
 }
 
-// detectInputFormat 根据输入的类型、扩展名或魔数识别格式。无法可靠识别时
-// 返回错误，要求调用方显式指定 from。
-func detectInputFormat(input any) (string, error) {
+const sniffHeaderSize = 512
+
+var (
+	errUnknownInputFormat      = errors.New("无法识别输入格式，请显式指定 from")
+	errUnsupportedImportFormat = errors.New("不支持导入格式")
+	errUnknownInputFilename    = errors.New("无法从文件名识别输入格式")
+)
+
+// detectInputFormat 返回识别结果及保留探测字节的输入，供后续导入或直接转换使用。
+func detectInputFormat(ctx context.Context, input any) (string, any, error) {
 	switch value := input.(type) {
 	case container.PackageSource:
-		return "ofd", nil
+		return "ofd", input, nil
 	case *render.Document, []*render.Document:
-		return "ofd", nil
+		return "ofd", input, nil
 	case string:
 		if ext := filepath.Ext(value); ext != "" {
 			// OFD 是原生输入，不通过导入器或输出编码器注册。
 			if strings.EqualFold(ext, ".ofd") {
-				return "ofd", nil
+				return "ofd", input, nil
 			}
 			if imp, ok := ImporterByExtension(ext); ok {
-				return imp.Name(), nil
+				return normalizeFormatName(imp.Name()), input, nil
 			}
-			if _, ok := FormatByExtension(ext); ok {
-				return "ofd", nil
-			}
+			return "", input, fmt.Errorf("%w: %s", errUnsupportedImportFormat, strings.ToLower(ext))
 		}
-		return "", fmt.Errorf("无法从文件名识别输入格式: %s", value)
+		return "", input, fmt.Errorf("%w: %s", errUnknownInputFilename, value)
 	case []byte:
-		return sniffInputFormat(value)
+		format, err := sniffInputFormat(value)
+		return format, input, err
+	case io.Reader:
+		reader := bufio.NewReader(contextio.Reader(ctx, value))
+		header, err := reader.Peek(sniffHeaderSize)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", reader, fmt.Errorf("探测输入格式失败: %w", err)
+		}
+		if bytes.HasPrefix(header, []byte("PK\x03\x04")) {
+			// 顺序输入无法直接定位中央目录；复用读出的数据，避免后续再次读取流。
+			data, err := io.ReadAll(reader)
+			if err != nil {
+				return "", reader, fmt.Errorf("读取 ZIP 输入失败: %w", err)
+			}
+			format, err := sniffInputFormat(data)
+			return format, data, err
+		}
+		format, err := sniffInputFormat(header)
+		return format, reader, err
 	default:
-		return "", errors.New("无法识别输入格式，请显式指定 from")
+		return "", input, errUnknownInputFormat
 	}
 }
 
-// sniffInputFormat 通过魔数识别 PDF 与 OFD。OFD 与 DOCX/PPTX 都是 ZIP 容器，
-// 这里只区分 OFD（含 OFD.xml）；其它 ZIP 输入需显式指定 from。
+// sniffInputFormat 检查 OFD ZIP 目录，再尝试已注册导入器的头部识别。
 func sniffInputFormat(data []byte) (string, error) {
-	if len(data) >= 5 && string(data[:5]) == "%PDF-" {
-		return "pdf", nil
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err == nil {
+			for _, file := range reader.File {
+				// GB/T 33190—2016 6.2 图 2、表 1：根目录中的 OFD.xml 是包的主入口。
+				if file.Name == spec.RootDocument && !file.FileInfo().IsDir() {
+					return "ofd", nil
+				}
+			}
+		}
 	}
-	if len(data) >= 4 && bytes.Equal(data[:4], []byte("PK\x03\x04")) && bytes.Contains(data, []byte(spec.RootDocument)) {
-		return "ofd", nil
+	// 在锁外调用扩展接口，允许 Sniff 内部查询注册表。
+	registryMu.RLock()
+	sniffers := make(map[string]Sniffer)
+	names := make([]string, 0, len(importerList))
+	for name, entry := range importerList {
+		if sniffer, ok := entry.importer.(Sniffer); ok {
+			sniffers[name] = sniffer
+			names = append(names, name)
+		}
 	}
-	return "", errors.New("无法识别输入格式，请显式指定 from")
+	registryMu.RUnlock()
+	sort.Strings(names)
+	header := data[:min(len(data), sniffHeaderSize)]
+	for _, name := range names {
+		if sniffers[name].Sniff(header) {
+			return name, nil
+		}
+	}
+	return "", errUnknownInputFormat
 }
 
 // Encode 解析 input 中的 OFD 文档，并按 format 选择注册的编码器写入 output。
