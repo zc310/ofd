@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +22,10 @@ func init() {
 
 type textEncoder struct{}
 
-var errNoTextPages = errors.New("文档没有页面")
+var (
+	errNoTextPages = errors.New("文档没有页面")
+	errTextOutput  = errors.New("未设置文本输出参数")
+)
 
 func (e *textEncoder) Name() string         { return "text" }
 func (e *textEncoder) Kind() Kind           { return KindDocument }
@@ -40,41 +44,78 @@ func (e *textEncoder) Encode(input any, output io.Writer, conv *Converter) error
 }
 
 func (e *textEncoder) textFromDocuments(documents []*render.Document, output io.Writer, conv *Converter) error {
-	pages, err := extractPageTexts(documents, conv.page, conv)
+	if output == nil {
+		return errTextOutput
+	}
+	total := countDocumentPages(documents)
+	if total == 0 {
+		return errNoTextPages
+	}
+	start, end, err := pageRange(total, conv.page)
 	if err != nil {
 		return err
 	}
-	return textDocuments(pages, output, conv)
-}
-
-func textDocuments(pages []string, output io.Writer, conv *Converter) error {
-	if output == nil {
-		return errors.New("未设置文本输出参数")
-	}
-	var builder strings.Builder
-	for i, page := range pages {
+	writer := bufio.NewWriter(contextio.Writer(conv.Context(), output))
+	firstPage, previousNeedsNewline, hasOutput := true, false, false
+	err = walkDocumentPages(documents, start, end, func(ref documentPage) error {
 		if err := conv.checkCancelled(); err != nil {
 			return err
 		}
-		if i > 0 {
-			previous := pages[i-1]
-			if previous != "" && !strings.HasSuffix(previous, "\n") {
-				builder.WriteByte('\n')
+		page, err := textdoc.ExtractPositionedPage(conv.Context(), ref.document, ref.page, render.TextQueryOptions{
+			Sources: render.TextOptions{IncludeAnnotations: true, IncludeWatermarks: true},
+		})
+		if err != nil {
+			if conv.Context().Err() != nil {
+				return conv.Context().Err()
 			}
-			builder.WriteByte('\f')
+			return fmt.Errorf("提取第%d页文字失败: %w", ref.pageNumber, err)
 		}
-		builder.WriteString(page)
+		if !firstPage {
+			if previousNeedsNewline {
+				if err := writer.WriteByte('\n'); err != nil {
+					return err
+				}
+			}
+			if err := writer.WriteByte('\f'); err != nil {
+				return err
+			}
+			hasOutput = true
+		}
+		firstPage = false
+		lines := arrangeTextLayout(page.Entries, page.Width)
+		previousNeedsNewline = false
+		for i, line := range lines {
+			if i > 0 {
+				if err := writer.WriteByte('\n'); err != nil {
+					return err
+				}
+			}
+			if _, err := writer.WriteString(line); err != nil {
+				return err
+			}
+		}
+		if len(lines) > 0 {
+			lastLine := lines[len(lines)-1]
+			previousNeedsNewline = lastLine != "" && !strings.HasSuffix(lastLine, "\n")
+			hasOutput = hasOutput || len(lines) > 1 || lines[0] != ""
+		}
+		// 每页完成即写出，写入失败时不再提取后续页面。
+		return writer.Flush()
+	})
+	if err != nil {
+		return conv.resultError(err)
 	}
-	text := builder.String()
-	if text != "" {
-		text += "\n"
+	if hasOutput {
+		if err := writer.WriteByte('\n'); err != nil {
+			return conv.resultError(err)
+		}
 	}
-	_, err := io.WriteString(contextio.Writer(conv.Context(), output), text)
-	return conv.resultError(err)
+	return conv.resultError(writer.Flush())
 }
 
 // Text 提取 input 中 OFD 文档的文字并写入 output。
 // 不会保留字体、颜色和布局信息；不同文字对象按行输出，不同页面使用分页符分隔。
+// 按页写出；出错或取消时应丢弃已经写入的部分输出。
 func Text(ctx context.Context, input any, output io.Writer, opts ...Option) error {
 	return Encode(ctx, "text", input, output, opts...)
 }
@@ -95,42 +136,6 @@ func textDocumentViews(input any) ([]*render.Document, bool) {
 		docs[i] = &render.Document{Document: d}
 	}
 	return docs, true
-}
-
-// extractPageTexts 提取每个页面的纯文本表示。
-func extractPageTexts(documents []*render.Document, page int, conv *Converter) ([]string, error) {
-	if err := conv.checkCancelled(); err != nil {
-		return nil, err
-	}
-	total := countDocumentPages(documents)
-	if total == 0 {
-		return nil, errNoTextPages
-	}
-	start, end, err := pageRange(total, page)
-	if err != nil {
-		return nil, err
-	}
-	textPages := make([]string, 0, end-start)
-	err = walkDocumentPages(documents, start, end, func(ref documentPage) error {
-		if err := conv.checkCancelled(); err != nil {
-			return err
-		}
-		p, err := textdoc.ExtractPositionedPage(conv.Context(), ref.document, ref.page, render.TextQueryOptions{
-			Sources: render.TextOptions{IncludeAnnotations: true, IncludeWatermarks: true},
-		})
-		if err != nil {
-			if conv.Context().Err() != nil {
-				return conv.Context().Err()
-			}
-			return fmt.Errorf("提取第%d页文字失败: %w", ref.pageNumber, err)
-		}
-		textPages = append(textPages, strings.Join(arrangeTextLayout(p.Entries, p.Width), "\n"))
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return textPages, nil
 }
 
 // collectTextPages 按全局页码校验并提取页面。

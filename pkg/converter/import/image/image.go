@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/hhrutter/tiff"
 	"github.com/zc310/ofd/internal/container"
@@ -121,6 +122,7 @@ func defaultOptions() Options {
 
 // Convert 将 PNG/JPEG 或经典 TIFF 写成 OFD；TIFF 按 IFD 顺序展开。
 // ZIP 图片包应使用 ConvertZIP，不会作为普通图片自动解包。
+// []byte 输入在调用期间只读借用；TextOff 模式直接嵌入 PNG/JPEG 原始字节。
 func Convert(ctx context.Context, input any, output io.Writer, options ...Option) error {
 	return convert(ctx, input, output, false, options...)
 }
@@ -198,13 +200,21 @@ func (d *imageDocument) addImage(ctx context.Context, data []byte) error {
 		if err := checkConfigPixels(source.config, opts, &d.totalPixels); err != nil {
 			return fmt.Errorf("第 %d 页: %w", index+1, err)
 		}
-		page, err := source.decode(data)
-		if err != nil {
-			return fmt.Errorf("解码第 %d 页失败: %w", index+1, err)
-		}
-		model, size, err := makePage(ctx, page, opts, len(d.pages))
-		if err != nil {
-			return fmt.Errorf("处理第 %d 页失败: %w", index+1, err)
+		var model creator.Page
+		var size creator.PageSize
+		if !source.tiff && opts.TextMode == TextOff {
+			// PNG/JPEG 已通过 DecodeConfig 和像素预算检查，无 OCR 时保留原始压缩数据。
+			// GB/T 33190—2016 表 19（正文第 24 页）允许多媒体资源使用 PNG/JPEG。
+			model, size = makeImagePage(data, source.format, source.config.Width, source.config.Height, opts.DPI, len(d.pages))
+		} else {
+			page, err := source.decode(data)
+			if err != nil {
+				return fmt.Errorf("解码第 %d 页失败: %w", index+1, err)
+			}
+			model, size, err = makePage(ctx, page, opts, len(d.pages))
+			if err != nil {
+				return fmt.Errorf("处理第 %d 页失败: %w", index+1, err)
+			}
 		}
 		if len(d.pages) == 0 {
 			d.pageSize = size
@@ -259,6 +269,7 @@ type pageSource struct {
 	offset int64
 	tiff   bool
 	config image.Config
+	format string
 }
 
 func (p pageSource) decode(data []byte) (image.Image, error) {
@@ -299,7 +310,7 @@ func readInput(ctx context.Context, input any, limit int64) ([]byte, error) {
 		if int64(len(value)) > limit {
 			return nil, fmt.Errorf("图片输入超过大小上限 %d 字节", limit)
 		}
-		return append([]byte(nil), value...), nil
+		return value, nil
 	case io.Reader:
 		return readLimited(contextio.Reader(ctx, value), limit)
 	default:
@@ -341,7 +352,7 @@ func pageSources(data []byte, opts Options) ([]pageSource, error) {
 	if format != "png" && format != "jpeg" {
 		return nil, fmt.Errorf("%w: 不支持实际图片格式 %q，仅支持 PNG、JPEG 和经典 TIFF", errInvalidImage, format)
 	}
-	return []pageSource{{config: config}}, nil
+	return []pageSource{{config: config, format: format}}, nil
 }
 
 func checkConfigPixels(config image.Config, opts Options, total *int64) error {
@@ -437,16 +448,11 @@ func makePage(ctx context.Context, page image.Image, opts Options, index int) (c
 		return creator.Page{}, creator.PageSize{}, err
 	}
 	bounds := page.Bounds()
-	width := float64(bounds.Dx()) / opts.DPI * 25.4
-	height := float64(bounds.Dy()) / opts.DPI * 25.4
 	var encoded bytes.Buffer
 	if err := media.EncodePNG(&encoded, page); err != nil {
 		return creator.Page{}, creator.PageSize{}, fmt.Errorf("编码页面图片失败: %w", err)
 	}
-	resourceID := uint64(index + 1)
-	items := []creator.Item{
-		creator.Image{X: 0, Y: 0, Width: width, Height: height, ResourceID: resourceID},
-	}
+	model, size := makeImagePage(encoded.Bytes(), "png", bounds.Dx(), bounds.Dy(), opts.DPI, index)
 	if opts.Engine != nil && opts.TextMode != TextOff {
 		blocks, err := opts.Engine.Recognize(ctx, page)
 		if err != nil {
@@ -461,22 +467,34 @@ func makePage(ctx context.Context, page image.Image, opts Options, index int) (c
 			x := float64(box.Min.X) / opts.DPI * 25.4
 			w := float64(box.Dx()) / opts.DPI * 25.4
 			h := float64(box.Dy()) / opts.DPI * 25.4
-			y := height - float64(box.Max.Y)/opts.DPI*25.4
+			y := size.Height - float64(box.Max.Y)/opts.DPI*25.4
 			fill := true
 			alpha := uint8(0)
 			if opts.TextMode == TextVisible {
 				alpha = 255
 			}
-			items = append(items, creator.Text{
+			model.Items = append(model.Items, creator.Text{
 				X: x, Y: y, Width: w, Height: h, Value: block.Text,
 				Font: "SimSun", Size: h, Fill: &fill,
 				FillColor: &creator.Color{R: 0, G: 0, B: 0, Alpha: &alpha},
 			})
 		}
 	}
+	return model, size, nil
+}
+
+func makeImagePage(data []byte, format string, pixelsWidth, pixelsHeight int, dpi float64, index int) (creator.Page, creator.PageSize) {
+	width := float64(pixelsWidth) / dpi * 25.4
+	height := float64(pixelsHeight) / dpi * 25.4
+	resourceID := uint64(index + 1)
+	extension := ".png"
+	format = strings.ToUpper(format)
+	if format == "JPEG" {
+		extension = ".jpg"
+	}
 	return creator.Page{
 		Area:      &creator.PageArea{PhysicalBox: &creator.Box{Width: width, Height: height}},
-		Resources: []creator.PageResource{{Images: []creator.PageImage{{ID: resourceID, Format: "PNG", Name: fmt.Sprintf("page-%04d.png", index+1), Data: encoded.Bytes()}}}},
-		Items:     items,
-	}, creator.PageSize{Width: width, Height: height}, nil
+		Resources: []creator.PageResource{{Images: []creator.PageImage{{ID: resourceID, Format: format, Name: fmt.Sprintf("page-%04d%s", index+1, extension), Data: data}}}},
+		Items:     []creator.Item{creator.Image{X: 0, Y: 0, Width: width, Height: height, ResourceID: resourceID}},
+	}, creator.PageSize{Width: width, Height: height}
 }

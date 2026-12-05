@@ -19,7 +19,6 @@ import (
 	webpcodec "github.com/zc310/ofd/internal/media/webp"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
-	"github.com/zc310/ofd/internal/render/geom"
 )
 
 func init() { Register(&htmlEncoder{}) }
@@ -52,20 +51,21 @@ func htmlDocuments(documents []*render.Document, title string, output io.Writer,
 	if output == nil {
 		return errors.New("未设置 HTML 输出参数")
 	}
-	pages := collectDocumentPages(documents)
-	if len(pages) == 0 {
+	total := countDocumentPages(documents)
+	if total == 0 {
 		return errors.New("文档没有页面")
 	}
 	if conv.htmlImageFormat != "png" && conv.htmlImageFormat != "jpg" && conv.htmlImageFormat != "webp" && conv.htmlImageFormat != "svg" {
 		return fmt.Errorf("不支持的 HTML 页面格式: %s", conv.htmlImageFormat)
 	}
-	start, end, err := pageRange(len(pages), conv.page)
+	start, end, err := pageRange(total, conv.page)
 	if err != nil {
 		return err
 	}
 	if _, err := io.WriteString(output, htmlHeader(title)); err != nil {
 		return fmt.Errorf("写入 HTML 头部失败: %w", err)
 	}
+	reusable := &image.RGBA{}
 	err = walkDocumentPages(documents, start, end, func(pageInfo documentPage) error {
 		// 每页栅格化前查一次取消。
 		if err := conv.checkCancelled(); err != nil {
@@ -75,37 +75,9 @@ func htmlDocuments(documents []*render.Document, title string, output io.Writer,
 		if err != nil {
 			return fmt.Errorf("处理第%d页失败: %w", pageInfo.pageNumber, err)
 		}
-		var data bytes.Buffer
-		if conv.htmlImageFormat == "svg" {
-			if err := page.Write(&data, "svg"); err != nil {
-				return fmt.Errorf("编码第%d页 SVG 失败: %w", pageInfo.pageNumber, err)
-			}
-			dataBytes := stripSVGXMLDeclaration(data.Bytes())
-			data.Reset()
-			if _, err := data.Write(dataBytes); err != nil {
-				return fmt.Errorf("准备第%d页 SVG 失败: %w", pageInfo.pageNumber, err)
-			}
-		} else if conv.htmlImageFormat == "jpg" {
-			if err := encodeHTMLJPG(&data, page, geom.Resolution(conv.dpi)); err != nil {
-				return fmt.Errorf("编码第%d页 JPG 失败: %w", pageInfo.pageNumber, err)
-			}
-		} else if conv.htmlImageFormat == "webp" {
+		if conv.htmlImageFormat == "webp" {
 			if err := validateWebPPageSize(page.Width(), page.Height(), conv.dpi); err != nil {
 				return fmt.Errorf("第%d页: %w", pageInfo.pageNumber, err)
-			}
-			img := page.Rasterize(geom.Resolution(conv.dpi), nil)
-			if err := conv.checkCancelled(); err != nil {
-				return err
-			}
-			if err := webpcodec.Encode(&data, img); err != nil {
-				return fmt.Errorf("编码第%d页 WebP 失败: %w", pageInfo.pageNumber, err)
-			}
-			if err := conv.checkCancelled(); err != nil {
-				return err
-			}
-		} else {
-			if err := encodeHTMLPNG(&data, page, geom.Resolution(conv.dpi)); err != nil {
-				return fmt.Errorf("编码第%d页 PNG 失败: %w", pageInfo.pageNumber, err)
 			}
 		}
 		var textLayer strings.Builder
@@ -118,7 +90,33 @@ func htmlDocuments(documents []*render.Document, title string, output io.Writer,
 				return fmt.Errorf("处理第%d页文字层失败: %w", pageInfo.pageNumber, err)
 			}
 		}
-		return writeHTMLPage(output, pageInfo.pageNumber, page.Width(), page.Height(), data.Bytes(), conv.htmlImageFormat, textLayer.String())
+		return writeHTMLPage(output, pageInfo.pageNumber, page.Width(), page.Height(), conv.htmlImageFormat, textLayer.String(), func(encoded io.Writer) error {
+			if conv.htmlImageFormat == "svg" {
+				var data bytes.Buffer
+				if err := page.Write(&data, "svg"); err != nil {
+					return fmt.Errorf("编码第%d页 SVG 失败: %w", pageInfo.pageNumber, err)
+				}
+				_, err := encoded.Write(stripSVGXMLDeclaration(data.Bytes()))
+				return err
+			}
+			reusable = page.Rasterize(conv.dpi, reusable)
+			if err := conv.checkCancelled(); err != nil {
+				return err
+			}
+			var err error
+			switch conv.htmlImageFormat {
+			case "jpg":
+				err = jpeg.Encode(encoded, opaqueImage(reusable, color.White), &jpeg.Options{Quality: 90})
+			case "webp":
+				err = webpcodec.Encode(encoded, reusable)
+			default:
+				err = media.EncodePNG(encoded, reusable)
+			}
+			if err != nil {
+				return fmt.Errorf("编码第%d页 %s 失败: %w", pageInfo.pageNumber, conv.htmlImageFormat, err)
+			}
+			return conv.checkCancelled()
+		})
 	})
 	if err != nil {
 		return err
@@ -129,15 +127,10 @@ func htmlDocuments(documents []*render.Document, title string, output io.Writer,
 	return nil
 }
 
-func encodeHTMLPNG(output io.Writer, page render.VectorSurface, dpi geom.Resolution) error {
-	return media.EncodePNG(output, page.Rasterize(dpi, nil))
-}
-
-func encodeHTMLJPG(output io.Writer, page render.VectorSurface, dpi geom.Resolution) error {
-	return jpeg.Encode(output, opaqueImage(page.Rasterize(dpi, nil), color.White), &jpeg.Options{Quality: 90})
-}
-
 func opaqueImage(source image.Image, background color.Color) image.Image {
+	if opaque, ok := source.(interface{ Opaque() bool }); ok && opaque.Opaque() {
+		return source
+	}
 	bounds := source.Bounds()
 	result := image.NewRGBA(bounds)
 	draw.Draw(result, bounds, &image.Uniform{C: background}, image.Point{}, draw.Src)
@@ -150,13 +143,18 @@ func opaqueImage(source image.Image, background color.Color) image.Image {
 //
 // 图像的 alt 只在没有文字层时才有意义：有文字层时屏幕阅读器会读文字层，
 // 再读一遍 alt 会造成重复。
-func writeHTMLPage(output io.Writer, number int, width, height float64, data []byte, format string, textLayer string) error {
-	if format == "svg" {
-		_, err := fmt.Fprintf(output, "<section class=\"page\" aria-label=\"第%d页\" style=\"width:%smm;height:%smm\">%s%s</section>\n",
-			number, htmlNumber(width), htmlNumber(height), data, textLayer)
+func writeHTMLPage(output io.Writer, number int, width, height float64, format string, textLayer string, encode func(io.Writer) error) error {
+	if _, err := fmt.Fprintf(output, "<section class=\"page\" aria-label=\"第%d页\" style=\"width:%smm;height:%smm\">",
+		number, htmlNumber(width), htmlNumber(height)); err != nil {
 		return err
 	}
-	encoded := base64.StdEncoding.EncodeToString(data)
+	if format == "svg" {
+		if err := encode(output); err != nil {
+			return err
+		}
+		_, err := io.WriteString(output, textLayer+"</section>\n")
+		return err
+	}
 	mimeType := "image/png"
 	if format == "jpg" {
 		mimeType = "image/jpeg"
@@ -167,8 +165,18 @@ func writeHTMLPage(output io.Writer, number int, width, height float64, data []b
 	if textLayer == "" {
 		alt = fmt.Sprintf(" alt=\"第%d页\"", number)
 	}
-	_, err := fmt.Fprintf(output, "<section class=\"page\" aria-label=\"第%d页\" style=\"width:%smm;height:%smm\"><img src=\"data:%s;base64,%s\"%s>%s</section>\n",
-		number, htmlNumber(width), htmlNumber(height), mimeType, encoded, alt, textLayer)
+	if _, err := fmt.Fprintf(output, "<img src=\"data:%s;base64,", mimeType); err != nil {
+		return err
+	}
+	encoded := base64.NewEncoder(base64.StdEncoding, output)
+	if err := encode(encoded); err != nil {
+		return err
+	}
+	// 必须写出最后不足三个字节的尾部，并传播尾部写入错误。
+	if err := encoded.Close(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(output, "\"%s>%s</section>\n", alt, textLayer)
 	return err
 }
 

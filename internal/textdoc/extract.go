@@ -132,6 +132,22 @@ func Collect(ctx context.Context, documents []*parser.Document, start, end int) 
 		return nil, err
 	}
 	pages := make([]Page, 0, max(end-start, 0))
+	err := WalkPages(ctx, documents, start, end, func(page Page) error {
+		pages = append(pages, page)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pages, nil
+}
+
+// WalkPages 按全局页索引范围 [start, end) 逐页提取并调用 visit。
+// 不保存已处理页面；visit 失败或上下文取消时停止，不读取后续页面。
+func WalkPages(ctx context.Context, documents []*parser.Document, start, end int, visit func(Page) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	index := 0
 	for _, doc := range documents {
 		if doc == nil {
@@ -139,7 +155,7 @@ func Collect(ctx context.Context, documents []*parser.Document, start, end int) 
 		}
 		for _, p := range doc.Pages {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return err
 			}
 			if p == nil {
 				continue
@@ -148,21 +164,26 @@ func Collect(ctx context.Context, documents []*parser.Document, start, end int) 
 				extracted, err := ExtractPage(ctx, doc, p)
 				if err != nil {
 					if ctx.Err() != nil {
-						return nil, ctx.Err()
+						return ctx.Err()
 					}
-					return nil, fmt.Errorf("提取第%d页文字失败: %w", index+1, err)
+					return fmt.Errorf("提取第%d页文字失败: %w", index+1, err)
 				}
 				extracted.Source = p
 				extracted.Owner = doc
-				pages = append(pages, extracted)
+				if err := visit(extracted); err != nil {
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					return err
+				}
 			}
 			index++
 			if index >= end {
-				return pages, ctx.Err()
+				return ctx.Err()
 			}
 		}
 	}
-	return pages, ctx.Err()
+	return ctx.Err()
 }
 
 // ExtractPage 提取单个页面的文字条目和物理尺寸。

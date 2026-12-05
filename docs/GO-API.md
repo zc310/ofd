@@ -77,6 +77,9 @@ PDF 有损图片选项不影响文字和矢量内容，透明蒙版仍无损保�
 
 文件输入和已解析输入使用同一组公开入口，不需要构造内部渲染类型。
 Text、Markdown、DOCX 遇到无法读取的页面会返回包含全局页码的错误，不把损坏页当空白页。
+Text 和 Markdown 逐页提取并写出，不在内存中拼接整份文档；输出失败或取消后停止读取后续页。
+HTML 的 PNG/JPEG/WebP 页面直接编码到 base64 输出流，并复用串行页面的 RGBA 缓冲；
+文字层仍按页生成。编码器自身需要的内部缓冲不受此约定影响。
 完整选项见 [converter API](https://pkg.go.dev/github.com/zc310/ofd/pkg/converter)。
 
 ## 导入其他格式
@@ -108,6 +111,11 @@ err := converter.Convert(ctx, "md", "ofd", "input.md", output)
 | HTML/MHTML | `github.com/zc310/ofd/pkg/converter/import/html` | [支持范围与打印选项](HTML-SUPPORT.md) |
 | XPS | `github.com/zc310/ofd/pkg/converter/import/xps` | 依赖外部 PDF 转换工具。 |
 | 图片 | `github.com/zc310/ofd/pkg/converter/import/image` | 图片导入；OCR 需显式启用。 |
+
+图片导入在 `TextOff`（`converter.Convert` 默认关闭 OCR）时直接嵌入 PNG/JPEG 的原始压缩字节，
+用 `DecodeConfig` 检查格式、尺寸及像素预算；ZIP 中的 PNG/JPEG 也适用。
+启用 OCR 或导入 TIFF 时仍完整解码，页面资源编码为 PNG。`[]byte` 输入在调用期间只读借用，
+调用方应在转换返回前保持其内容不变。
 
 ### 排版与外部工具
 
