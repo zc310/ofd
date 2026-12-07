@@ -18,7 +18,7 @@ require (
 	github.com/chromedp/chromedp v0.24.6
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.4
+	github.com/egoist/mygo v1.0.0-beta.6
 	github.com/emmansun/gmsm v0.45.5
 	github.com/go-text/typesetting v0.3.6-0.20261130183003-cf5d8b724510
 	github.com/goccy/go-json v0.12.0

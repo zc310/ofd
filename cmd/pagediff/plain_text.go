@@ -23,7 +23,7 @@ func (w *window) drawTextEncodingOptions() {
 				if !textFileName(names[i]) {
 					continue
 				}
-				ui.Text(tr(label)).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(c.Theme().Dark)))
+				ui.Text(tr(label)).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(ui.Untrack(c.Theme).Dark)))
 				encoding := ui.NewSignal(values[i])
 				ui.Select(encoding,
 					[]string{"auto", "utf-8", "utf-16le", "utf-16be", "gb18030"}).Key(fmt.Sprintf("text-encoding-%d", i)).
@@ -58,7 +58,7 @@ func (w *window) drawTextEncodingOptions() {
 
 func (w *window) drawTextPageRange(selected textComparisonOptions) {
 	ui.Row().Key("text-pages").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.Text(tr("textDocumentPages")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(ui.Current().Theme().Dark)))
+		ui.Text(tr("textDocumentPages")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(ui.Untrack(ui.Current().Theme).Dark)))
 		draft := ui.NewSignal(selected.pages)
 		ui.TextInput(draft).Placeholder(tr("allPages")).Style(s.Width(100)).
 			Label(tr("textDocumentPages")).Disabled(w.busyBinding()).OnChange(func() {

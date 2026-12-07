@@ -16,7 +16,7 @@ import (
 
 func drawValueChanges(changes []compare.ValueChange) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	value := func(text *string) string {
 		if text == nil {
 			return tr("missing")
@@ -81,7 +81,7 @@ func drawXMLBlocks(blocks []compare.XMLViewBlock, height float32, kind string) {
 
 func (v *nativeReport) drawStructure(page *compare.PageChange) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	v.drawReportScroll(func() {
 		structure := page.PDFStructure
 		if structure == nil {
@@ -249,7 +249,7 @@ func fontStatusLabel(status string) (string, string) {
 
 func (v *nativeReport) drawFontChange(index int, font compare.PDFFontDiff) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	side := font.Side()
 	if side == nil {
 		return
@@ -384,7 +384,7 @@ func (v *nativeReport) filteredFilesTracked() []int {
 
 func (v *nativeReport) drawFiles() {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	v.drawReportScroll(func() {
 		reportSurfaceCard().Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
@@ -489,7 +489,7 @@ func fileKind(file reportFile) string {
 
 func (v *nativeReport) drawFileDetail(row reportFile) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	card := reportSurfaceCard().Key("file-detail")
 	if v.fileReveal {
 		v.fileReveal = false

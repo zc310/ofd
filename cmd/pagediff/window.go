@@ -164,7 +164,7 @@ func iconButton(button ui.Element, icon *ui.SVG, label string, disabled bool) ui
 
 func (w *window) headerAction[V ui.StringValue](button ui.Element, icon *ui.SVG, label V, disabled func() bool, primary bool, iconOnly ...bool) ui.Element {
 	c := ui.Current()
-	dark := c.Theme().Dark
+	dark := ui.Untrack(c.Theme).Dark
 	button = button.Label(label).Tooltip(label).Disabled(disabled)
 	if primary {
 		button.Style(s.Padding(6, 10))
@@ -218,6 +218,7 @@ func (w *window) fileChip(slot int, role string, busy bool, dark bool) {
 
 func (w *window) draw() {
 	c := ui.Current()
+	// 主题变化时重建整个界面；子视图读取主题快照无需单独订阅。
 	ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
 		ui.Themed(reportTheme(dark)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Show(w.showHistory, func() {
@@ -263,7 +264,7 @@ func (w *window) busyBinding() func() bool {
 
 func (w *window) drawMain() {
 	c := ui.Current()
-	dark := c.Theme().Dark
+	dark := ui.Untrack(c.Theme).Dark
 	responsive(func(compact bool) {
 		w.compact = compact
 		padding, gap := float32(18), float32(10)
@@ -430,10 +431,10 @@ func (w *window) drawImageDocumentOptions() {
 	page := ui.NewSignal(float64(selected.page))
 	dpi := ui.NewSignal(selected.dpi)
 	ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.Text(tr("documentPage")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(c.Theme().Dark)))
+		ui.Text(tr("documentPage")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(ui.Untrack(c.Theme).Dark)))
 		pageInput := ui.NumberInput(page, 1, 10000, 1).Key("document-page").
 			Style(s.Width(100)).Label(tr("documentPage")).Disabled(w.busyBinding())
-		ui.Text(tr("renderDPI")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(c.Theme().Dark)))
+		ui.Text(tr("renderDPI")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(ui.Untrack(c.Theme).Dark)))
 		dpiInput := ui.NumberInput(dpi, 10, 300, 1).Key("document-dpi").
 			Style(s.Width(160), s.NoShrink(true)).Label(tr("renderDPI")).Disabled(w.busyBinding())
 		apply := func() {

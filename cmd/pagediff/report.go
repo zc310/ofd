@@ -268,7 +268,7 @@ func (v *nativeReport) draw() {
 
 func reportSurfaceCard() ui.Element {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	padding, gap := float32(20), float32(12)
 	if compactReport() {
 		padding, gap = 12, 8
@@ -302,7 +302,7 @@ func disclosure(title string, expanded bool, draw func()) {
 
 func statusBadge(status, label string) {
 	c := ui.Current()
-	foreground, background := statusColors(c.Theme().Dark, status)
+	foreground, background := statusColors(ui.Untrack(c.Theme).Dark, status)
 	ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(foreground), s.Background(background), s.Padding(2, 8), s.Radius(6))
 }
 
@@ -572,7 +572,7 @@ func reportHasChanges(report *compare.Report) bool {
 
 func (v *nativeReport) drawMetrics() {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	result := v.comparison()
 	summary := result.Summary
 	type metric struct{ label, value string }
@@ -695,7 +695,7 @@ func (v *nativeReport) drawDirectories() {
 	if len(baseline) == 0 && len(target) == 0 {
 		return
 	}
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	reportSurfaceCard().Children(func() {
 		disclosure(tr("directories"), false, func() {
 			columns := []struct {
@@ -838,7 +838,7 @@ func (v *nativeReport) drawPageDirectory() {
 					if changedPage(page) && status == "unchanged" {
 						status = "modified"
 					}
-					foreground, background := statusColors(c.Theme().Dark, status)
+					foreground, background := statusColors(ui.Untrack(c.Theme).Dark, status)
 					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(foreground), s.NoShrink(true))
 					ui.Text(tr("beforePage", "page", numberLabel(page.Before))).Style(s.Width(140))
 					ui.Text("→").Style(s.TextColor(s.Palette.TextMuted))
@@ -1219,7 +1219,7 @@ func (v *nativeReport) pageText(page *compare.PageChange, side int) string {
 
 func diffSpans(spans []compare.TextSpan, side int) []ui.Span {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	deleteText, deleteFill, insertText, insertFill := diffColors(t.Dark)
 	out := make([]ui.Span, 0, len(spans)+1)
 	for _, span := range spans {
@@ -1268,7 +1268,7 @@ func (v *nativeReport) drawText(page *compare.PageChange) {
 
 func (v *nativeReport) drawTextPane(title string, number int, plain string, spans []compare.TextSpan, side int, coarse bool) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	ui.Column().Label(tr("textPane", "side", title)).Style(s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
 		Border), s.Radius(10)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(10, 14), s.Background(reportSurfaceAlt(t.Dark))).Children(func() {

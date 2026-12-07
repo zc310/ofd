@@ -106,7 +106,7 @@ func (view *pagePicture) setZoom(zoom float32) {
 func (view *pagePicture) draw(report *compare.Report, page *compare.PageChange, compact bool) {
 	c := ui.Current()
 	view.init()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	visual := page.Visual
 	if visual == nil {
 		reportSurfaceCard().Children(func() {
