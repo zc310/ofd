@@ -14,11 +14,11 @@ require (
 	github.com/beevik/etree v1.8.1
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
-	github.com/chromedp/cdproto v0.161.1
-	github.com/chromedp/chromedp v0.24.3
+	github.com/chromedp/cdproto v0.161.2
+	github.com/chromedp/chromedp v0.24.6
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.2
+	github.com/egoist/mygo v1.0.0-beta.4
 	github.com/emmansun/gmsm v0.45.5
 	github.com/go-text/typesetting v0.3.6-0.20261130183003-cf5d8b724510
 	github.com/goccy/go-json v0.12.0
@@ -51,13 +51,13 @@ require (
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/valyala/bytebufferpool v1.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
-	github.com/woozymasta/png v1.2.0
+	github.com/woozymasta/png v1.3.0
 	github.com/xuri/excelize/v2 v2.11.1
 	github.com/yuin/goldmark/v2 v2.1.16
-	go.etcd.io/bbolt v1.5.0
+	go.etcd.io/bbolt v1.5.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.60.0
-	golang.org/x/exp/shiny v0.0.0-20261204235906-32bfc6760be1
+	golang.org/x/exp/shiny v0.0.0-20261206190424-7640f1e0f9bf
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
