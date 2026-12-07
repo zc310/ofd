@@ -65,13 +65,13 @@
   </section>
   {{with .Environment}}<section>
     <details class="render-environment"><summary>{{msg "environment"}}</summary>
-      <p>{{msg "platform"}}: {{.Platform}} · Go: {{.GoVersion}}</p>
+      <p>{{msg "platform"}}: {{if .OSVersion}}{{.OSVersion}} · {{end}}{{.Platform}} · Go: {{.GoVersion}}</p>
       {{if .BuildRevision}}<p>{{msg "programBuildRevision"}}：<code>{{.BuildRevision}}</code></p>{{end}}
       {{if ne .BuildModified nil}}<p>{{msg "programBuildModified"}}：{{if boolValue .BuildModified}}{{msg "true"}}{{else}}{{msg "false"}}{{end}}</p>{{end}}
-      {{range $format,$renderer := .Renderers}}<p>{{$format}} {{msg "renderer"}}: {{diagnostic $renderer}}</p>{{end}}
+      {{if .Renderers}}<h3>{{msg "renderer"}}</h3><ul>{{range $format,$renderer := .Renderers}}<li>{{$format}}：{{diagnostic $renderer}}</li>{{end}}</ul>{{end}}
       {{if not $.Options.Visual}}<p>{{msg "visualDisabled"}}</p>{{end}}
-      {{range $tool,$version := .Tools}}<p>{{$tool}}：{{$version}}</p>{{end}}
-       {{if or (not $.Image) $.Image.DocumentInput}}<p>{{msg "fontSource"}}: {{.Fonts.Source}} · {{if eq .Fonts.Status "available"}}{{msg "availableFonts" "count" (len .Fonts.Catalog)}}{{else}}{{msg "fontsUnavailable"}}{{end}}</p>
+      {{if .Tools}}<h3>{{msg "tool"}}</h3><ul>{{range $tool,$version := .Tools}}<li>{{$tool}}：{{$version}}</li>{{end}}</ul>{{end}}
+       {{if or (not $.Image) $.Image.DocumentInput}}<h3>{{msg "fontEnvironment"}}</h3><p>{{msg "fontSource"}}: {{.Fonts.Source}} · {{if eq .Fonts.Status "available"}}{{msg "availableFonts" "count" (len .Fonts.Catalog)}}{{else}}{{msg "fontsUnavailable"}}{{end}}</p>
       {{if .Fonts.CatalogSHA256}}<p>{{msg "fontListHash"}}: <code>{{.Fonts.CatalogSHA256}}</code></p>{{end}}
       <p class="muted">{{diagnostic .Fonts.Note}}</p>
       {{with .Fonts.Catalog}}<details class="font-catalog"><summary>{{msg "fontList"}}</summary>

@@ -578,5 +578,8 @@
   "coverageTarget": "目標",
   "loadGTK": "載入 GTK 3",
   "setDesktopIdentity": "設定桌面識別 {name}",
-  "readHistory": "讀取歷史記錄"
+  "readHistory": "讀取歷史記錄",
+  "fontEnvironment": "字型環境",
+  "fontWindowsNote": "清單與 SHA-256 來自 Windows 字型登錄檔，只涵蓋已安裝字型的名稱，不包含字型檔案位元組、匹配設定或本次實際使用記錄。OFD 另有內建字型匹配與回退；內嵌字型由輸入快照固定。",
+  "fontWindowsFailed": "讀取 Windows 字型登錄檔失敗；字型環境不可用。"
 }

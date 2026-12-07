@@ -120,6 +120,9 @@ func TestUnavailableFontCatalogDoesNotPreventComparison(t *testing.T) {
 		{name: "malformed", body: "printf 'invalid record\\n'"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "missing" && runtime.GOOS == "windows" {
+				t.Skip("Windows 从字体注册表获取字体清单，不依赖 fc-list")
+			}
 			if tc.body == "" {
 				t.Setenv("PATH", t.TempDir())
 			} else {
@@ -142,6 +145,35 @@ func TestUnavailableFontCatalogDoesNotPreventComparison(t *testing.T) {
 				t.Fatal("字体目录不可用未在报告中说明")
 			}
 		})
+	}
+}
+
+func TestWindowsVersionAndFontNames(t *testing.T) {
+	for _, tc := range []struct {
+		major, minor, build uint32
+		want                string
+	}{
+		{10, 0, 19045, "Windows 10 · 10.0.19045"},
+		{10, 0, 22631, "Windows 11 · 10.0.22631"},
+		{6, 1, 7601, "Windows 6.1 · 6.1.7601"},
+	} {
+		if got := windowsVersionLabel(tc.major, tc.minor, tc.build); got != tc.want {
+			t.Errorf("Windows 版本 %d.%d.%d 显示为 %q，预期 %q", tc.major, tc.minor, tc.build, got, tc.want)
+		}
+	}
+	for _, tc := range []struct{ name, family, style string }{
+		{"Arial (TrueType)", "Arial", ""},
+		{"Arial Bold (TrueType)", "Arial", "Bold"},
+		{"Arial Bold Italic (TrueType)", "Arial", "Bold Italic"},
+		{"Segoe UI Semibold (TrueType)", "Segoe UI", "Semibold"},
+		{"Microsoft YaHei UI (TrueType)", "Microsoft YaHei UI", ""},
+		{"Arial Narrow (TrueType)", "Arial Narrow", ""},
+		{"Yu Gothic UI Light (OpenType)", "Yu Gothic UI", "Light"},
+	} {
+		family, style := splitWindowsFontName(tc.name)
+		if family != tc.family || style != tc.style {
+			t.Errorf("%q 拆分为 %q / %q，预期 %q / %q", tc.name, family, style, tc.family, tc.style)
+		}
 	}
 }
 

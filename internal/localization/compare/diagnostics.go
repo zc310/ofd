@@ -7,6 +7,7 @@ import "strings"
 func Diagnostic(locale, text string) string {
 	for _, id := range []string{
 		"fontNotCollected", "fontCommandFailed", "fontInvalidList", "fontCatalogNote",
+		"fontWindowsNote", "fontWindowsFailed",
 		"xmlAnalysisUnavailable", "xmlSourceTooLarge", "xmlOneSideOnly", "xmlAnalysisTooLarge",
 		"visualCoverage", "visualStructureCoverage",
 		"imageDocumentOptionsError",

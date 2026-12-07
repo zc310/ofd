@@ -59,7 +59,7 @@ report, err := compare.DocumentPair(ctx, "reference.png", "actual.pdf",
     &compare.DocumentPairOptions{DocumentPage: 2, DPI: 144, PDFBackend: "pdfium"})
 ```
 
-图片同样先复制快照，`Input.Size` 和 `SHA256` 对应实际复制的原始字节，结束或失败后清理。单份最多 512 MiB，单张和配对图像共同覆盖范围最多 1000 万像素，累计最多 10 亿像素，预览和报告预算与文档共用。像素尺寸在解码前检查；差异区域按单像素八邻域聚合，最多展示 200 处。`Environment` 记录平台、Go 及标准库解码器版本；两张原始图片之间的比较将字体标为不适用。图片进度包含 `snapshot`、`inspect` 和 `compare` 阶段，混合比较还会发送文档 `render` 事件，取消保留标准上下文错误的可识别性。
+图片同样先复制快照，`Input.Size` 和 `SHA256` 对应实际复制的原始字节，结束或失败后清理。单份最多 512 MiB，单张和配对图像共同覆盖范围最多 1000 万像素，累计最多 10 亿像素，预览和报告预算与文档共用。像素尺寸在解码前检查；差异区域按单像素八邻域聚合，最多展示 200 处。`Environment` 记录平台、具体系统版本、Go 及标准库解码器版本；两张原始图片之间的比较将字体标为不适用。图片进度包含 `snapshot`、`inspect` 和 `compare` 阶段，混合比较还会发送文档 `render` 事件，取消保留标准上下文错误的可识别性。
 
 `Files` 接受两份或多份本地 OFD 路径，每个目标与选定基准比较。输入只读，每份输入先复制到系统临时目录中的独立快照，文字、包内文件摘要、XML 和渲染均读取同一份副本。`Input.Name` 保留原始路径，`Size` 和 `SHA256` 对应实际复制的字节；快照完成后的源文件覆盖或替换不影响本次读取。成功、失败或取消后均释放解析器和渲染字体资源并删除快照；逐个处理目标，最多同时保留基准和一个目标快照。单份原始 OFD 限制为 512 MiB，复制过程支持取消。
 
@@ -83,9 +83,9 @@ return compare.WriteReport(writer, report, "html")
 
 `Report.Inputs` 包含完整目录／文件清单、SHA-256、页面记录和元数据。`Options.Pages` 使用 `1-3,5` 格式，在各输入中独立选择从 1 开始的全局页码，先选页再匹配。`ParsePageRanges` 可在打开输入前校验并合并区间，不将大范围展开为逐页列表。未选中的 `Page.Selected` 为 false，只保留原始页码和文档体序号，不加载该页内容，文字、尺寸和内容摘要留空。某份输入没有选中任何页面时返回错误。
 
-三类比较均填充 `Report.Environment`（JSON `environment`），记录平台、Go 版本、构建提交及是否含未提交修改（构建信息可用时），以及实际启用的 OFD 内置 canvas、Poppler 或 PDFium 渲染器版本。`tools` 包含实际使用的 PDF 后端实现版本和可获取的 Fontconfig 版本；未启用画面时 `renderers` 为空。
+三类比较均填充 `Report.Environment`（JSON `environment`），记录平台、具体系统版本（`os_version`，如 Windows 11 的版本号、macOS 产品版本或 Linux 发行版名称）、Go 版本、构建提交及是否含未提交修改（构建信息可用时），以及实际启用的 OFD 内置 canvas、Poppler 或 PDFium 渲染器版本。`tools` 包含实际使用的 PDF 后端实现版本和可获取的 Fontconfig 版本；未启用画面时 `renderers` 为空。
 
-`environment.fonts` 的 `catalog` 列出 Fontconfig 可见的字体家族与样式，按原始的 `家族<TAB>样式` 排序；`catalog_sha256` 对这些行以换行连接（无末尾换行）后计算摘要。清单不包含本机字体路径或字体数据，既有 `pdf.font_catalog_sha256` 与它保持一致。`fc-list` 缺失、失败、返回空清单或输出超过 8 MiB 时，`status` 为 `unavailable` 并附原因，比较仍可继续；取消仍返回上下文错误。环境数据与字体清单计入报告预算。
+`environment.fonts` 的 `catalog` 列出系统可见的字体家族与样式，按原始的 `家族<TAB>样式` 排序：有 Fontconfig 时来自 `fc-list`，Windows 没有 Fontconfig 时来自字体注册表（`source` 为 `windows-registry`，显示名为样式拆分后的家族与样式）；`catalog_sha256` 对这些行以换行连接（无末尾换行）后计算摘要。清单不包含本机字体路径或字体数据，既有 `pdf.font_catalog_sha256` 与它保持一致。`fc-list` 缺失且系统没有其他字体来源、失败、返回空清单或输出超过 8 MiB 时，`status` 为 `unavailable` 并附原因，比较仍可继续；取消仍返回上下文错误。环境数据与字体清单计入报告预算。
 
 HTML 的“渲染环境”及其下“可用字体清单”可离线展开；文本、Markdown 和 JSON 同样保存完整环境。清单是可用字体目录，不是逐页的实际使用记录；摘要不覆盖字体文件字节和匹配配置，OFD 也有自己的字体匹配与回退。复现时需保留输入快照、构建和比较参数，并固定字体文件及配置；文档内嵌字体由输入快照固定。
 

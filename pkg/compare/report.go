@@ -166,21 +166,31 @@ func (v reportView) writeText(w io.Writer) error {
 		}
 	}
 	if env := r.Environment; env != nil {
-		fmt.Fprintf(&b, "\n渲染环境\n平台：%s；Go：%s\n", env.Platform, env.GoVersion)
+		fmt.Fprintf(&b, "\n渲染环境\n平台：%s", env.Platform)
+		if env.OSVersion != "" {
+			fmt.Fprintf(&b, "（%s）", env.OSVersion)
+		}
+		fmt.Fprintf(&b, "；Go：%s\n", env.GoVersion)
 		if env.BuildRevision != "" {
 			fmt.Fprintf(&b, "程序构建提交：%s\n", env.BuildRevision)
 		}
 		if env.BuildModified != nil {
 			fmt.Fprintf(&b, "程序构建含未提交修改：%v\n", *env.BuildModified)
 		}
-		for _, format := range slices.Sorted(maps.Keys(env.Renderers)) {
-			fmt.Fprintf(&b, "%s 渲染器：%s\n", format, env.Renderers[format])
+		if len(env.Renderers) > 0 {
+			fmt.Fprintln(&b, "渲染器：")
+			for _, format := range slices.Sorted(maps.Keys(env.Renderers)) {
+				fmt.Fprintf(&b, "  %s：%s\n", format, env.Renderers[format])
+			}
 		}
 		if !r.Options.Visual {
 			fmt.Fprintln(&b, "未启用画面渲染。")
 		}
-		for _, tool := range slices.Sorted(maps.Keys(env.Tools)) {
-			fmt.Fprintf(&b, "工具 %s：%s\n", tool, env.Tools[tool])
+		if len(env.Tools) > 0 {
+			fmt.Fprintln(&b, "工具：")
+			for _, tool := range slices.Sorted(maps.Keys(env.Tools)) {
+				fmt.Fprintf(&b, "  %s：%s\n", tool, env.Tools[tool])
+			}
 		}
 		if r.Image == nil || r.Image.DocumentInput != 0 {
 			fmt.Fprintf(&b, "字体来源：%s；状态：%s；可用字体：%d\n", env.Fonts.Source, env.Fonts.Status, len(env.Fonts.Catalog))
