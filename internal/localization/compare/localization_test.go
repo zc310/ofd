@@ -1,6 +1,7 @@
 package comparelocalization
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"reflect"
@@ -25,6 +26,43 @@ func TestLocalizersKeepLanguagePreferencesIndependent(t *testing.T) {
 	}
 	if got := chinese.Message("compare.page_match.heading", nil); got != "页面配对" {
 		t.Fatalf("Chinese message = %q", got)
+	}
+}
+
+func TestCatalogsDoNotRepeatKeys(t *testing.T) {
+	for _, name := range []string{"zh-Hans", "zh-Hant", "en"} {
+		t.Run(name, func(t *testing.T) {
+			data, err := localeFiles.ReadFile("locales/" + name + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoder := json.NewDecoder(bytes.NewReader(data))
+			if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+				t.Fatalf("读取对象起始: %v, %v", token, err)
+			}
+			seen := map[string]bool{}
+			for decoder.More() {
+				token, err := decoder.Token()
+				if err != nil {
+					t.Fatal(err)
+				}
+				key, ok := token.(string)
+				if !ok {
+					t.Fatalf("键不是字符串: %v", token)
+				}
+				if seen[key] {
+					t.Fatalf("消息键 %q 重复；后一个值会覆盖前一个", key)
+				}
+				seen[key] = true
+				var value json.RawMessage
+				if err := decoder.Decode(&value); err != nil {
+					t.Fatalf("消息 %s: %v", key, err)
+				}
+			}
+			if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
+				t.Fatalf("读取对象结尾: %v, %v", token, err)
+			}
+		})
 	}
 }
 

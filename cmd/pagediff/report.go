@@ -406,6 +406,7 @@ func (v *nativeReport) drawOverview(c *ui.Context) {
 		if structure := result.PDFStructure; structure != nil {
 			reportCareNote(c, tr("structureSummary", "bytes", yesNo(structure.FileBytesEqual),
 				"structure", yesNo(structure.Equal), "pages", structure.ChangedPages))
+			v.drawFontList(c, structure)
 		}
 		for _, warning := range result.CoverageWarnings {
 			ui.Text(c, diagnostic(warning)).Wrap().TextColor(c.Theme().Warning).

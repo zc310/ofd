@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -234,6 +235,75 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 		if structure.Truncated {
 			ui.Text(c, tr("structureTruncated")).TextColor(t.Warning)
 		}
+	})
+}
+
+// fontStatusLabel 返回字体差异状态徽章用的状态值和文字。
+func fontStatusLabel(status string) (string, string) {
+	switch status {
+	case "added":
+		return status, tr("added")
+	case "removed":
+		return status, tr("removed")
+	case "modified":
+		return status, tr("modified")
+	default:
+		return "unchanged", tr("unchanged")
+	}
+}
+
+func (v *nativeReport) drawFontChange(c *ui.Context, index int, font compare.PDFFontDiff) {
+	t := c.Theme()
+	side := font.Side()
+	if side == nil {
+		return
+	}
+	status, label := fontStatusLabel(font.Status)
+	title := side.Name
+	if side.SubsetTag != "" {
+		title += " · " + side.SubsetTag
+	}
+	ui.Column(c).Key(fmt.Sprintf("font:%d", index)).Gap(4).Padding(10).
+		Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
+			statusBadge(c, status, label)
+			ui.Text(c, title).Bold().Wrap()
+			ui.Row(c).Grow(1)
+			if side.Embedded {
+				ui.Text(c, tr("fontFileInfo", "kind", side.FileKind, "bytes", side.FileBytes, "hash", shortHash(side.FileSHA256))).
+					Font("monospace").FontSize(12).TextColor(t.TextMuted).Wrap()
+			} else {
+				ui.Text(c, tr("fontNotEmbedded")).Font("monospace").FontSize(12).TextColor(t.TextMuted)
+			}
+		})
+		if len(side.Refs) > 0 || len(side.Pages) > 0 {
+			refs := strings.Join(side.Refs, ", ")
+			pages := make([]string, 0, len(side.Pages))
+			for _, page := range side.Pages {
+				pages = append(pages, strconv.Itoa(page))
+			}
+			selectable(c, tr("fontReferences", "refs", refs, "pages", strings.Join(pages, ", ")))
+		}
+		if len(font.Changes) > 0 {
+			drawValueChanges(c, font.Changes)
+		}
+	})
+}
+
+// drawFontList 在概览中展示整份文档的字体清单；字体不随页变化，避免每页重复。
+func (v *nativeReport) drawFontList(c *ui.Context, result *compare.PDFStructureResult) {
+	if result == nil || len(result.Fonts) == 0 || result.DetailsHidden {
+		return
+	}
+	reportSurfaceCard(c).Children(func() {
+		disclosure(c, tr("pdfFontList")+" · "+tr("fontSummary", "total", len(result.Fonts), "changed", result.FontChanges), false, func() {
+			for i, font := range result.Fonts {
+				v.drawFontChange(c, i, font)
+			}
+			if result.FontsTruncated {
+				ui.Text(c, tr("fontTruncated")).TextColor(c.Theme().Warning)
+			}
+		})
 	})
 }
 

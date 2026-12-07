@@ -195,6 +195,19 @@ func compareSnapshots(ctx context.Context, base, target *snapshot, options Optio
 		c.Equal = false
 	}
 	if c.PDFStructure != nil {
+		fonts, changes, truncated := comparePDFFonts(base.pdf.fonts, target.pdf.fonts)
+		c.PDFStructure.FontChanges = changes
+		if c.PDFStructure.DetailsHidden {
+			// 忽略区域隐藏结构明细时，字体清单同样不写入报告；结论仍按字体变化判定。
+			c.PDFStructure.Fonts = nil
+			c.PDFStructure.FontsTruncated = false
+		} else {
+			c.PDFStructure.Fonts = fonts
+			c.PDFStructure.FontsTruncated = truncated
+		}
+		if changes > 0 {
+			c.PDFStructure.Equal = false
+		}
 		c.PDFStructure.sourceIDs = nil
 		c.PDFStructure.changeIDs = nil
 		c.AllChecksEqual = new(c.Equal && c.PDFStructure.Equal)

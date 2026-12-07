@@ -21,7 +21,9 @@ report, err = compare.DocumentPair(ctx, "manuscript.txt", "published.pdf",
     &compare.DocumentPairOptions{PDFBackend: "pdfium", TextMode: "content", TextPages: "2-3"})
 ```
 
-`compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，默认以 144 DPI 整篇按页序比较，可用 `DPI` 指定 10–300。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令与资源。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
+`compare.DocumentPair(ctx, baseline, target, options)` 按 `.ofd` 和 `.pdf` 扩展名选择引擎，默认以 144 DPI 整篇按页序比较，可用 `DPI` 指定 10–300。两侧格式可互换。跨格式报告的 `cross_format` 为 `true`，相同判定覆盖页序、提取文字、可见尺寸（容差 0.001 mm）和像素。两份 OFD 另查包内文件与 XML，两份 PDF 另查绘图指令、资源与字体清单。`options` 可传 `nil`；用 `&compare.DocumentPairOptions{PDFBackend: "pdfium", OnProgress: progress}` 选择 PDFium 并接收进度。结果可直接交给 `WriteReport` 导出。
+
+PDF 结构结果的 `fonts` 列出本次所选页面资源中的全部字体（含未被操作符引用）、批注外观字体（含状态子字典）、以及这些作用域内 Form XObject 和平铺图案的资源字体，按规范化名称和内嵌程序摘要配对。`PDFFont` 的 `name` 是剥离子集前缀后的 `BaseFont`，`subset_tag` 单独保存六位大写字母前缀；`embedded`、`file_kind`（`FontFile`/`FontFile2`/`FontFile3`）、`file_bytes` 与 `file_sha256` 描述解码后的内嵌程序，`stored_bytes`、`refs` 和 `pages` 仅作展示。内嵌程序字节相同即视为同一字体，允许名称或子集前缀变化并记为修改；未内嵌的同名与同序字体按顺序配对。`PDFFontDiff.status` 为 `added`、`removed`、`modified` 或 `unchanged`，`changes` 使用 `/Name`、`/SubsetTag`、`/Type`、`/Embedded`、`/FileKind`、`/FileBytes`、`/FileSHA256`、`/FileError` 路径；非 `unchanged` 条目计入 `font_changes` 并让结构不同。列表最多保留 200 项，超出时 `fonts_truncated` 为 `true`，`font_changes` 仍统计全部变化。忽略区域只隐藏明细：`fonts` 和 `fonts_truncated` 不写入报告，`font_changes` 与结构结论仍保留。批注外观自身的绘图指令不参与比较，Type3 字形过程和 AcroForm 默认资源不在本期范围。
 
 `DocumentPairOptions.PageSelection` 非空时启用文档局部比较：
 

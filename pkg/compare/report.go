@@ -223,6 +223,7 @@ func (v reportView) writeText(w io.Writer) error {
 		for _, warning := range c.CoverageWarnings {
 			fmt.Fprintf(&b, "比较范围提示：%s\n", warning)
 		}
+		localizer := v.localizer
 		if v := c.PDFStructure; v != nil {
 			fmt.Fprintf(&b, "PDF 结构相同：%v，结构变化 %d 页，文件字节相同：%v，全部检查相同：%v\n", v.Equal, v.ChangedPages, v.FileBytesEqual, c.Equal && v.Equal)
 			if f := v.CreationDateOnly; f != nil {
@@ -230,6 +231,37 @@ func (v reportView) writeText(w io.Writer) error {
 			}
 			if v.DetailsHidden {
 				fmt.Fprintln(&b, "结构按整页比较，可能包含框内差异。已隐藏结构明细。")
+			}
+			if len(v.Fonts) > 0 && !v.DetailsHidden {
+				fmt.Fprintf(&b, "%s：%s\n", localizer.Message("pdfFontList", nil),
+					localizer.Message("fontSummary", map[string]string{"total": strconv.Itoa(len(v.Fonts)), "changed": strconv.Itoa(v.FontChanges)}))
+				for _, font := range v.Fonts {
+					side := font.Side()
+					if side == nil {
+						continue
+					}
+					name := side.Name
+					if side.SubsetTag != "" {
+						name += " · " + side.SubsetTag
+					}
+					fmt.Fprintf(&b, "  [%s] %s", localizer.Message(fontStatusKey(font.Status), nil), name)
+					if side.Embedded {
+						fmt.Fprintf(&b, " %s", localizer.Message("fontFileInfo", map[string]string{
+							"kind":  side.FileKind,
+							"bytes": strconv.Itoa(side.FileBytes),
+							"hash":  side.FileSHA256,
+						}))
+					} else {
+						fmt.Fprintf(&b, " %s", localizer.Message("fontNotEmbedded", nil))
+					}
+					fmt.Fprintln(&b)
+					for _, change := range font.Changes {
+						fmt.Fprintf(&b, "    %s: %s → %s\n", change.Path, quoted(change.Before), quoted(change.After))
+					}
+				}
+				if v.FontsTruncated {
+					fmt.Fprintln(&b, localizer.Message("fontTruncated", nil))
+				}
 			}
 		}
 		if r.HasPackageComparison() {
@@ -556,6 +588,19 @@ func (v reportView) writeHTML(w io.Writer) error {
 				id = "xmlUnavailable"
 			}
 			return message(id)
+		},
+		"fontSide": func(diff PDFFontDiff) *PDFFont { return diff.Side() },
+		"fontStatus": func(status string) string {
+			switch status {
+			case "added":
+				return message("added")
+			case "removed":
+				return message("removed")
+			case "modified":
+				return message("modified")
+			default:
+				return message("unchanged")
+			}
 		},
 		"matchDescription": v.pageMatchDescription,
 		"selectedNumbers": func(input Input) string {

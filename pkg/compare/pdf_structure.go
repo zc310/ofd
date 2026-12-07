@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -25,10 +26,41 @@ type PDFStructureResult struct {
 	sourceIDs        map[string]int
 	ResourceChanges  []PDFResourceChange `json:"resource_changes,omitempty"`
 	changeIDs        map[resourceChangeKey]int
-	Equal            bool `json:"equal"`
-	FileBytesEqual   bool `json:"file_bytes_equal"`
-	ChangedPages     int  `json:"changed_pages"`
-	DetailsHidden    bool `json:"details_hidden,omitempty"`
+	// Fonts 是按状态和名称排序的字体配对结果，未变化字体也会列出。
+	Fonts []PDFFontDiff `json:"fonts,omitempty"`
+	// FontChanges 是修改、新增和删除的字体数量，不受 Fonts 展示上限影响。
+	FontChanges int `json:"font_changes,omitempty"`
+	// FontsTruncated 表示 Fonts 因展示上限省略了条目。
+	FontsTruncated bool `json:"fonts_truncated,omitempty"`
+	Equal          bool `json:"equal"`
+	FileBytesEqual bool `json:"file_bytes_equal"`
+	ChangedPages   int  `json:"changed_pages"`
+	DetailsHidden  bool `json:"details_hidden,omitempty"`
+}
+
+// PDFFont 描述文档中一份字体资源及其内嵌程序信息。
+// Name 是去掉六位大写字母子集前缀后的 BaseFont；SubsetTag 单独保存前缀。
+type PDFFont struct {
+	Name        string   `json:"name"`
+	SubsetTag   string   `json:"subset_tag,omitempty"`
+	Type        string   `json:"type,omitempty"`
+	Embedded    bool     `json:"embedded"`
+	FileKind    string   `json:"file_kind,omitempty"`
+	FileBytes   int      `json:"file_bytes,omitempty"`
+	FileSHA256  string   `json:"file_sha256,omitempty"`
+	StoredBytes int      `json:"stored_bytes,omitempty"`
+	FileError   string   `json:"file_error,omitempty"`
+	Refs        []string `json:"refs,omitempty"`
+	Pages       []int    `json:"pages,omitempty"`
+}
+
+// PDFFontDiff 是一份字体在两侧的配对结果。
+// Status 为 added、removed、modified 或 unchanged；Refs 与 Pages 只作展示。
+type PDFFontDiff struct {
+	Status  string        `json:"status"`
+	Before  *PDFFont      `json:"before,omitempty"`
+	After   *PDFFont      `json:"after,omitempty"`
+	Changes []ValueChange `json:"changes,omitempty"`
 }
 
 // PDFStructurePage 的字段路径以页或 Form 的有效资源作用域为起点。
@@ -103,14 +135,17 @@ type structurePage struct {
 }
 
 type structureReader struct {
-	ctx      context.Context //nolint:containedctx // 仅在本次同步遍历期间与解析预算共同传递。
-	doc      *model.Context
-	page     *structurePage
-	hide     bool
-	active   map[types.IndirectRef]bool
-	nodes    int
-	budget   byteBudget
-	payloads map[types.IndirectRef]structurePayload
+	ctx         context.Context //nolint:containedctx // 仅在本次同步遍历期间与解析预算共同传递。
+	doc         *model.Context
+	page        *structurePage
+	currentPage int
+	hide        bool
+	active      map[types.IndirectRef]bool
+	fonts       map[string]*PDFFont
+	fontStreams map[types.IndirectRef]int
+	nodes       int
+	budget      byteBudget
+	payloads    map[types.IndirectRef]structurePayload
 }
 
 // 流摘要按原对象复用，Form 的指令仍在每次引用的资源作用域中解释。
@@ -120,30 +155,30 @@ type structurePayload struct {
 	content []byte
 }
 
-func readPDFStructure(ctx context.Context, s *snapshot) (map[int]*structurePage, error) {
+func readPDFStructure(ctx context.Context, s *snapshot) (map[int]*structurePage, []PDFFont, error) {
 	file, err := os.Open(s.pdf.filename)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer file.Close()
 	conf, err := pdfStructureConfiguration(s.pdf.options)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	doc, err := api.ReadContext(ctx, file, conf)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := doc.EnsurePageCount(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if doc.PageCount != s.pdf.pageCount {
-		return nil, fmt.Errorf("%w: PDF 文档检查与结构分析的页数不一致", errPDFInput)
+		return nil, nil, fmt.Errorf("%w: PDF 文档检查与结构分析的页数不一致", errPDFInput)
 	}
 	if len(s.pdf.options.IgnoreRegions) == 0 {
 		s.pdf.creationDate = locateCreationDate(file, doc)
 	}
-	r := structureReader{ctx: ctx, doc: doc, active: map[types.IndirectRef]bool{}, payloads: map[types.IndirectRef]structurePayload{}, hide: len(s.pdf.options.IgnoreRegions) > 0, budget: byteBudget{remaining: 512 << 20, label: "PDF 结构分析"}}
+	r := structureReader{ctx: ctx, doc: doc, active: map[types.IndirectRef]bool{}, fonts: map[string]*PDFFont{}, fontStreams: map[types.IndirectRef]int{}, payloads: map[types.IndirectRef]structurePayload{}, hide: len(s.pdf.options.IgnoreRegions) > 0, budget: byteBudget{remaining: 512 << 20, label: "PDF 结构分析"}}
 	pages := map[int]*structurePage{}
 	for _, p := range s.input.Pages {
 		if !p.Selected {
@@ -152,11 +187,26 @@ func readPDFStructure(ctx context.Context, s *snapshot) (map[int]*structurePage,
 		s.pdf.progress("structure", p.Number)
 		page, err := r.readPage(p.Number)
 		if err != nil {
-			return nil, fmt.Errorf("第 %d 页: %w", p.Number, err)
+			return nil, nil, fmt.Errorf("第 %d 页: %w", p.Number, err)
 		}
 		pages[p.Number] = page
 	}
-	return pages, ctx.Err()
+	fonts := make([]PDFFont, 0, len(r.fonts))
+	for _, font := range r.fonts {
+		slices.Sort(font.Refs)
+		slices.Sort(font.Pages)
+		fonts = append(fonts, *font)
+	}
+	slices.SortFunc(fonts, func(a, b PDFFont) int {
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.SubsetTag, b.SubsetTag); c != 0 {
+			return c
+		}
+		return slices.Compare(a.Refs, b.Refs)
+	})
+	return pages, fonts, ctx.Err()
 }
 
 func pdfStructureConfiguration(options PDFOptions) (*model.Configuration, error) {
@@ -185,6 +235,7 @@ func (r *structureReader) readPage(n int) (*structurePage, error) {
 	if crop == nil {
 		crop = attrs.MediaBox
 	}
+	r.currentPage = n
 	r.page = &structurePage{fields: map[string]string{}, labels: map[string]string{}, refs: map[string]string{}, lines: map[string][]string{}, truncated: map[string]bool{}}
 	unit := d["UserUnit"]
 	if unit == nil {
@@ -223,8 +274,13 @@ func (r *structureReader) readPage(n int) (*structurePage, error) {
 		}
 		content = append(content, payload.content...)
 	}
-	err = r.program("", content, attrs.Resources, 0)
-	return r.page, err
+	if err := r.program("", content, attrs.Resources, 0); err != nil {
+		return nil, err
+	}
+	if err := r.collectFonts(d, attrs.Resources); err != nil {
+		return nil, err
+	}
+	return r.page, nil
 }
 
 func (r *structureReader) payload(sd *types.StreamDict) ([]byte, error) {
@@ -435,6 +491,310 @@ func (r *structureReader) stream(path string, obj types.Object, sd *types.Stream
 		r.page.fields[path+"/@data"] = fmt.Sprintf("%s %d B sha256 %s", basis, payload.source.PayloadBytes, payload.digest)
 	}
 	return r.dictionary(path, d, res, depth)
+}
+
+// collectFonts 收集页面资源中的全部字体（含未引用）、批注外观字体及
+// 资源作用域内 Form XObject、平铺图案的字体。
+func (r *structureReader) collectFonts(d types.Dict, res types.Dict) error {
+	if err := r.resourceFonts("/Resources", res, 0); err != nil {
+		return err
+	}
+	return r.annotationFonts(d["Annots"])
+}
+
+// resourceFonts 遍历一个资源字典的字体，并递归进入 Form XObject 与平铺图案。
+func (r *structureReader) resourceFonts(root string, res types.Dict, depth int) error {
+	if depth > 64 {
+		return nil
+	}
+	if err := r.fontResources(root, res["Font"]); err != nil {
+		return err
+	}
+	if err := r.xobjectFonts(root, res, depth); err != nil {
+		return err
+	}
+	return r.patternFonts(root, res, depth)
+}
+
+// fontStreamVisited 标记本页已遍历的资源流，避免同一 Form 或图案重复递归；
+// 其他页面再次引用时仍需遍历，以便记录字体出现的页码。
+func (r *structureReader) fontStreamVisited(obj types.Object) bool {
+	ref, ok := obj.(types.IndirectRef)
+	if !ok {
+		return false
+	}
+	if page, seen := r.fontStreams[ref]; seen && page == r.currentPage {
+		return true
+	}
+	r.fontStreams[ref] = r.currentPage
+	return false
+}
+
+// xobjectFonts 递归遍历 Form XObject 的资源字体。
+func (r *structureReader) xobjectFonts(root string, res types.Dict, depth int) error {
+	xobjects, err := r.doc.DereferenceDict(res["XObject"])
+	if err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(xobjects)) {
+		obj := xobjects[key]
+		if r.fontStreamVisited(obj) {
+			continue
+		}
+		sd, _, err := r.doc.DereferenceStreamDict(obj)
+		if err != nil || sd == nil {
+			continue
+		}
+		if pdfNameValue(sd.Dict["Subtype"]) != "Form" {
+			continue
+		}
+		formRes, err := r.doc.DereferenceDict(sd.Dict["Resources"])
+		if err != nil {
+			return err
+		}
+		scope := fmt.Sprintf("%s/XObject/%s/Resources", root, types.EncodeName(key))
+		if err := r.resourceFonts(scope, formRes, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// patternFonts 遍历平铺图案流自身的资源；着色图案没有资源字典。
+func (r *structureReader) patternFonts(root string, res types.Dict, depth int) error {
+	patterns, err := r.doc.DereferenceDict(res["Pattern"])
+	if err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(patterns)) {
+		obj := patterns[key]
+		if r.fontStreamVisited(obj) {
+			continue
+		}
+		sd, _, err := r.doc.DereferenceStreamDict(obj)
+		if err != nil || sd == nil {
+			continue
+		}
+		patternType, err := r.doc.DereferenceInteger(sd.Dict["PatternType"])
+		if err != nil || patternType == nil || *patternType != 1 {
+			continue
+		}
+		patternRes, err := r.doc.DereferenceDict(sd.Dict["Resources"])
+		if err != nil {
+			return err
+		}
+		scope := fmt.Sprintf("%s/Pattern/%s/Resources", root, types.EncodeName(key))
+		if err := r.resourceFonts(scope, patternRes, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fontResources 遍历一个 Font 资源字典的全部条目并登记字体。
+func (r *structureReader) fontResources(root string, obj types.Object) error {
+	group, err := r.doc.DereferenceDict(obj)
+	if err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(group)) {
+		path := fmt.Sprintf("%s/Font/%s", root, types.EncodeName(key))
+		if err := r.budget.take(int64(len(path)) + 64); err != nil {
+			return err
+		}
+		if err := r.font(path, group[key]); err != nil {
+			if r.ctx.Err() != nil || errors.Is(err, errPDFLimit) {
+				return err
+			}
+			// 未引用字体的对象结构损坏时跳过该项，不阻断整份文档的结构分析。
+			continue
+		}
+	}
+	return nil
+}
+
+// font 登记单个字体对象。内嵌程序按解码字节记录摘要；
+// 未引用的损坏字体只记 FileError，不阻断整份结构分析。
+func (r *structureReader) font(path string, obj types.Object) error {
+	v, err := r.doc.Dereference(obj)
+	if err != nil {
+		return err
+	}
+	d, ok := v.(types.Dict)
+	if !ok {
+		return nil
+	}
+	ref := ""
+	if indirect, ok := obj.(types.IndirectRef); ok {
+		ref = indirect.PDFString()
+	}
+	key := "path:" + path
+	if ref != "" {
+		key = "ref:" + ref
+	} else if r.currentPage > 0 {
+		// 直接字体没有对象编号，同一资源路径出现在不同页面时不能合并。
+		key = "page:" + strconv.Itoa(r.currentPage) + ":" + key
+	}
+	font := r.fonts[key]
+	if font == nil {
+		font = &PDFFont{Refs: []string{}, Pages: []int{}}
+		r.fonts[key] = font
+	}
+	name, subsetTag := splitSubsetTag(pdfNameValue(d["BaseFont"]))
+	subtype := pdfNameValue(d["Subtype"])
+	descriptorObj := d["FontDescriptor"]
+	if subtype == "Type0" {
+		if descendants, err := r.doc.Dereference(d["DescendantFonts"]); err != nil {
+			return err
+		} else if array, ok := descendants.(types.Array); ok && len(array) > 0 {
+			first, err := r.doc.Dereference(array[0])
+			if err != nil {
+				return err
+			}
+			if descendant, ok := first.(types.Dict); ok {
+				if name == "" {
+					name, subsetTag = splitSubsetTag(pdfNameValue(descendant["BaseFont"]))
+				}
+				// Type0 的内嵌文件通常挂在 CIDFont 的 FontDescriptor 上；
+				// 顶层同名条目存在时也以子字体为准。
+				if descriptor := descendant["FontDescriptor"]; descriptor != nil {
+					descriptorObj = descriptor
+				}
+			}
+		}
+	}
+	if name != "" && font.Name == "" {
+		font.Name, font.SubsetTag = name, subsetTag
+	}
+	if subtype != "" && font.Type == "" {
+		font.Type = subtype
+	}
+	if descriptor, err := r.doc.DereferenceDict(descriptorObj); err != nil {
+		return err
+	} else if len(descriptor) > 0 && !font.Embedded {
+		for _, kind := range []string{"FontFile3", "FontFile2", "FontFile"} {
+			fileObj, found := descriptor.Find(kind)
+			if !found || fileObj == nil {
+				continue
+			}
+			sd, _, err := r.doc.DereferenceStreamDict(fileObj)
+			if err != nil {
+				return err
+			}
+			if sd == nil {
+				continue
+			}
+			font.Embedded = true
+			font.FileKind = kind
+			payload, err := r.readStream(path+"/"+kind, fileObj, sd, false)
+			if err != nil {
+				if r.ctx.Err() != nil || errors.Is(err, errPDFLimit) {
+					return err
+				}
+				font.FileError = err.Error()
+			} else {
+				font.FileBytes = payload.source.PayloadBytes
+				font.FileSHA256 = payload.digest
+				font.StoredBytes = payload.source.StoredBytes
+			}
+			break
+		}
+	}
+	if ref != "" && !slices.Contains(font.Refs, ref) {
+		font.Refs = append(font.Refs, ref)
+	} else if ref == "" {
+		font.Refs = append(font.Refs, path)
+	}
+	if r.currentPage > 0 && !slices.Contains(font.Pages, r.currentPage) {
+		font.Pages = append(font.Pages, r.currentPage)
+	}
+	return nil
+}
+
+// annotationFonts 遍历批注外观流自身的字体资源；外观内容不参与绘图指令比较。
+func (r *structureReader) annotationFonts(obj types.Object) error {
+	arr, err := r.doc.Dereference(obj)
+	if err != nil {
+		return err
+	}
+	list, ok := arr.(types.Array)
+	if !ok {
+		return nil
+	}
+	for i, item := range list {
+		annot, err := r.doc.Dereference(item)
+		if err != nil {
+			return err
+		}
+		dict, ok := annot.(types.Dict)
+		if !ok {
+			continue
+		}
+		ap, err := r.doc.Dereference(dict["AP"])
+		if err != nil {
+			return err
+		}
+		apDict, ok := ap.(types.Dict)
+		if !ok {
+			continue
+		}
+		for _, key := range []string{"N", "D", "R"} {
+			streamObj, found := apDict.Find(key)
+			if !found || streamObj == nil {
+				continue
+			}
+			if err := r.appearanceFonts(fmt.Sprintf("/Annots[%d]/AP/%s", i+1, key), streamObj, 0); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// appearanceFonts 处理外观流，以及控件批注常见的状态子字典（如 /On、/Off）。
+func (r *structureReader) appearanceFonts(scope string, obj types.Object, depth int) error {
+	if depth > 8 {
+		return nil
+	}
+	value, err := r.doc.Dereference(obj)
+	if err != nil {
+		return err
+	}
+	switch value := value.(type) {
+	case types.StreamDict:
+		res, err := r.doc.DereferenceDict(value.Dict["Resources"])
+		if err != nil {
+			return err
+		}
+		return r.resourceFonts(scope+"/Resources", res, 0)
+	case types.Dict:
+		for _, key := range slices.Sorted(maps.Keys(value)) {
+			if err := r.appearanceFonts(scope+"/"+types.EncodeName(key), value[key], depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// splitSubsetTag 拆分 SixLetters+FontName 形式的子集前缀。
+func splitSubsetTag(name string) (string, string) {
+	if len(name) < 8 || name[6] != '+' {
+		return name, ""
+	}
+	for i := range 6 {
+		if name[i] < 'A' || name[i] > 'Z' {
+			return name, ""
+		}
+	}
+	return name[7:], name[:6]
+}
+
+func pdfNameValue(obj types.Object) string {
+	if name, ok := obj.(types.Name); ok {
+		return name.Value()
+	}
+	return ""
 }
 
 func (r *structureReader) program(root string, data []byte, res types.Dict, depth int) error {

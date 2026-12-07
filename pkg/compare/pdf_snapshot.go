@@ -26,6 +26,7 @@ type pdfWord struct {
 type pdfSnapshot struct {
 	creationDate dateLocation
 	structure    map[int]*structurePage
+	fonts        []PDFFont
 	filename     string
 	name         string
 	pageCount    int
@@ -133,7 +134,7 @@ func openPDFSnapshot(ctx context.Context, filename string, options PDFOptions, t
 		return nil, err
 	}
 	if options.Structure {
-		s.pdf.structure, err = readPDFStructure(ctx, s)
+		s.pdf.structure, s.pdf.fonts, err = readPDFStructure(ctx, s)
 		if err != nil {
 			return nil, fmt.Errorf("读取 PDF 结构: %w", err)
 		}

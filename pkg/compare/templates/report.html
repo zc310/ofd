@@ -98,6 +98,13 @@
       {{with .PDFStructure}}<p>{{msg "fileBytes"}}: {{if .FileBytesEqual}}{{msg "unchanged"}}{{else}}{{msg "different"}}{{end}} · {{msg "pdfStructure"}}: {{if .Equal}}{{msg "unchanged"}}{{else}}{{msg "different"}}{{end}} · {{msg "structurePages" "count" .ChangedPages}}</p>
       {{if gt (len $.Comparisons) 1}}{{with .CreationDateOnly}}{{template "dateChange" .}}{{end}}{{end}}
       {{if .DetailsHidden}}<p>{{msg "structureHidden"}}</p>{{end}}{{end}}
+      {{with $structure}}{{if and .Fonts (not .DetailsHidden)}}<details class="pdf-fonts"><summary>{{msg "pdfFontList"}} · {{msg "fontSummary" "total" (len .Fonts) "changed" .FontChanges}}</summary>
+      <table><thead><tr><th>{{msg "status"}}</th><th>{{msg "fontName"}}</th><th>{{msg "type"}}</th><th>{{msg "fontEmbedded"}}</th><th>{{msg "references"}}</th></tr></thead><tbody>
+      {{range .Fonts}}<tr><td>{{fontStatus .Status}}</td><td><code>{{with fontSide .}}{{.Name}}{{if .SubsetTag}} · {{.SubsetTag}}{{end}}{{end}}</code></td><td>{{with fontSide .}}{{.Type}}{{end}}</td><td>{{with fontSide .}}{{if .Embedded}}{{msg "fontFileInfo" "kind" .FileKind "bytes" .FileBytes "hash" .FileSHA256}}{{else}}{{msg "fontNotEmbedded"}}{{end}}{{end}}</td><td>{{with fontSide .}}{{range .Refs}}{{.}} {{end}}{{if .Pages}}· {{range .Pages}}{{.}} {{end}}{{end}}{{end}}</td></tr>
+      {{if .Changes}}<tr><td colspan="5">{{range .Changes}}<div><code>{{.Path}}</code>　{{value .Before}} → {{value .After}}</div>{{end}}</td></tr>{{end}}{{end}}
+      </tbody></table>
+      {{if .FontsTruncated}}<p class="muted">{{msg "fontTruncated"}}</p>{{end}}
+      </details>{{end}}{{end}}
       <div class="metrics">
         {{if $.HasPackageComparison}}
         <div><strong>{{.Summary.FilesModified}}</strong>{{msg "modifiedFiles"}}</div>
