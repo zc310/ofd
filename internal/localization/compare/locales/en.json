@@ -581,5 +581,7 @@
   "readHistory": "Read history",
   "fontEnvironment": "Font environment",
   "fontWindowsNote": "The list and its SHA-256 come from the Windows font registry: they cover the names of installed fonts, not the font files' bytes, matching configuration, or the fonts actually used. OFD also matches and falls back with its own fonts; embedded fonts are fixed by the input snapshot.",
-  "fontWindowsFailed": "The Windows font registry could not be read; the font environment is unavailable."
+  "fontWindowsFailed": "The Windows font registry could not be read; the font environment is unavailable.",
+  "fontMacNote": "The list and its SHA-256 come from the name tables of macOS system font files: they cover the families and styles of installed fonts, not the font files' bytes, matching configuration, or the fonts actually used. OFD also matches and falls back with its own fonts; embedded fonts are fixed by the input snapshot.",
+  "fontMacFailed": "The macOS system font files could not be read; the font environment is unavailable."
 }

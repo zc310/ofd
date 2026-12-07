@@ -22,6 +22,8 @@ const (
 	fontCatalogNote   = "清单与 SHA-256 覆盖 Fontconfig 可见的字体家族和样式，不包含字体文件字节、匹配配置或本次实际使用记录。OFD 另有内置字体匹配与回退；内嵌字体由输入快照固定。"
 	fontWindowsNote   = "清单与 SHA-256 来自 Windows 字体注册表，只覆盖已安装字体的名称，不包含字体文件字节、匹配配置或本次实际使用记录。OFD 另有内置字体匹配与回退；内嵌字体由输入快照固定。"
 	fontWindowsFailed = "读取 Windows 字体注册表失败；字体环境不可用。"
+	fontMacNote       = "清单与 SHA-256 来自 macOS 系统字体文件的名称表，只覆盖已安装字体的家族和样式，不包含字体文件字节、匹配配置或本次实际使用记录。OFD 另有内置字体匹配与回退；内嵌字体由输入快照固定。"
+	fontMacFailed     = "读取 macOS 系统字体文件失败；字体环境不可用。"
 )
 
 // Environment 保存本次比较的工具版本及字体目录信息，供各格式报告复现环境。
@@ -92,7 +94,7 @@ func baseEnvironment() *Environment {
 	return env
 }
 
-// collectFonts 优先使用 Fontconfig；没有时由系统实现列出字体（Windows 使用字体注册表）。
+// collectFonts 优先使用 Fontconfig；没有时由系统实现列出字体（Windows 使用字体注册表，macOS 读取系统字体文件）。
 func collectFonts(ctx context.Context, env *Environment) (*Environment, error) {
 	fontList, err := exec.LookPath("fc-list")
 	if err != nil {

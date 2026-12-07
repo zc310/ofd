@@ -85,7 +85,7 @@ return compare.WriteReport(writer, report, "html")
 
 三类比较均填充 `Report.Environment`（JSON `environment`），记录平台、具体系统版本（`os_version`，如 Windows 11 的版本号、macOS 产品版本或 Linux 发行版名称）、Go 版本、构建提交及是否含未提交修改（构建信息可用时），以及实际启用的 OFD 内置 canvas、Poppler 或 PDFium 渲染器版本。`tools` 包含实际使用的 PDF 后端实现版本和可获取的 Fontconfig 版本；未启用画面时 `renderers` 为空。
 
-`environment.fonts` 的 `catalog` 列出系统可见的字体家族与样式，按原始的 `家族<TAB>样式` 排序：有 Fontconfig 时来自 `fc-list`，Windows 没有 Fontconfig 时来自字体注册表（`source` 为 `windows-registry`，显示名为样式拆分后的家族与样式）；`catalog_sha256` 对这些行以换行连接（无末尾换行）后计算摘要。清单不包含本机字体路径或字体数据，既有 `pdf.font_catalog_sha256` 与它保持一致。`fc-list` 缺失且系统没有其他字体来源、失败、返回空清单或输出超过 8 MiB 时，`status` 为 `unavailable` 并附原因，比较仍可继续；取消仍返回上下文错误。环境数据与字体清单计入报告预算。
+`environment.fonts` 的 `catalog` 列出系统可见的字体家族与样式，按原始的 `家族<TAB>样式` 排序：有 Fontconfig 时来自 `fc-list`，Windows 没有 Fontconfig 时来自字体注册表（`source` 为 `windows-registry`，显示名为样式拆分后的家族与样式），macOS 没有 Fontconfig 时来自系统字体文件的名称表（`source` 为 `system-fonts`）；`catalog_sha256` 对这些行以换行连接（无末尾换行）后计算摘要。清单不包含本机字体路径或字体数据，既有 `pdf.font_catalog_sha256` 与它保持一致。`fc-list` 缺失且系统没有其他字体来源、失败、返回空清单或输出超过 8 MiB 时，`status` 为 `unavailable` 并附原因，比较仍可继续；取消仍返回上下文错误。环境数据与字体清单计入报告预算。
 
 HTML 的“渲染环境”及其下“可用字体清单”可离线展开；文本、Markdown 和 JSON 同样保存完整环境。清单是可用字体目录，不是逐页的实际使用记录；摘要不覆盖字体文件字节和匹配配置，OFD 也有自己的字体匹配与回退。复现时需保留输入快照、构建和比较参数，并固定字体文件及配置；文档内嵌字体由输入快照固定。
 

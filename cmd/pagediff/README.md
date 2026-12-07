@@ -184,7 +184,7 @@ MYGO_LOCALE=zh-Hans go run ./cmd/pagediff
 
 历史不保存报告，需要留存当时结果时请导出 HTML。Linux 记录保存在 `$XDG_DATA_HOME/zc310/pagediff/history.json`，未设置绝对路径时使用 `~/.local/share/zc310/pagediff/history.json`；macOS 使用 `~/Library/Application Support/zc310/pagediff/history.json`，Windows 使用 `%AppData%\zc310\pagediff\history.json`。
 
-报告的“渲染环境”按平台、渲染器、工具和字体分组，显示平台与具体系统版本（Windows、macOS 或 Linux 发行版）、Go 版本、实际渲染器版本和可用的构建提交信息。涉及 PDF 时记录所选后端实现版本，PDFium 使用 go-pdfium 模块版本标识；比较条件另列实际后端。系统安装 `fc-list` 时包含 Fontconfig 版本；Windows 没有 Fontconfig 时从字体注册表列出字体。字体家族／样式清单可展开并附 SHA-256，系统字体信息不可用时会注明原因。字体清单不等于页面实际使用记录，摘要不覆盖字体文件字节或匹配配置；复现时还应固定原始输入、字体文件和比较条件。
+报告的“渲染环境”按平台、渲染器、工具和字体分组，显示平台与具体系统版本（Windows、macOS 或 Linux 发行版）、Go 版本、实际渲染器版本和可用的构建提交信息。涉及 PDF 时记录所选后端实现版本，PDFium 使用 go-pdfium 模块版本标识；比较条件另列实际后端。系统安装 `fc-list` 时包含 Fontconfig 版本；Windows 没有 Fontconfig 时从字体注册表列出字体，macOS 没有 Fontconfig 时从系统字体文件读取名称表。字体家族／样式清单可展开并附 SHA-256，系统字体信息不可用时会注明原因。字体清单不等于页面实际使用记录，摘要不覆盖字体文件字节或匹配配置；复现时还应固定原始输入、字体文件和比较条件。
 
 重比同一组文件会恢复正在查看的页对和视图。若该页的差异已修复，窗口会显示相同页，方便核对；若页对已不存在，则从报告首页开始。重比失败或取消时仍可查看和导出上次成功的报告。更换文件或交换基准版后从新报告首页开始。
 
