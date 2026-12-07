@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/zc310/ofd/pkg/compare"
 )
@@ -84,9 +85,9 @@ func nativeReportFixture(t *testing.T) *compare.Report {
 }
 
 func reportTester(v *nativeReport, width, height int) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.draw(c) })
-	}, width, height)
+	return ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { v.draw() })
+	}, float32(width), float32(height))
 }
 
 func TestNativeReportNavigatesRegionsAndStructureOnlyPages(t *testing.T) {
@@ -97,24 +98,24 @@ func TestNativeReportNavigatesRegionsAndStructureOnlyPages(t *testing.T) {
 		if err := tester.Click("下一处差异"); err != nil {
 			t.Fatal(err)
 		}
-		if view.page != want.page || view.picture.region != want.region {
-			t.Fatalf("第 %d 步定位错误：页 %d 区域 %d", step, view.page, view.picture.region)
+		if view.page.Get() != want.page || view.picture.region.Get() != want.region {
+			t.Fatalf("第 %d 步定位错误：页 %d 区域 %d", step, view.page.Get(), view.picture.region.Get())
 		}
 	}
 	if err := tester.Click("文字"); err != nil {
 		t.Fatal(err)
 	}
-	if view.tab != 1 || view.page < 0 {
+	if view.tab.Get() != 1 || view.page.Get() < 0 {
 		t.Fatal("没有切换到文字视图")
 	}
-	page := &view.comparison().Pages[view.page]
+	page := &view.comparison().Pages[view.page.Get()]
 	if before, after := view.pageText(page, 0), view.pageText(page, 1); before != "共同文字旧值" || after != "共同文字新值" {
 		t.Fatalf("两侧文字没有分别显示原始比较结果：%q / %q", before, after)
 	}
 	if !strings.Contains(strings.Join(tester.Texts(), "\n"), "共同文字") {
 		t.Fatal("文字视图没有显示页面文字")
 	}
-	tester.SetSize(780, 480)
+	tester.Resize(780, 480)
 	tester.SetDark(true)
 	if err := tester.Click("下一处差异"); err != nil {
 		t.Fatal(err)
@@ -138,8 +139,8 @@ func TestNativeDifferenceNavigationIncludesFirstAndLastPagesFromOverview(t *test
 		if direction < 0 {
 			want = len(report.Comparisons[0].Pages) - 1
 		}
-		if view.page != want {
-			t.Fatalf("从概况导航方向 %d：定位页 %d，预期 %d", direction, view.page, want)
+		if view.page.Get() != want {
+			t.Fatalf("从概况导航方向 %d：定位页 %d，预期 %d", direction, view.page.Get(), want)
 		}
 	}
 }
@@ -151,7 +152,8 @@ func TestNativeWindowKeepsReviewContentVisibleWhenResized(t *testing.T) {
 			name = "深色"
 		}
 		t.Run(name, func(t *testing.T) {
-			w := &window{reportID: 1, status: msg("completed")}
+			w := newWindow()
+			w.reportID, w.status = 1, msg("completed")
 			w.session.paths = [2]string{"基准稿.ofd", "修订稿.ofd"}
 			w.review.setReport(nativeReportFixture(t), false)
 			w.review.choosePage(1)
@@ -166,7 +168,7 @@ func TestNativeWindowKeepsReviewContentVisibleWhenResized(t *testing.T) {
 				return box
 			}
 			for _, size := range [][2]int{{780, 480}, {1180, 860}, {1920, 1080}} {
-				tester.SetSize(size[0], size[1])
+				tester.Resize(float32(size[0]), float32(size[1]))
 				canvas := visible("页面画面", 140, size[1])
 				if canvas.X > 24 || canvas.W < float32(size[0])-48 {
 					t.Fatalf("画面没有随窗口宽度 %d 扩展：%+v", size[0], canvas)
@@ -187,28 +189,28 @@ func TestNativeWindowKeepsReviewContentVisibleWhenResized(t *testing.T) {
 				}
 				// Find 会包含被裁剪的标签，滚动后再检查字段的实际可见区域。
 				box, ok := tester.Find("/MediaBox")
-				if !ok || box.H < 12 {
+				if !ok || box.H < 12 || box.Y < 0 || box.Y+box.H > float32(size[1]) {
 					body, found := tester.Find("报告正文")
 					if !found {
 						t.Fatal("结构页缺少滚动正文")
 					}
 					x, y := body.X+body.W/2, body.Y+body.H/2
-					tester.Move(x, y)
-					tester.Scroll(x, y, 0, 140)
+					tester.MoveTo(ui.Point{X: x, Y: y})
+					tester.Scroll(ui.Point{X: x, Y: y}, 0, 220)
 					box, ok = tester.Find("/MediaBox")
 				}
 				if !ok || box.H < 12 || box.Y+box.H > float32(size[1]) {
 					t.Fatalf("结构字段在 %d×%d 窗口无法滚动查看：%+v", size[0], size[1], box)
 				}
 				w.review.choosePage(1)
-				w.review.tab = 0
+				w.review.tab.Set(0)
 				tester.Frame()
 			}
 			// 重比过程中仍展示旧报告，取消按钮也不能挤掉画面。
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			w.cancel = cancel
-			tester.SetSize(780, 480)
+			tester.Resize(780, 480)
 			visible("页面画面", 140, 480)
 			if err := tester.Click("取消比较"); err != nil {
 				t.Fatal(err)
@@ -216,6 +218,7 @@ func TestNativeWindowKeepsReviewContentVisibleWhenResized(t *testing.T) {
 			if ctx.Err() == nil {
 				t.Fatal("紧凑页头没有响应取消比较")
 			}
+			checkDiagnostics(t, tester)
 		})
 	}
 }
@@ -228,11 +231,11 @@ func TestNativeScrollableReportsExpandWithWindowWidth(t *testing.T) {
 		view.switchSection(section)
 		if section == reportPages {
 			view.choosePage(2)
-			view.tab = 2
+			view.tab.Set(2)
 		}
 		tester.Frame()
 		for _, width := range []int{1920, 780, 1180, 1920} {
-			tester.SetSize(width, 860)
+			tester.Resize(float32(width), 860)
 			content, ok := tester.Find("报告内容")
 			if !ok || content.X > 24 || content.W < float32(width)-48 || content.X+content.W > float32(width) {
 				t.Fatalf("分区 %d 没有适配窗口宽度 %d：%+v", section, width, content)
@@ -249,7 +252,7 @@ func TestNativePageFilterChoosesVisiblePageAndHandlesNoDifferences(t *testing.T)
 	if err := tester.Click("只看变化页面"); err != nil {
 		t.Fatal(err)
 	}
-	if view.page != 1 || !tester.HasText("第 1 / 2 个变化页") {
+	if view.page.Get() != 1 || !tester.HasText("第 1 / 2 个变化页") {
 		t.Fatal("筛选变化页后，当前页面与页选择框不一致")
 	}
 	report := nativeReportFixture(t)
@@ -286,8 +289,8 @@ func TestNativeOverviewShowsScopeDirectoriesAndOpensFirstDifference(t *testing.T
 	if err := tester.Click("查看第一处差异"); err != nil {
 		t.Fatal(err)
 	}
-	if view.section != reportPages || view.page != 1 {
-		t.Fatalf("没有打开第一处差异：section=%d page=%d", view.section, view.page)
+	if view.section.Get() != reportPages || view.page.Get() != 1 {
+		t.Fatalf("没有打开第一处差异：section=%d page=%d", view.section.Get(), view.page.Get())
 	}
 }
 
@@ -295,21 +298,21 @@ func TestNativeReportPreservesPagePairWhenDifferenceIsFixed(t *testing.T) {
 	var view nativeReport
 	view.setReport(nativeReportFixture(t), false)
 	view.choosePage(1)
-	view.tab = 1
+	view.tab.Set(1)
 	updated := nativeReportFixture(t)
 	updated.Comparisons[0].Pages[1] = compare.PageChange{Before: 2, After: 2, Status: "unchanged"}
 	view.setReport(updated, true)
-	if view.page != 1 || view.tab != 1 {
+	if view.page.Get() != 1 || view.tab.Get() != 1 {
 		t.Fatal("修复差异后没有保留原页对和视图")
 	}
 	updated = nativeReportFixture(t)
 	updated.Comparisons[0].Pages = updated.Comparisons[0].Pages[:1]
 	view.setReport(updated, true)
-	if view.page != -1 {
+	if view.page.Get() != -1 {
 		t.Fatal("页对消失后没有返回概况")
 	}
 	view.setReport(nativeReportFixture(t), false)
-	if view.page != -1 || view.tab != 0 {
+	if view.page.Get() != -1 || view.tab.Get() != 0 {
 		t.Fatal("更换文件没有重置审阅位置")
 	}
 }
@@ -326,14 +329,33 @@ func TestNativePictureSharesPanAndZoomAndDropsOldPageImages(t *testing.T) {
 	if !ok || area.W < 200 || area.H < 100 {
 		t.Fatalf("原生画面没有占用可用区域：%+v", area)
 	}
-	x, y := area.X+area.W/4, area.Y+area.H/2
-	tester.Pinch(x, y, 2)
-	if view.picture.zoom != 2 {
-		t.Fatalf("捏合没有缩放画面：%g", view.picture.zoom)
+	canvas := func() []byte {
+		img := tester.Image()
+		var out []byte
+		for py := int(area.Y); py < int(area.Y+area.H); py++ {
+			out = append(out, img.Pix[py*img.Stride+int(area.X)*4:py*img.Stride+int(area.X+area.W)*4]...)
+		}
+		return out
 	}
-	oldCenter := view.picture.centerX
-	tester.Scroll(x, y, 20, 0)
-	if view.picture.centerX == oldCenter {
+	x, y := area.X+area.W/4, area.Y+area.H/2
+	before := canvas()
+	tester.Pinch(ui.Point{X: x, Y: y}, 2)
+	if view.picture.zoom.Get() != 2 {
+		t.Fatalf("捏合没有缩放画面：%g", view.picture.zoom.Get())
+	}
+	if bytes.Equal(before, canvas()) {
+		t.Fatal("捏合缩放后画面没有重绘")
+	}
+	before = canvas()
+	if err := tester.Click("下一区域"); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(before, canvas()) {
+		t.Fatal("变化区域导航后画面没有重绘")
+	}
+	oldCenter := view.picture.center.Get().X
+	tester.Scroll(ui.Point{X: x, Y: y}, 20, 0)
+	if view.picture.center.Get().X == oldCenter {
 		t.Fatal("触控板没有平移画面")
 	}
 	// 两侧使用相同变换，滚动与缩放不会让配对图片错位。
@@ -374,7 +396,7 @@ func TestNativeFilesShowMovedXMLAndResourcePreviews(t *testing.T) {
 	if err := tester.Click("返回文件清单"); err != nil {
 		t.Fatal(err)
 	}
-	if view.file != -1 {
+	if view.file.Get() != -1 {
 		t.Fatal("返回文件清单后仍选中文件")
 	}
 }

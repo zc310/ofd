@@ -8,12 +8,14 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/zc310/ofd/pkg/compare"
 )
 
-func drawValueChanges(c *ui.Context, changes []compare.ValueChange) {
+func drawValueChanges(changes []compare.ValueChange) {
+	c := ui.Current()
 	t := c.Theme()
 	value := func(text *string) string {
 		if text == nil {
@@ -22,18 +24,17 @@ func drawValueChanges(c *ui.Context, changes []compare.ValueChange) {
 		return *text
 	}
 	for i, change := range changes {
-		ui.Column(c).Key(fmt.Sprintf("value:%d", i)).FillWidth().Gap(8).Padding(10).
-			Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
-			ui.Text(c, change.Path).Font("monospace").FontSize(12).TextColor(t.TextMuted).
-				Wrap().Selectable()
-			ui.Grid(c).Columns(2).Gap(10).Children(func() {
-				ui.Column(c).Gap(3).Padding(8).Background(t.Surface).Radius(6).Children(func() {
-					ui.Text(c, tr("before")).FontSize(12).Bold().TextColor(t.TextMuted)
-					ui.Text(c, value(change.Before)).Wrap().Selectable().TextColor(t.Danger)
+		ui.Column().Key(fmt.Sprintf("value:%d", i)).Style(s.Width(s.Fill), s.Gap(8), s.Padding(10), s.Background(reportSurfaceAlt(t.Dark)), s.Radius(8)).Children(func() {
+			ui.Text(change.Path).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.TextMuted)).
+				Selectable()
+			ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(10)).Children(func() {
+				ui.Column().Style(s.Gap(3), s.Padding(8), s.Background(s.Palette.Surface), s.Radius(6)).Children(func() {
+					ui.Text(tr("before")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+					ui.Text(value(change.Before)).Selectable().Style(s.TextColor(s.Palette.Danger))
 				})
-				ui.Column(c).Gap(3).Padding(8).Background(t.Surface).Radius(6).Children(func() {
-					ui.Text(c, tr("after")).FontSize(12).Bold().TextColor(t.TextMuted)
-					ui.Text(c, value(change.After)).Wrap().Selectable().TextColor(t.Success)
+				ui.Column().Style(s.Gap(3), s.Padding(8), s.Background(s.Palette.Surface), s.Radius(6)).Children(func() {
+					ui.Text(tr("after")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+					ui.Text(value(change.After)).Selectable().Style(s.TextColor(s.Palette.Success))
 				})
 			})
 		})
@@ -59,60 +60,54 @@ func structureTexts(blocks []compare.XMLViewBlock) (string, string) {
 }
 
 // drawXMLBlocks 用只读左右对照显示规范化 XML 或 PDF 绘图指令。
-func drawXMLBlocks(c *ui.Context, blocks []compare.XMLViewBlock, height float32, kind string) {
+func drawXMLBlocks(blocks []compare.XMLViewBlock, height float32, kind string) {
 	oldText, newText := structureTexts(blocks)
 	if oldText == "" && newText == "" {
 		return
 	}
-	type diffCache struct {
-		before, after string
-		view          *editor.DiffState
+	view := &editor.DiffState{
+		Old: editor.NewBuffer(oldText), New: editor.NewBuffer(newText),
+		Wrap: true, Editable: false,
 	}
-	container := ui.Column(c.Key("structure-diff")).FillWidth()
-	cache := ui.Local(container, "diff", func() diffCache { return diffCache{} })
-	if cache.view == nil || cache.before != oldText || cache.after != newText {
-		*cache = diffCache{before: oldText, after: newText, view: &editor.DiffState{
-			Old: editor.NewBuffer(oldText), New: editor.NewBuffer(newText),
-			Wrap: true, Editable: false,
-		}}
-	}
-	container.Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			ui.Text(c, tr("beforeStructure", "kind", kind)).Grow(1).Bold().TextColor(c.Theme().TextMuted)
-			ui.Text(c, tr("afterStructure", "kind", kind)).Grow(1).Bold().TextColor(c.Theme().TextMuted)
+	ui.Column().Key("structure-diff").Style(s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Text(tr("beforeStructure", "kind", kind)).Style(s.Grow(1), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+			ui.Text(tr("afterStructure", "kind", kind)).Style(s.Grow(1), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
 		})
-		editor.DiffView(c, cache.view).FillWidth().Height(height).Border(1, c.Theme().Border).Radius(8)
+		editor.DiffView(view).Style(s.Width(s.Fill), s.Height(height), s.BorderWidth(1),
+			s.BorderColor(s.Palette.Border), s.Radius(8))
 	})
 }
 
-func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
+func (v *nativeReport) drawStructure(page *compare.PageChange) {
+	c := ui.Current()
 	t := c.Theme()
-	v.drawReportScroll(c, func() {
+	v.drawReportScroll(func() {
 		structure := page.PDFStructure
 		if structure == nil {
-			reportSurfaceCard(c).Children(func() {
-				reportSectionTitle(c, tr("structureDetails"), "")
+			reportSurfaceCard().Children(func() {
+				reportSectionTitle(tr("structureDetails"), "")
 				switch {
 				case v.report.PageSelection != nil:
-					reportMuted(c, tr("documentSelectionNote"))
+					reportMuted(tr("documentSelectionNote"))
 				case v.report.CrossFormat:
-					reportMuted(c, tr("crossStructureNote"))
+					reportMuted(tr("crossStructureNote"))
 				case v.report.PDF == nil:
-					reportMuted(c, tr("ofdStructureNote"))
+					reportMuted(tr("ofdStructureNote"))
 				default:
-					reportMuted(c, tr("noStructure"))
+					reportMuted(tr("noStructure"))
 				}
 			})
 			return
 		}
-		reportSurfaceCard(c).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-				ui.Text(c, tr("pdfStructure")).FontSize(18).Bold()
-				ui.Row(c).Grow(1)
+		reportSurfaceCard().Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
+				ui.Text(tr("pdfStructure")).Style(s.FontSize(18), s.FontWeight(s.Bold))
+				ui.Row().Style(s.Grow(1))
 				if structure.Equal {
-					statusBadge(c, "unchanged", tr("structureEqual"))
+					statusBadge("unchanged", tr("structureEqual"))
 				} else {
-					statusBadge(c, "modified", tr("structureDifferent"))
+					statusBadge("modified", tr("structureDifferent"))
 				}
 			})
 			sizes := make([]string, 0, 2)
@@ -130,19 +125,19 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 			details := make([]string, 0, 1+len(sizes))
 			details = append(details, tr("matchReason", "reason", matchLabel(*page)))
 			details = append(details, sizes...)
-			ui.Text(c, strings.Join(details, "　·　")).Wrap().TextColor(t.TextMuted)
+			ui.Text(strings.Join(details, "　·　")).Style(s.TextColor(s.Palette.TextMuted))
 			if page.Match.SearchLimited {
-				ui.Text(c, tr("similarityLimited")).TextColor(t.Warning)
+				ui.Text(tr("similarityLimited")).Style(s.TextColor(s.Palette.Warning))
 			}
-			disclosure(c, tr("pageProcessing"), false, func() {
+			disclosure(tr("pageProcessing"), false, func() {
 				for _, row := range [][2]string{
 					{tr("textChange"), yesNo(page.TextChanged)},
 					{tr("dimensionChange"), yesNo(page.SizeChanged)},
 					{tr("pageMovement"), yesNo(page.Moved)},
 				} {
-					ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
-						ui.Text(c, row[0]).Width(150).TextColor(t.TextMuted)
-						ui.Text(c, row[1]).Wrap()
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
+						ui.Text(row[0]).Style(s.Width(150), s.TextColor(s.Palette.TextMuted))
+						ui.Text(row[1])
 					})
 				}
 				for side, number := range []int{page.Before, page.After} {
@@ -153,37 +148,37 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 					}
 					if number > 0 && number <= len(input.Pages) {
 						p := input.Pages[number-1]
-						selectable(c, tr("pageHash", "side", role, "rotation", p.Rotation, "hash", shortHash(p.ContentSHA256)))
+						selectable(tr("pageHash", "side", role, "rotation", p.Rotation, "hash", shortHash(p.ContentSHA256)))
 					}
 				}
 			})
 		})
 		if len(structure.Fields) > 0 {
-			reportSurfaceCard(c).Children(func() {
-				reportSectionTitle(c, tr("fieldChanges"), tr("itemCount", "count", len(structure.Fields)))
-				drawValueChanges(c, structure.Fields)
+			reportSurfaceCard().Children(func() {
+				reportSectionTitle(tr("fieldChanges"), tr("itemCount", "count", len(structure.Fields)))
+				drawValueChanges(structure.Fields)
 			})
 		}
 		for i, program := range structure.Programs {
-			reportSurfaceCard(c).Key(fmt.Sprintf("program:%d", i)).Children(func() {
-				ui.Text(c, program.Path).Bold().Wrap().Selectable()
-				reportMuted(c, tr("sideHashes", "before", shortHash(program.BeforeSHA256), "after", shortHash(program.AfterSHA256)))
+			reportSurfaceCard().Key(fmt.Sprintf("program:%d", i)).Children(func() {
+				ui.Text(program.Path).Style(s.FontWeight(s.Bold)).Selectable()
+				reportMuted(tr("sideHashes", "before", shortHash(program.BeforeSHA256), "after", shortHash(program.AfterSHA256)))
 				if program.Coarse {
-					reportMuted(c, tr("drawingCoarse"))
+					reportMuted(tr("drawingCoarse"))
 				}
-				drawXMLBlocks(c, program.Blocks, 380, tr("drawingInstructions"))
+				drawXMLBlocks(program.Blocks, 380, tr("drawingInstructions"))
 				if program.Truncated {
-					ui.Text(c, tr("drawingTruncated")).TextColor(t.Warning)
+					ui.Text(tr("drawingTruncated")).Style(s.TextColor(s.Palette.Warning))
 				}
 			})
 		}
 		if len(structure.Bindings) > 0 {
-			reportSurfaceCard(c).Children(func() {
-				disclosure(c, tr("resourceBindings", "count", len(structure.Bindings)), false, func() {
+			reportSurfaceCard().Children(func() {
+				disclosure(tr("resourceBindings", "count", len(structure.Bindings)), false, func() {
 					for _, binding := range structure.Bindings {
-						ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-							ui.Text(c, binding.Slot).Width(80).Font("monospace")
-							ui.Text(c, binding.Before+" → "+binding.After).Wrap().Selectable()
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10)).Children(func() {
+							ui.Text(binding.Slot).Style(s.Width(80), s.Font("monospace"))
+							ui.Text(binding.Before + " → " + binding.After).Selectable()
 						})
 					}
 				})
@@ -191,39 +186,39 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 		}
 		result := v.comparison().PDFStructure
 		if result != nil && len(structure.ResourceChanges) > 0 {
-			reportSurfaceCard(c).Children(func() {
-				reportSectionTitle(c, tr("resourceChanges"), tr("itemCount", "count", len(structure.ResourceChanges)))
+			reportSurfaceCard().Children(func() {
+				reportSectionTitle(tr("resourceChanges"), tr("itemCount", "count", len(structure.ResourceChanges)))
 				for _, id := range structure.ResourceChanges {
 					if id < 1 || id > len(result.ResourceChanges) {
 						continue
 					}
 					change := result.ResourceChanges[id-1]
-					ui.Column(c).Key(id).Gap(6).Padding(10).Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
-						selectable(c, tr("resourceReference", "before", change.BeforeRef, "after", change.AfterRef))
-						drawValueChanges(c, []compare.ValueChange{change.ValueChange})
+					ui.Column().Key(id).Style(s.Gap(6), s.Padding(10), s.Background(reportSurfaceAlt(t.Dark)), s.Radius(8)).Children(func() {
+						selectable(tr("resourceReference", "before", change.BeforeRef, "after", change.AfterRef))
+						drawValueChanges([]compare.ValueChange{change.ValueChange})
 					})
 				}
 			})
 		}
 		if result != nil && (len(structure.BeforeSources) > 0 || len(structure.AfterSources) > 0) {
-			reportSurfaceCard(c).Children(func() {
-				disclosure(c, tr("sourceStreams"), false, func() {
+			reportSurfaceCard().Children(func() {
+				disclosure(tr("sourceStreams"), false, func() {
 					for side, uses := range [][]compare.PDFSourceUse{structure.BeforeSources, structure.AfterSources} {
-						ui.Column(c).Key(side).Gap(8).Children(func() {
+						ui.Column().Key(side).Style(s.Gap(8)).Children(func() {
 							for _, use := range uses {
 								if use.ID < 1 || use.ID > len(result.Sources) {
 									continue
 								}
 								source := result.Sources[use.ID-1]
-								ui.Column(c).Gap(4).Padding(10).Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
-									selectable(c, fmt.Sprintf("%s · %s · %s", source.Side, use.Path, source.Reference))
-									selectable(c, tr("streamInfo", "filters", strings.Join(source.Filters, ", "), "stored", source.StoredBytes, "decoded", source.PayloadBytes))
-									selectable(c, "SHA-256："+source.StoredSHA256)
+								ui.Column().Style(s.Gap(4), s.Padding(10), s.Background(reportSurfaceAlt(t.Dark)), s.Radius(8)).Children(func() {
+									selectable(fmt.Sprintf("%s · %s · %s", source.Side, use.Path, source.Reference))
+									selectable(tr("streamInfo", "filters", strings.Join(source.Filters, ", "), "stored", source.StoredBytes, "decoded", source.PayloadBytes))
+									selectable("SHA-256：" + source.StoredSHA256)
 									if source.Preview != "" {
-										ui.Text(c, source.Preview).Font("monospace").FontSize(12).Wrap().Selectable().TextColor(t.TextMuted)
+										ui.Text(source.Preview).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Selectable()
 									}
 									if source.Truncated {
-										ui.Text(c, tr("streamTruncated")).TextColor(t.Warning)
+										ui.Text(tr("streamTruncated")).Style(s.TextColor(s.Palette.Warning))
 									}
 								})
 							}
@@ -233,7 +228,7 @@ func (v *nativeReport) drawStructure(c *ui.Context, page *compare.PageChange) {
 			})
 		}
 		if structure.Truncated {
-			ui.Text(c, tr("structureTruncated")).TextColor(t.Warning)
+			ui.Text(tr("structureTruncated")).Style(s.TextColor(s.Palette.Warning))
 		}
 	})
 }
@@ -252,7 +247,8 @@ func fontStatusLabel(status string) (string, string) {
 	}
 }
 
-func (v *nativeReport) drawFontChange(c *ui.Context, index int, font compare.PDFFontDiff) {
+func (v *nativeReport) drawFontChange(index int, font compare.PDFFontDiff) {
+	c := ui.Current()
 	t := c.Theme()
 	side := font.Side()
 	if side == nil {
@@ -263,17 +259,16 @@ func (v *nativeReport) drawFontChange(c *ui.Context, index int, font compare.PDF
 	if side.SubsetTag != "" {
 		title += " · " + side.SubsetTag
 	}
-	ui.Column(c).Key(fmt.Sprintf("font:%d", index)).Gap(4).Padding(10).
-		Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-			statusBadge(c, status, label)
-			ui.Text(c, title).Bold().Wrap()
-			ui.Row(c).Grow(1)
+	ui.Column().Key(fmt.Sprintf("font:%d", index)).Style(s.Gap(4), s.Padding(10), s.Background(reportSurfaceAlt(t.Dark)), s.Radius(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
+			statusBadge(status, label)
+			ui.Text(title).Style(s.FontWeight(s.Bold))
+			ui.Row().Style(s.Grow(1))
 			if side.Embedded {
-				ui.Text(c, tr("fontFileInfo", "kind", side.FileKind, "bytes", side.FileBytes, "hash", shortHash(side.FileSHA256))).
-					Font("monospace").FontSize(12).TextColor(t.TextMuted).Wrap()
+				ui.Text(tr("fontFileInfo", "kind", side.FileKind, "bytes", side.FileBytes, "hash", shortHash(side.FileSHA256))).
+					Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			} else {
-				ui.Text(c, tr("fontNotEmbedded")).Font("monospace").FontSize(12).TextColor(t.TextMuted)
+				ui.Text(tr("fontNotEmbedded")).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 		if len(side.Refs) > 0 || len(side.Pages) > 0 {
@@ -282,26 +277,26 @@ func (v *nativeReport) drawFontChange(c *ui.Context, index int, font compare.PDF
 			for _, page := range side.Pages {
 				pages = append(pages, strconv.Itoa(page))
 			}
-			selectable(c, tr("fontReferences", "refs", refs, "pages", strings.Join(pages, ", ")))
+			selectable(tr("fontReferences", "refs", refs, "pages", strings.Join(pages, ", ")))
 		}
 		if len(font.Changes) > 0 {
-			drawValueChanges(c, font.Changes)
+			drawValueChanges(font.Changes)
 		}
 	})
 }
 
 // drawFontList 在概览中展示整份文档的字体清单；字体不随页变化，避免每页重复。
-func (v *nativeReport) drawFontList(c *ui.Context, result *compare.PDFStructureResult) {
+func (v *nativeReport) drawFontList(result *compare.PDFStructureResult) {
 	if result == nil || len(result.Fonts) == 0 || result.DetailsHidden {
 		return
 	}
-	reportSurfaceCard(c).Children(func() {
-		disclosure(c, tr("pdfFontList")+" · "+tr("fontSummary", "total", len(result.Fonts), "changed", result.FontChanges), false, func() {
+	reportSurfaceCard().Children(func() {
+		disclosure(tr("pdfFontList")+" · "+tr("fontSummary", "total", len(result.Fonts), "changed", result.FontChanges), false, func() {
 			for i, font := range result.Fonts {
-				v.drawFontChange(c, i, font)
+				v.drawFontChange(i, font)
 			}
 			if result.FontsTruncated {
-				ui.Text(c, tr("fontTruncated")).TextColor(c.Theme().Warning)
+				ui.Text(tr("fontTruncated")).Style(s.TextColor(s.Palette.Warning))
 			}
 		})
 	})
@@ -359,11 +354,12 @@ func (v *nativeReport) filteredFiles() []int {
 	if v.fileRows == nil {
 		v.fileRows = v.files()
 	}
-	status := v.fileStatus
-	query := strings.ToLower(v.fileQuery)
+	status := v.fileStatus.Peek()
+	query := strings.ToLower(v.fileQuery.Peek())
+	changedOnly := v.fileChanged.Peek()
 	indices := make([]int, 0, len(v.fileRows))
 	for i, row := range v.fileRows {
-		if v.fileChanged && row.status == "unchanged" {
+		if changedOnly && row.status == "unchanged" {
 			continue
 		}
 		if status != "" && row.status != status {
@@ -378,98 +374,106 @@ func (v *nativeReport) filteredFiles() []int {
 	return indices
 }
 
-func (v *nativeReport) drawFiles(c *ui.Context) {
+// filteredFilesTracked 在绑定中读取筛选信号并返回筛选后的文件序号。
+func (v *nativeReport) filteredFilesTracked() []int {
+	v.fileQuery.Get()
+	v.fileChanged.Get()
+	v.fileStatus.Get()
+	return v.filteredFiles()
+}
+
+func (v *nativeReport) drawFiles() {
+	c := ui.Current()
 	t := c.Theme()
-	indices := v.filteredFiles()
-	v.drawReportScroll(c, func() {
-		reportSurfaceCard(c).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-				ui.Text(c, tr("internalFilesResources")).FontSize(22).Bold()
-				statusBadge(c, "unchanged", tr("itemCount", "count", len(v.fileRows)))
-				ui.Row(c).Grow(1)
-				ui.Text(c, tr("internalFilesDescription")).TextColor(t.TextMuted).Wrap()
+	v.drawReportScroll(func() {
+		reportSurfaceCard().Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
+				ui.Text(tr("internalFilesResources")).Style(s.FontSize(22), s.FontWeight(s.Bold))
+				statusBadge("unchanged", tr("itemCount", "count", len(v.fileRows)))
+				ui.Row().Style(s.Grow(1))
+				ui.Text(tr("internalFilesDescription")).Style(s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-				ui.SearchField(c.Key("file-search"), &v.fileQuery).Placeholder(tr("searchFiles")).Grow(1).MinWidth(220)
-				ui.Checkbox(c, &v.fileChanged, tr("differentOnly"))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
+				ui.SearchField(v.fileQuery).Placeholder(tr("searchFiles")).Label(tr("searchFiles")).Key("file-search").Style(s.Grow(1), s.MinWidth(220))
+				ui.Checkbox(v.fileChanged, tr("differentOnly"))
 				keys := []string{"", "modified", "added", "removed", "moved", "unchanged"}
 				options := []string{tr("allStatuses"), tr("modified"), tr("added"), tr("removed"), tr("moved"), tr("unchanged")}
-				status := options[0]
-				for i, key := range keys {
-					if v.fileStatus == key {
-						status = options[i]
-					}
-				}
-				if ui.Select(c.Key("file-status"), &status, options).
-					Width(150).Label(tr("status")).Changed() {
-					for i, option := range options {
-						if status == option {
-							v.fileStatus = keys[i]
-							break
+				ui.DynamicOn(v.fileStatus.Get, func(current string) {
+					status := ui.NewSignal(current)
+					ui.Select(status, options).Key("file-status").
+						Style(s.Width(150)).Label(tr("status")).OnChange(func() {
+						for i, option := range options {
+							if status.Peek() == option {
+								v.fileStatus.Set(keys[i])
+								break
+							}
 						}
-					}
-				}
+					})
+				})
 			})
 		})
 
-		reportSurfaceCard(c).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, tr("fileList")).FontSize(18).Bold()
-				ui.Text(c, tr("filteredItemCount", "count", len(indices), "total", len(v.fileRows))).TextColor(t.TextMuted)
-				ui.Row(c).Grow(1)
-				ui.Text(c, tr("fileDetailsHint")).TextColor(t.TextMuted).FontSize(12)
+		reportSurfaceCard().Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Text(tr("fileList")).Style(s.FontSize(18), s.FontWeight(s.Bold))
+				ui.Text(func() string {
+					return tr("filteredItemCount", "count", len(v.filteredFilesTracked()), "total", len(v.fileRows))
+				}).Style(s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Grow(1))
+				ui.Text(tr("fileDetailsHint")).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
 			})
-			if len(indices) == 0 {
-				reportMuted(c, tr("noMatchingFiles"))
-				return
-			}
-			listHeight := float32(min(len(indices), 8) * 52)
-			ui.List(c, &v.fileList, len(indices), func(row int) {
-				i := indices[row]
+			ui.Show(func() bool { return len(v.filteredFilesTracked()) == 0 }, func() {
+				reportMuted(tr("noMatchingFiles"))
+			})
+			list := ui.List(v.filteredFilesTracked, func(i int) int { return i }, func(i int, _ ui.ListRow) {
 				file := v.fileRows[i]
 				label := fileStatus(file.status) + " · " + filePath(file.before)
 				if file.before == nil || file.after == nil || file.before.Path != file.after.Path {
 					label += " → " + filePath(file.after)
 				}
-				button := ui.Button(c, "").Label(label).FillWidth().Padding(5, 10)
-				if v.file == i {
-					button.Background(t.SurfacePressed)
-				}
-				if button.Clicked() {
-					v.file = i
+				button := ui.Button("").Label(label).Style(s.Width(s.Fill), s.Padding(5, 10), s.Dynamic(func() s.Attr {
+					if v.file.Get() == i {
+						return s.Background(s.Palette.SurfacePressed)
+					}
+					return s.Attr{}
+				}))
+				button.OnClick(func() {
+					v.file.Set(i)
 					v.fileReveal = true
-				}
+				})
 				button.Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 						foreground, background := statusColors(t.Dark, file.status)
-						ui.Text(c, fileStatus(file.status)).FontSize(12).Bold().
-							TextColor(foreground).Background(background).Padding(2, 8).Radius(6).MinWidth(48)
-						ui.Text(c, filePath(file.before)).Grow(1).MinWidth(0).SingleLine()
-						ui.Text(c, "→").TextColor(t.TextMuted)
-						ui.Text(c, filePath(file.after)).Grow(1).MinWidth(0).SingleLine()
-						ui.Text(c, fileKind(file)).FontSize(12).TextColor(t.TextMuted).Width(52)
+						ui.Text(fileStatus(file.status)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(foreground), s.Background(background), s.Padding(2, 8), s.Radius(6), s.MinWidth(48))
+						ui.Text(filePath(file.before)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+						ui.Text("→").Style(s.TextColor(s.Palette.TextMuted))
+						ui.Text(filePath(file.after)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+						ui.Text(fileKind(file)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(52))
 					})
 				})
-			}).Height(listHeight)
+			}).Style(s.Height(func() float32 { return float32(min(len(v.filteredFilesTracked()), 8) * 52) }))
+			v.fileList = list
 		})
 
 		if v.comparison().DirectoriesAdded != nil || v.comparison().DirectoriesRemoved != nil {
-			reportSurfaceCard(c).Children(func() {
-				disclosure(c, tr("directoryChanges"), false, func() {
+			reportSurfaceCard().Children(func() {
+				disclosure(tr("directoryChanges"), false, func() {
 					if len(v.comparison().DirectoriesAdded) > 0 {
-						selectable(c, tr("added")+": "+strings.Join(v.comparison().DirectoriesAdded, ", "))
+						selectable(tr("added") + ": " + strings.Join(v.comparison().DirectoriesAdded, ", "))
 					}
 					if len(v.comparison().DirectoriesRemoved) > 0 {
-						selectable(c, tr("removed")+": "+strings.Join(v.comparison().DirectoriesRemoved, ", "))
+						selectable(tr("removed") + ": " + strings.Join(v.comparison().DirectoriesRemoved, ", "))
 					}
 				})
 			})
 		}
 
-		if v.file < 0 || !slices.Contains(indices, v.file) {
-			return
-		}
-		v.drawFileDetail(c, v.fileRows[v.file])
+		ui.DynamicOn(v.file.Get, func(file int) {
+			if file < 0 || !slices.Contains(v.filteredFiles(), file) {
+				return
+			}
+			v.drawFileDetail(v.fileRows[file])
+		})
 	})
 }
 
@@ -483,62 +487,61 @@ func fileKind(file reportFile) string {
 	return ""
 }
 
-func (v *nativeReport) drawFileDetail(c *ui.Context, row reportFile) {
+func (v *nativeReport) drawFileDetail(row reportFile) {
+	c := ui.Current()
 	t := c.Theme()
-	card := reportSurfaceCard(c).Key("file-detail")
+	card := reportSurfaceCard().Key("file-detail")
 	if v.fileReveal {
 		v.fileReveal = false
-		card.ScrollIntoView()
+		card.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
 	card.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
 			foreground, background := statusColors(t.Dark, row.status)
-			ui.Text(c, fileStatus(row.status)).FontSize(12).Bold().
-				TextColor(foreground).Background(background).Padding(2, 8).Radius(6)
-			ui.Text(c, filePath(row.before)+" → "+filePath(row.after)).FontSize(18).Bold().Wrap()
-			ui.Row(c).Grow(1)
-			if ui.Button(c, tr("backToFileList")).Clicked() {
-				v.file = -1
-			}
+			ui.Text(fileStatus(row.status)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(foreground), s.Background(background), s.Padding(2, 8), s.Radius(6))
+			ui.Text(filePath(row.before)+" → "+filePath(row.after)).Style(s.FontSize(18), s.FontWeight(s.Bold))
+			ui.Row().Style(s.Grow(1))
+			ui.Button(tr("backToFileList")).OnClick(func() {
+				v.file.Set(-1)
+			})
 		})
-		ui.Grid(c).Columns(2).Gap(12).Children(func() {
+		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(12)).Children(func() {
 			for side, file := range []*compare.File{row.before, row.after} {
 				title := tr("baseline")
 				if side == 1 {
 					title = tr("target")
 				}
-				ui.Column(c).Key(side).FillWidth().Gap(6).Padding(12).
-					Background(reportSurfaceAlt(t.Dark)).Radius(8).Children(func() {
-					ui.Text(c, title).Bold()
+				ui.Column().Key(side).Style(s.Width(s.Fill), s.Gap(6), s.Padding(12), s.Background(reportSurfaceAlt(t.Dark)), s.Radius(8)).Children(func() {
+					ui.Text(title).Style(s.FontWeight(s.Bold))
 					if file == nil {
-						ui.Text(c, tr("missing")).TextColor(t.TextMuted)
+						ui.Text(tr("missing")).Style(s.TextColor(s.Palette.TextMuted))
 						return
 					}
-					selectable(c, file.Path)
-					ui.Text(c, fmt.Sprintf("%d B · %s", file.Size, file.Kind)).TextColor(t.TextMuted)
-					selectable(c, "SHA-256："+file.SHA256)
+					selectable(file.Path)
+					ui.Textf("%d B · %s", file.Size, file.Kind).Style(s.TextColor(s.Palette.TextMuted))
+					selectable("SHA-256：" + file.SHA256)
 					if file.XMLNote != "" {
-						ui.Text(c, diagnostic(file.XMLNote)).Wrap().TextColor(t.TextMuted)
+						ui.Text(diagnostic(file.XMLNote)).Style(s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			}
 		})
 		change := row.change
 		if change != nil && (change.BeforePreview != "" || change.AfterPreview != "") {
-			disclosure(c, tr("resourcePreview"), false, func() {
-				row := ui.Row(c).Gap(12)
-				images := ui.Local(row, "images", func() [2]reportImage { return [2]reportImage{} })
-				row.Children(func() {
+			disclosure(tr("resourcePreview"), false, func() {
+				var images [2]reportImage
+				ui.Row().Style(s.Gap(12)).Children(func() {
 					for i, uri := range []string{change.BeforePreview, change.AfterPreview} {
 						if uri == "" {
 							continue
 						}
 						images[i].load(uri)
 						if images[i].bitmap != nil {
-							ui.Image(c.Key(i), images[i].bitmap).Grow(1).MinWidth(0).Height(260).
-								Fit(ui.Contain).Border(1, t.Border).Radius(8)
+							ui.Image(images[i].bitmap).
+								Fit(ui.Contain).Key(i).Style(s.Grow(1), s.MinWidth(0), s.Height(260), s.BorderWidth(1), s.BorderColor(s.Palette.
+								Border), s.Radius(8))
 						} else {
-							selectable(c, images[i].err())
+							selectable(images[i].err())
 						}
 					}
 				})
@@ -546,21 +549,21 @@ func (v *nativeReport) drawFileDetail(c *ui.Context, row reportFile) {
 		}
 		if change != nil {
 			if view := change.XMLView; view != nil {
-				ui.Text(c, "XML："+xmlKindLabel(view.Kind)).Bold()
+				ui.Text("XML：" + xmlKindLabel(view.Kind)).Style(s.FontWeight(s.Bold))
 				if view.Note != "" {
-					reportMuted(c, diagnostic(view.Note))
+					reportMuted(diagnostic(view.Note))
 				}
 				if view.Coarse {
-					reportMuted(c, tr("xmlCoarse"))
+					reportMuted(tr("xmlCoarse"))
 				}
-				drawXMLBlocks(c, view.Blocks, 420, " XML")
+				drawXMLBlocks(view.Blocks, 420, " XML")
 			}
 			if len(change.XMLChanges) > 0 {
-				ui.Text(c, tr("xmlFields")).FontSize(16).Bold()
-				drawValueChanges(c, change.XMLChanges)
+				ui.Text(tr("xmlFields")).Style(s.FontSize(16), s.FontWeight(s.Bold))
+				drawValueChanges(change.XMLChanges)
 			}
 			if change.XMLTruncated {
-				ui.Text(c, tr("xmlTruncated")).TextColor(t.Warning)
+				ui.Text(tr("xmlTruncated")).Style(s.TextColor(s.Palette.Warning))
 			}
 		}
 	})

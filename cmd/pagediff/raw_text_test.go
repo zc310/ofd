@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/zc310/ofd/pkg/compare"
 )
@@ -33,7 +34,8 @@ func rawTextFixture(lines int) *compare.Report {
 
 func TestRawTextPanesStayInsideSmallWindowAndScrollIndependently(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		w := &window{reportID: 1, status: msg("completed")}
+		w := newWindow()
+		w.reportID, w.status = 1, msg("completed")
 		w.session.paths = [2]string{"before.txt", "after.txt"}
 		w.review.setReport(rawTextFixture(120), false)
 		tester := ui.NewTester(w.draw, 780, 480)
@@ -42,7 +44,7 @@ func TestRawTextPanesStayInsideSmallWindowAndScrollIndependently(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, size := range [][2]int{{780, 480}, {1180, 860}, {780, 480}} {
-			tester.SetSize(size[0], size[1])
+			tester.Resize(float32(size[0]), float32(size[1]))
 			var boxes [2]ui.Rect
 			for side, role := range []string{tr("baseline"), tr("target")} {
 				box, ok := tester.Find(tr("rawTextPane", "side", role))
@@ -51,11 +53,11 @@ func TestRawTextPanesStayInsideSmallWindowAndScrollIndependently(t *testing.T) {
 					t.Fatalf("%s 原始文字未被限制在 %d×%d 窗口内：%+v", role, size[0], size[1], box)
 				}
 				boxes[side] = box
-				w.review.textRawLists[side].ScrollTo(0, ui.Start)
+				w.review.textRawLists[side].ScrollTo(0, s.Start)
 			}
 			tester.Frame()
 			right, _ := w.review.textRawLists[1].Visible()
-			tester.Scroll(boxes[0].X+boxes[0].W/2, boxes[0].Y+boxes[0].H/2, 0, 400)
+			tester.Scroll(ui.Point{X: boxes[0].X + boxes[0].W/2, Y: boxes[0].Y + boxes[0].H/2}, 0, 400)
 			left, _ := w.review.textRawLists[0].Visible()
 			rightAfter, _ := w.review.textRawLists[1].Visible()
 			if left == 0 || rightAfter != right {
@@ -77,14 +79,15 @@ func TestRawTextPanesStayInsideSmallWindowAndScrollIndependently(t *testing.T) {
 func TestRawTextScrollbarsRemainVisibleAndCanBeDragged(t *testing.T) {
 	var view nativeReport
 	view.setReport(rawTextFixture(120), false)
-	thumb := ui.RGB(237, 34, 178)
-	tester := ui.NewTester(func(c *ui.Context) {
+	thumb := s.RGB(237, 34, 178)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme := *c.Theme()
 		theme.Scrollbar = thumb
 		c.SetTheme(&theme)
-		ui.Column(c).Fill().Children(func() { view.drawRawText(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.drawRawText() })
 	}, 780, 240)
-	tester.Move(0, 0)
+	tester.MoveTo(ui.Point{})
 	tester.Frame()
 	for side, role := range []string{tr("baseline"), tr("target")} {
 		box, ok := tester.Find(tr("rawTextPane", "side", role))
@@ -105,14 +108,14 @@ func TestRawTextScrollbarsRemainVisibleAndCanBeDragged(t *testing.T) {
 		if x < 0 {
 			t.Fatalf("第 %d 栏溢出时没有显示可拖动滚动条", side+1)
 		}
-		tester.Press(float32(x), float32(y))
-		tester.Move(float32(x), box.Y+box.H-4)
-		tester.Release(float32(x), box.Y+box.H-4)
+		tester.Press(ui.Point{X: float32(x), Y: float32(y)}, 0)
+		tester.MoveTo(ui.Point{X: float32(x), Y: box.Y + box.H - 4})
+		tester.Release(ui.Point{X: float32(x), Y: box.Y + box.H - 4})
 		first, _ := view.textRawLists[side].Visible()
 		if first == 0 {
 			t.Fatalf("第 %d 栏拖动滚动条没有滚动原文", side+1)
 		}
-		tester.Move(0, 0)
+		tester.MoveTo(ui.Point{})
 		tester.Frame()
 	}
 }

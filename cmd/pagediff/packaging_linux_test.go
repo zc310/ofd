@@ -167,7 +167,7 @@ func (f pageDiffPackageFixture) checkDEB(t *testing.T, path string) {
 		}
 	}
 	deps := strings.Split(strings.TrimSpace(string(runPageDiffPackageCommand(t, "dpkg-deb", "--field", path, "Depends"))), ", ")
-	for _, dep := range []string{"libc6", "libgtk-3-0 | libgtk-3-0t64", "libgl1", "libegl1", "libepoxy0", "zenity", "poppler-utils", "fontconfig", "xdg-utils", "desktop-file-utils", "hicolor-icon-theme"} {
+	for _, dep := range []string{"libc6", "libgtk-4-1", "libgl1", "libegl1", "libepoxy0", "zenity", "poppler-utils", "fontconfig", "xdg-utils", "desktop-file-utils", "hicolor-icon-theme"} {
 		if !slices.Contains(deps, dep) {
 			t.Errorf("DEB 缺少运行时加载或外部工具依赖 %s", dep)
 		}
@@ -231,7 +231,7 @@ func (f pageDiffPackageFixture) checkRPM(t *testing.T, path string) {
 	runPageDiffRPMCommand(t, "rpmkeys", "--checksig", "--nosignature", path)
 	deps := strings.Split(strings.TrimSpace(string(runPageDiffRPMCommand(t, "rpm", "-qp", "--requires", path))), "\n")
 	required := make([]string, 0, 14+len(f.libraries))
-	required = append(required, "/bin/sh", f.loader+"()(64bit)", "libgtk-3.so.0()(64bit)", "libgdk-3.so.0()(64bit)", "libGL.so.1()(64bit)", "libEGL.so.1()(64bit)", "libepoxy.so.0()(64bit)", "zenity", "poppler-utils", "fontconfig", "xdg-utils", "desktop-file-utils", "hicolor-icon-theme")
+	required = append(required, "/bin/sh", f.loader+"()(64bit)", "libgtk-4.so.1()(64bit)", "libGL.so.1()(64bit)", "libEGL.so.1()(64bit)", "libepoxy.so.0()(64bit)", "zenity", "poppler-utils", "fontconfig", "xdg-utils", "desktop-file-utils", "hicolor-icon-theme")
 	for _, library := range f.libraries {
 		required = append(required, library+"()(64bit)")
 	}

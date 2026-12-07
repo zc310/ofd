@@ -9,28 +9,32 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/ncruces/zenity"
-	"github.com/yldm-tech/mygo-kubai-icons/kubai"
 	"github.com/zc310/ofd/pkg/compare"
 )
 
 // 窗口状态在主线程更新，耗时的比较和保存使用独立协程。
 type window struct {
-	session               Desktop
-	win                   *mygo.Window
-	showAbout             bool
-	showHistory           bool
+	session Desktop
+	win     *mygo.Window
+	// rev 在视图显示的普通状态改变时递增；绑定和动态区域读取它来跟随变化。
+	rev *ui.Signal[uint64]
+	// 对话框和页面的开关是信号，ui.Dialog 和 ui.Show 直接跟随。
+	showAbout             *ui.Signal[bool]
+	showHistory           *ui.Signal[bool]
+	showDocumentSettings  *ui.Signal[bool]
+	showHistorySettings   *ui.Signal[bool]
 	historyEntries        []historyEntry
 	historyStatus         message
-	showHistorySettings   bool
 	reviewHistory         bool
 	historyOptionsMissing bool
 	icon                  *ui.SVG
 	iconPNG               []byte
 	openWindowMenu        func(bounds ui.Rect, keyboard bool)
-	showDocumentSettings  bool
 	pagePreviewCounts     [2]int
 	pagePreviewError      error
 	pagePreviewLoading    bool
@@ -43,6 +47,39 @@ type window struct {
 	dialog, closing       bool
 	status                message
 	backendNotice         message
+	// compact 在窗口较矮时收紧布局，由 drawMain 随窗口大小更新。
+	compact bool
+}
+
+// newWindow 建立带界面信号的窗口。
+func newWindow() *window {
+	return &window{
+		rev:                  ui.NewSignal(uint64(0)),
+		showAbout:            ui.NewSignal(false),
+		showHistory:          ui.NewSignal(false),
+		showDocumentSettings: ui.NewSignal(false),
+		showHistorySettings:  ui.NewSignal(false),
+	}
+}
+
+// changed 标记界面状态已改变，让绑定和动态区域重新运行。
+func (w *window) changed() {
+	if w.rev != nil {
+		w.rev.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+// setStatus 更新状态提示并通知视图。
+func (w *window) setStatus(status message) {
+	w.status = status
+	w.changed()
+}
+
+// responsive 在窗口尺寸跨过紧凑阈值时重建内容。
+func responsive(fn func(compact bool)) {
+	ui.DynamicOn(func() bool {
+		return ui.Current().Size().Get().Height < 700
+	}, fn)
 }
 
 func launch(paths []string, options compare.DocumentPairOptions) error {
@@ -50,7 +87,9 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", tr("loadIcon"), err)
 	}
-	w := &window{icon: icon, iconPNG: iconPNG, status: msg("welcome")}
+	w := newWindow()
+	w.icon, w.iconPNG = icon, iconPNG
+	w.status = msg("welcome")
 	if err := w.session.setImageDocumentOptions(options.DocumentPage, options.DPI); err != nil {
 		return err
 	}
@@ -73,6 +112,7 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 	return runDesktop(func() {
 		w.detectPDFBackend()
 		w.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("appTitle"), Width: 840, Height: 870, MinWidth: 780, MinHeight: 480, StateKey: "pagediff-main", TitleBarStyle: mygo.TitleBarHidden, Content: ui.View(w.draw)})
+		initWindowMenu(w.win)
 		w.openWindowMenu = func(bounds ui.Rect, keyboard bool) {
 			win := w.win
 			// 菜单可能运行原生事件循环，等本帧绘制结束后再交回主线程。
@@ -82,7 +122,7 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 			w.win.SetTitle(tr("appTitle"))
 		})
 		if err := w.win.SetIcon(w.iconPNG); err != nil {
-			w.status = failure("setIcon", err)
+			w.setStatus(failure("setIcon", err))
 		}
 		w.win.OnFileDrop(func(e *mygo.FileDropEvent) {
 			if w.cancel != nil || w.dialog {
@@ -93,7 +133,6 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 				slot = 1
 			}
 			w.selectFiles(slot, e.Paths)
-			w.win.Invalidate()
 		})
 		w.win.OnClose(func(e *mygo.CloseEvent) {
 			if w.pagePreviewJobs > 0 {
@@ -116,250 +155,332 @@ func launch(paths []string, options compare.DocumentPairOptions) error {
 	})
 }
 
-func iconButton(c *ui.Context, button ui.Element, icon *kubai.Icon, label string, disabled bool) ui.Element {
+func iconButton(button ui.Element, icon *ui.SVG, label string, disabled bool) ui.Element {
 	return button.Label(label).Disabled(disabled).Children(func() {
-		icon.View(c, kubai.Options{Size: 18, NoShadow: true, Still: true, Hovered: !disabled && button.Hovered()})
-		ui.Text(c, label).SingleLine()
+		ui.Icon(icon).Style(s.Width(18), s.Height(18))
+		ui.Text(label).Style(s.SingleLine(true))
 	})
 }
 
-func (w *window) headerAction(c *ui.Context, button ui.Element, icon *kubai.Icon, label string, disabled, primary bool, iconOnly ...bool) ui.Element {
+func (w *window) headerAction[V ui.StringValue](button ui.Element, icon *ui.SVG, label V, disabled func() bool, primary bool, iconOnly ...bool) ui.Element {
+	c := ui.Current()
 	dark := c.Theme().Dark
-	button = button.Label(label).Tooltip(label).Disabled(disabled).Padding(6, 10)
-	if !primary {
-		button.Background(reportHeaderSurface(dark)).Border(1, reportHeaderBorder(dark)).
-			TextColor(reportHeaderText(dark))
-	}
-	color := reportHeaderText(dark)
+	button = button.Label(label).Tooltip(label).Disabled(disabled)
 	if primary {
-		color = c.Theme().AccentText
+		button.Style(s.Padding(6, 10))
+	} else {
+		button.Style(s.Padding(6, 10), s.Background(reportHeaderSurface(dark)), s.BorderWidth(1),
+			s.BorderColor(reportHeaderBorder(dark)), s.TextColor(reportHeaderText(dark)))
 	}
 	return button.Children(func() {
-		icon.View(c, kubai.Options{Size: 17, Color: color, NoShadow: true, Still: true, Hovered: !disabled && button.Hovered()})
+		ui.Icon(icon).Style(s.Width(17), s.Height(17))
 		if len(iconOnly) == 0 || !iconOnly[0] {
-			ui.Text(c, label).SingleLine()
+			ui.Text(label).Style(s.SingleLine(true))
 		}
 	})
 }
 
-func (w *window) fileChip(c *ui.Context, slot int, role, name string, busy bool, dark bool) {
-	label := role + " · " + name
-	button := ui.Button(c, "").Label(label).Disabled(busy).Grow(1).MinWidth(0).Padding(8, 12).
-		Background(reportHeaderSurface(dark)).Border(1, reportHeaderBorder(dark)).
-		TextColor(reportHeaderText(dark)).AlignItems(ui.Center)
-	if button.Clicked() {
-		w.pick(slot)
+func (w *window) fileChip(slot int, role string, busy bool, dark bool) {
+	name := func() string {
+		n := w.session.Names()[slot]
+		if n == "" {
+			n = tr("selectDocument")
+		}
+		return n
 	}
+	label := func() string { return role + " · " + name() }
+	button := ui.Button("").Label(func() string {
+		w.rev.Get()
+		return label()
+	}).Disabled(busy).Style(s.Grow(1), s.MinWidth(0), s.Padding(8, 12), s.Background(reportHeaderSurface(dark)),
+		s.BorderWidth(1), s.BorderColor(reportHeaderBorder(dark)), s.TextColor(reportHeaderText(dark)), s.Align(s.Center))
+	button.OnClick(func() {
+		w.pick(slot)
+	})
 	button.Children(func() {
-		kubai.FolderOpen().View(c, kubai.Options{Size: 18, Color: reportHeaderText(dark), NoShadow: true, Still: true, Hovered: !busy && button.Hovered()})
-		if compactReport(c) {
-			ui.Text(c, label).Grow(1).MinWidth(0).SingleLine().Tooltip(label)
+		ui.Icon(lucide.FolderOpen()).Style(s.Width(18), s.Height(18))
+		if w.compact {
+			ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(func() string {
+				w.rev.Get()
+				return label()
+			})
 			return
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
-			ui.Text(c, role).FontSize(11).TextColor(reportHeaderMuted(dark)).SingleLine()
-			ui.Text(c, name).SingleLine()
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
+			ui.Text(role).Style(s.FontSize(11), s.TextColor(reportHeaderMuted(dark)), s.SingleLine(true))
+			ui.Text(func() string {
+				w.rev.Get()
+				return name()
+			}).Style(s.SingleLine(true))
 		})
 	})
 }
 
-func (w *window) draw(c *ui.Context) {
-	ui.Themed(c, reportTheme(c.Theme().Dark)).Fill().Children(func() {
-		w.drawContent(c)
-		w.drawAbout(c)
-		w.drawHistorySettings(c)
-		w.drawDocumentSettings(c)
+func (w *window) draw() {
+	c := ui.Current()
+	ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
+		ui.Themed(reportTheme(dark)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Show(w.showHistory, func() {
+				w.drawHistory()
+			}, func() {
+				w.drawMain()
+			})
+			w.drawAbout()
+			w.drawHistorySettings()
+			w.drawDocumentSettings()
+		})
 	})
 }
 
-func (w *window) drawContent(c *ui.Context) {
+// statusText 返回当前状态行文字。
+func (w *window) statusText() string {
 	names := w.session.Names()
-	busy := w.cancel != nil || w.dialog
-	if w.showHistory {
-		w.drawHistory(c)
-		return
+	message := ""
+	if w.status != nil {
+		message = w.status()
 	}
-	theme := c.Theme()
-	dark := theme.Dark
-	compact := compactReport(c)
-	padding, gap := float32(18), float32(10)
-	if compact {
-		padding, gap = 8, 4
+	if w.reportID != 0 && !w.session.reportMatchesInputs() {
+		message = tr("previousResult", "message", message)
 	}
-	ui.Column(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(0, 0, padding, 0).Gap(gap).
-			Background(reportHeader(dark)).Children(func() {
-			bar := c.TitleBar()
-			ui.Row(c).FillWidth().MinHeight(max(bar.Height, 32)).Padding(padding, max(16, bar.Right), 0, max(16, bar.Left)).
-				AlignItems(ui.Center).Wrap().Gap(10).DragWindow().Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-					w.drawWindowIcon(c)
-					ui.Column(c).Gap(1).Children(func() {
-						ui.Text(c, "PageDiff").FontSize(25).Bold().TextColor(reportHeaderText(dark))
-						if !compact {
-							ui.Text(c, tr("appTitle")).FontSize(12).TextColor(reportHeaderMuted(dark))
-						}
+	if w.backendNotice != nil && !standaloneInputs(names) {
+		message = w.backendNotice() + " " + message
+	}
+	if documentInputs(names) {
+		message += " · " + documentOptionsSummary(w.session.documentOptions())
+	}
+	return message
+}
+
+func (w *window) busy() bool { return w.cancel != nil || w.dialog }
+
+// busyBinding 返回跟随窗口状态的忙碌判断。
+func (w *window) busyBinding() func() bool {
+	return func() bool {
+		w.rev.Get()
+		return w.busy()
+	}
+}
+
+func (w *window) drawMain() {
+	c := ui.Current()
+	dark := c.Theme().Dark
+	responsive(func(compact bool) {
+		w.compact = compact
+		padding, gap := float32(18), float32(10)
+		if compact {
+			padding, gap = 8, 4
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 0, padding, 0),
+				s.Gap(gap), s.Background(reportHeader(dark))).Children(func() {
+				bar := c.TitleBar()
+				ui.Row().Style(s.Width(s.Fill), s.MinHeight(func() float32 { return max(bar.Get().Height, 32) }),
+					s.Padding(func() s.Edges {
+						b := bar.Get()
+						return s.Edges{Top: padding, Right: max(16, b.Right), Left: max(16, b.Left)}
+					}),
+					s.Align(s.Center), s.Wrap(true), s.Gap(10)).DragWindow().Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+						w.drawWindowIcon()
+						ui.Column().Style(s.Gap(1)).Children(func() {
+							ui.Text("PageDiff").Style(s.FontSize(25), s.FontWeight(s.Bold), s.TextColor(reportHeaderText(dark)))
+							ui.Show(func() bool { return !w.compact }, func() {
+								ui.Text(tr("appTitle")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(dark)))
+							})
+						})
 					})
-				})
-				ui.Row(c).Grow(1)
-				if !busy && w.headerAction(c, ui.Button(c, ""), kubai.FolderOpen(), tr("newComparison"), false, false, compact).Clicked() {
-					w.newComparison()
-				}
-				if w.headerAction(c, ui.PrimaryButton(c, ""), kubai.RotateCw(), w.compareActionLabel(), busy || names[0] == "" || names[1] == "", true).Clicked() {
-					w.start()
-				}
-				if w.cancel != nil && w.headerAction(c, ui.Button(c, ""), kubai.CircleX(), tr("cancelComparison"), false, false).Clicked() {
-					w.cancel()
-				}
-				if w.headerAction(c, ui.Button(c, ""), kubai.FileDown(), tr("exportHTML"), busy || w.reportID == 0, false, compact).Clicked() {
-					w.export()
-				}
-				if w.headerAction(c, ui.Button(c, ""), kubai.History(), tr("history"), busy, false, true).Clicked() {
-					w.history()
-				}
-				if w.headerAction(c, ui.Button(c, ""), kubai.Info(), tr("about"), busy, false, true).Clicked() {
-					w.about()
-				}
-			})
-			ui.Row(c).FillWidth().Padding(0, 16).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-				for i, role := range []string{tr("baseline"), tr("target")} {
-					if i == 1 {
-						ui.Column(c).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
-							button := w.headerAction(c, ui.Button(c, ""), kubai.ArrowLeftRight(), tr("swap"), busy || names == [2]string{}, false, true)
-							if documentInputs(names) {
-								button.Size(34, 26).Padding(3, 8)
-							}
-							if button.Clicked() {
-								if err := w.session.Swap(); err == nil {
-									w.inputsReady()
-								}
-							}
-							if documentInputs(names) {
-								w.drawDocumentSettingsButton(c, busy)
+					ui.Row().Style(s.Grow(1))
+					ui.Show(func() bool { return !w.busy() }, func() {
+						w.headerAction(ui.Button(""), lucide.FolderOpen(), tr("newComparison"), w.busyBinding(), false, compact).OnClick(func() {
+							w.newComparison()
+						})
+					})
+					w.headerAction(ui.PrimaryButton(""), lucide.RotateCw(),
+						func() string { w.rev.Get(); return w.compareActionLabel() },
+						func() bool {
+							w.rev.Get()
+							names := w.session.Names()
+							return w.busy() || names[0] == "" || names[1] == ""
+						}, true).OnClick(func() {
+						w.start()
+					})
+					ui.Show(func() bool { w.rev.Get(); return w.cancel != nil }, func() {
+						w.headerAction(ui.Button(""), lucide.CircleX(), tr("cancelComparison"), func() bool { return false }, false).OnClick(func() {
+							if w.cancel != nil {
+								w.cancel()
 							}
 						})
-					}
-					name := names[i]
-					if name == "" {
-						name = tr("selectDocument")
-					}
-					w.fileChip(c, i, role, name, busy, dark)
-				}
-				if standaloneInputs(names) {
-					return
-				}
-				ui.Column(c).Gap(1).Children(func() {
-					if !compact {
-						ui.Text(c, tr("pdfBackend")).FontSize(11).TextColor(reportHeaderMuted(dark))
-					}
-					selected := 0
-					if w.session.PDFBackend() == "pdfium" {
-						selected = 1
-					}
-					if ui.Segmented(c.Key("pdf-backend"), &selected, "Poppler", "PDFium").Label(tr("pdfBackend")).Disabled(busy).Changed() {
-						if err := w.session.setPDFBackend([]string{"poppler", "pdfium"}[selected]); err != nil {
-							w.status = errorMessage(err)
-						} else {
-							w.backendNotice = nil
-							w.inputsReady()
+					})
+					w.headerAction(ui.Button(""), lucide.FileDown(), tr("exportHTML"),
+						func() bool {
+							w.rev.Get()
+							return w.busy() || w.reportID == 0
+						}, false, compact).OnClick(func() {
+						w.export()
+					})
+					w.headerAction(ui.Button(""), lucide.History(), tr("history"), w.busyBinding(), false, true).OnClick(func() {
+						w.history()
+					})
+					w.headerAction(ui.Button(""), lucide.Info(), tr("about"), w.busyBinding(), false, true).OnClick(func() {
+						w.about()
+					})
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+					for i, role := range []string{tr("baseline"), tr("target")} {
+						if i == 1 {
+							ui.Column().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
+								button := w.headerAction(ui.Button(""), lucide.ArrowLeftRight(), tr("swap"),
+									func() bool {
+										w.rev.Get()
+										return w.busy() || w.session.Names() == [2]string{}
+									}, false, true)
+								ui.Show(func() bool { w.rev.Get(); return documentInputs(w.session.Names()) }, func() {
+									button.Style(s.Width(34), s.Height(26), s.Padding(3, 8))
+								})
+								button.OnClick(func() {
+									if err := w.session.Swap(); err == nil {
+										w.inputsReady()
+									}
+								})
+								ui.Show(func() bool { w.rev.Get(); return documentInputs(w.session.Names()) }, func() {
+									w.drawDocumentSettingsButton()
+								})
+							})
 						}
+						name := func() string {
+							w.rev.Get()
+							name := w.session.Names()[i]
+							if name == "" {
+								name = tr("selectDocument")
+							}
+							return name
+						}
+						w.fileChip(i, role, w.busy(), dark)
+						_ = name
+					}
+					ui.Show(func() bool { w.rev.Get(); return !standaloneInputs(w.session.Names()) }, func() {
+						ui.Column().Style(s.Gap(1)).Children(func() {
+							ui.Show(func() bool { return !w.compact }, func() {
+								ui.Text(tr("pdfBackend")).Style(s.FontSize(11), s.TextColor(reportHeaderMuted(dark)))
+							})
+							selectedValue := 0
+							if w.session.PDFBackend() == "pdfium" {
+								selectedValue = 1
+							}
+							selected := ui.NewSignal(selectedValue)
+							ui.Segmented(selected, "Poppler", "PDFium").Key("pdf-backend").Label(tr("pdfBackend")).
+								Disabled(w.busyBinding()).OnChange(func() {
+								if err := w.session.setPDFBackend([]string{"poppler", "pdfium"}[selected.Peek()]); err != nil {
+									w.setStatus(errorMessage(err))
+								} else {
+									w.backendNotice = nil
+									w.inputsReady()
+								}
+							})
+						})
+					})
+					ui.Show(func() bool { w.rev.Get(); return mixedImageInputs(w.session.Names()) }, func() {
+						w.drawImageDocumentOptions()
+					})
+					ui.Show(func() bool {
+						w.rev.Get()
+						names := w.session.Names()
+						return textFileName(names[0]) || textFileName(names[1])
+					}, func() {
+						w.drawTextEncodingOptions()
+					})
+				})
+				ui.Text(func() string {
+					w.rev.Get()
+					return w.statusText()
+				}).Style(s.Padding(0, 16), s.TextColor(reportHeaderMuted(dark)), func() s.Attr {
+					if w.compact {
+						return s.Of(s.SingleLine(true))
+					}
+					return s.Of(s.Wrap(true))
+				}())
+			})
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				type bodyKey struct {
+					report uint64
+					busy   bool
+				}
+				ui.DynamicOn(func() bodyKey {
+					w.rev.Get()
+					return bodyKey{report: w.reportID, busy: w.busy()}
+				}, func(key bodyKey) {
+					switch {
+					case key.report != 0:
+						w.review.draw()
+					case key.busy:
+						w.drawWaiting()
+					default:
+						w.drawWelcome()
 					}
 				})
 			})
-			if mixedImageInputs(names) {
-				w.drawImageDocumentOptions(c, busy)
-			}
-			if textFileName(names[0]) || textFileName(names[1]) {
-				w.drawTextEncodingOptions(c, busy)
-			}
-			message := ""
-			if w.status != nil {
-				message = w.status()
-			}
-			if w.reportID != 0 && !w.session.reportMatchesInputs() {
-				message = tr("previousResult", "message", message)
-			}
-			if w.backendNotice != nil && !standaloneInputs(names) {
-				message = w.backendNotice() + " " + message
-			}
-			if documentInputs(names) {
-				message += " · " + documentOptionsSummary(w.session.documentOptions())
-			}
-			status := ui.Text(c, message).Padding(0, 16).TextColor(reportHeaderMuted(dark))
-			if compact {
-				status.SingleLine().Tooltip(message)
-			} else {
-				status.Wrap()
-			}
-		})
-		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			switch {
-			case w.reportID != 0:
-				w.review.draw(c)
-			case busy:
-				w.drawWaiting(c)
-			default:
-				w.drawWelcome(c)
-			}
 		})
 	})
 }
 
-func (w *window) drawImageDocumentOptions(c *ui.Context, busy bool) {
+func (w *window) drawImageDocumentOptions() {
+	c := ui.Current()
 	selected := w.session.imageDocumentOptions()
-	page, dpi := float64(selected.page), selected.dpi
-	ui.Row(c).FillWidth().Padding(0, 16).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, tr("documentPage")).FontSize(12).TextColor(reportHeaderMuted(c.Theme().Dark))
-		pageInput := ui.NumberInput(c.Key("document-page"), &page, 1, 10000, 1).
-			Width(100).Label(tr("documentPage")).Disabled(busy)
-		ui.Text(c, tr("renderDPI")).FontSize(12).TextColor(reportHeaderMuted(c.Theme().Dark))
-		dpiInput := ui.NumberInput(c.Key("document-dpi"), &dpi, 10, 300, 1).
-			Width(160).Shrink(0).Label(tr("renderDPI")).Disabled(busy)
-		if pageInput.Changed() || dpiInput.Changed() {
-			if err := w.session.setImageDocumentOptions(int(page), dpi); err != nil {
-				w.status = errorMessage(err)
+	page := ui.NewSignal(float64(selected.page))
+	dpi := ui.NewSignal(selected.dpi)
+	ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(tr("documentPage")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(c.Theme().Dark)))
+		pageInput := ui.NumberInput(page, 1, 10000, 1).Key("document-page").
+			Style(s.Width(100)).Label(tr("documentPage")).Disabled(w.busyBinding())
+		ui.Text(tr("renderDPI")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(c.Theme().Dark)))
+		dpiInput := ui.NumberInput(dpi, 10, 300, 1).Key("document-dpi").
+			Style(s.Width(160), s.NoShrink(true)).Label(tr("renderDPI")).Disabled(w.busyBinding())
+		apply := func() {
+			if err := w.session.setImageDocumentOptions(int(page.Peek()), dpi.Peek()); err != nil {
+				w.setStatus(errorMessage(err))
 			} else {
 				w.inputsReady()
 			}
 		}
+		pageInput.OnChange(apply)
+		dpiInput.OnChange(apply)
 	})
 }
 
-func (w *window) drawWelcome(c *ui.Context) {
-	t := c.Theme()
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-			ui.Column(c).Width(760).MaxWidthPercent(100).Padding(28).Gap(16).Children(func() {
-				ui.Column(c).FillWidth().Padding(28).Gap(14).Background(t.Surface).
-					Border(1, t.Border).Radius(12).Children(func() {
-					ui.Text(c, tr("welcomeTitle")).FontSize(28).Bold().Balance()
-					ui.Text(c, tr("welcomeDescription")).
-						Wrap().TextColor(t.TextMuted).LineHeight(1.7)
-					ui.Row(c).Wrap().Gap(10).Children(func() {
-						if ui.PrimaryButton(c, tr("selectBaseline")).Clicked() {
+func (w *window) drawWelcome() {
+	ui.ScrollView().Style(s.Grow(1)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(760), s.MaxWidth(s.Percent(100)), s.Padding(28), s.Gap(16)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(28), s.Gap(14), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+					Border), s.Radius(12)).Children(func() {
+					ui.Text(tr("welcomeTitle")).Style(s.FontSize(28), s.FontWeight(s.Bold), s.Balance(true))
+					ui.Text(tr("welcomeDescription")).
+						Style(s.TextColor(s.Palette.TextMuted), s.LineHeight(1.7))
+					ui.Row().Style(s.Wrap(true), s.Gap(10)).Children(func() {
+						ui.PrimaryButton(tr("selectBaseline")).OnClick(func() {
 							w.pick(0)
-						}
-						if ui.Button(c, tr("selectTarget")).Clicked() {
+						})
+						ui.Button(tr("selectTarget")).OnClick(func() {
 							w.pick(1)
-						}
-						if ui.Button(c, tr("viewHistory")).Clicked() {
+						})
+						ui.Button(tr("viewHistory")).OnClick(func() {
 							w.history()
-						}
+						})
 					})
-					ui.Row(c).FillWidth().Justify(ui.Center).Padding(6, 0).Children(func() {
-						w.drawLanguage(c)
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
+						w.drawLanguage()
 					})
 				})
-				ui.Grid(c).Columns(3).Gap(12).Children(func() {
+				ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(12)).Children(func() {
 					for i, item := range []struct{ title, detail string }{
 						{tr("stepSelect"), tr("stepSelectDescription")},
 						{tr("stepCompare"), tr("stepCompareDescription")},
 						{tr("stepReview"), tr("stepReviewDescription")},
 					} {
-						ui.Column(c).Key(i).Padding(16).Gap(6).Background(t.Surface).
-							Border(1, t.Border).Radius(10).Children(func() {
-							ui.Text(c, item.title).Bold()
-							ui.Text(c, item.detail).Wrap().TextColor(t.TextMuted)
+						ui.Column().Key(i).Style(s.Padding(16), s.Gap(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+							Border), s.Radius(10)).Children(func() {
+							ui.Text(item.title).Style(s.FontWeight(s.Bold))
+							ui.Text(item.detail).Style(s.TextColor(s.Palette.TextMuted))
 						})
 					}
 				})
@@ -368,36 +489,44 @@ func (w *window) drawWelcome(c *ui.Context) {
 	})
 }
 
-func (w *window) drawWaiting(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Width(520).MaxWidthPercent(100).Padding(28).Gap(12).
-			Background(t.Surface).Border(1, t.Border).Radius(12).Children(func() {
-			ui.Text(c, tr("preparing")).FontSize(22).Bold()
-			if w.status != nil {
-				ui.Text(c, w.status()).Wrap().TextColor(t.TextMuted)
-			}
-			if w.cancel != nil {
-				if ui.Button(c, tr("cancelComparison")).Clicked() {
-					w.cancel()
-				}
-			}
+func (w *window) drawWaiting() {
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(520), s.MaxWidth(s.Percent(100)), s.Padding(28), s.Gap(12), s.Background(s.Palette.
+			Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+			Border), s.Radius(12)).Children(func() {
+			ui.Text(tr("preparing")).Style(s.FontSize(22), s.FontWeight(s.Bold))
+			ui.Show(func() bool { w.rev.Get(); return w.status != nil }, func() {
+				ui.Text(func() string {
+					w.rev.Get()
+					if w.status == nil {
+						return ""
+					}
+					return w.status()
+				}).Style(s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Show(func() bool { w.rev.Get(); return w.cancel != nil }, func() {
+				ui.Button(tr("cancelComparison")).OnClick(func() {
+					if w.cancel != nil {
+						w.cancel()
+					}
+				})
+			})
 		})
 	})
 }
 
 func (w *window) selectFiles(slot int, paths []string) {
 	if w.cancel != nil {
-		w.status = errorMessage(errBusy)
+		w.setStatus(errorMessage(errBusy))
 		return
 	}
 	if err := w.session.setFiles(slot, paths); err != nil {
-		w.status = errorMessage(err)
+		w.setStatus(errorMessage(err))
 		return
 	}
 	w.stopPagePreview()
 	w.pagePreviewCounts = [2]int{}
-	w.showHistory = false
+	w.showHistory.Set(false)
 	w.inputsReady()
 }
 
@@ -411,32 +540,34 @@ func (w *window) compareActionLabel() string {
 func (w *window) inputsReady() {
 	names := w.session.Names()
 	if names[0] == "" || names[1] == "" {
-		w.status = msg("selectOther")
+		w.setStatus(msg("selectOther"))
 		return
 	}
-	w.status = func() string { return tr("inputsReady", "action", w.compareActionLabel()) }
+	w.setStatus(func() string { return tr("inputsReady", "action", w.compareActionLabel()) })
 }
 
 func (w *window) newComparison() {
-	if w.cancel != nil || w.dialog {
+	if w.busy() {
 		return
 	}
 	if err := w.session.clearFiles(); err != nil {
-		w.status = errorMessage(err)
+		w.setStatus(errorMessage(err))
 		return
 	}
 	w.clearReport()
 	w.stopPagePreview()
-	w.showDocumentSettings = false
-	w.showHistorySettings, w.reviewHistory, w.historyOptionsMissing = false, false, false
+	w.showDocumentSettings.Set(false)
+	w.showHistorySettings.Set(false)
+	w.reviewHistory, w.historyOptionsMissing = false, false
 	w.pagePreviewCounts = [2]int{}
-	w.showHistory = false
-	w.status = msg("newInputs")
+	w.showHistory.Set(false)
+	w.setStatus(msg("newInputs"))
 }
 
 func (w *window) pick(slot int) {
 	directory := w.session.selectionDirectory(slot)
 	w.dialog = true
+	w.changed()
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancelPick = cancel
 	go func() {
@@ -455,26 +586,26 @@ func (w *window) pick(slot int) {
 			if err == nil && path != "" {
 				w.selectFiles(slot, []string{path})
 			} else if err != nil && !errors.Is(err, zenity.ErrCanceled) {
-				w.status = failure("openDialog", err)
+				w.setStatus(failure("openDialog", err))
 			}
-			w.win.Invalidate()
+			w.changed()
 		})
 	}()
 }
 
 func (w *window) start() {
-	if w.cancel != nil || w.dialog {
+	if w.busy() {
 		return
 	}
 	names := w.session.Names()
 	if names[0] == "" || names[1] == "" {
-		w.status = msg("selectOther")
+		w.setStatus(msg("selectOther"))
 		return
 	}
-	w.showHistory = false
+	w.showHistory.Set(false)
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
-	w.status = msg("preparing")
+	w.setStatus(msg("preparing"))
 	previous := w.reportID != 0
 	preserve := previous && w.session.reportMatchesInputs()
 	go func() {
@@ -491,7 +622,7 @@ func (w *window) start() {
 					}
 					return stage
 				}
-				w.win.Invalidate()
+				w.changed()
 			})
 		})
 		var historyErr error
@@ -531,7 +662,7 @@ func (w *window) start() {
 				previousStatus := w.status
 				w.status = func() string { return tr("previousSuccess", "message", previousStatus()) }
 			}
-			w.win.Invalidate()
+			w.changed()
 		})
 	}()
 }
@@ -543,6 +674,7 @@ func (w *window) clearReport() {
 
 func (w *window) export() {
 	w.dialog = true
+	w.changed()
 	id := w.reportID
 	language := mygo.App.Locale()
 	title := tr("exportTitle")
@@ -554,11 +686,12 @@ func (w *window) export() {
 		mygo.RunOnMain(func() {
 			w.dialog = false
 			if err != nil {
-				w.status = errorMessage(err)
+				w.setStatus(errorMessage(err))
 			} else if path != "" {
-				w.status = msg("saved", "path", path)
+				w.setStatus(msg("saved", "path", path))
+			} else {
+				w.changed()
 			}
-			w.win.Invalidate()
 		})
 	}()
 }

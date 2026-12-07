@@ -8,8 +8,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/zc310/ofd/pkg/compare"
 )
+
+// checkDiagnostics 确认视图没有未跟踪的信号读取、依赖不变的副作用或在绑定中写信号。
+func checkDiagnostics(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	if reads := tester.Untracked(); len(reads) > 0 {
+		t.Errorf("未跟踪的信号读取：%v", reads)
+	}
+	if effects := tester.StaticEffects(); len(effects) > 0 {
+		t.Errorf("依赖永远不变的副作用：%v", effects)
+	}
+	if writes := tester.OwnedWrites(); len(writes) > 0 {
+		t.Errorf("绑定或视图主体中写信号：%v", writes)
+	}
+}
 
 func TestCommandValidatesMixedPageAndDPIBeforeLaunching(t *testing.T) {
 	for _, args := range [][]string{

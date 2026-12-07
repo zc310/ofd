@@ -8,66 +8,66 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/zc310/ofd/pkg/compare"
 )
 
-func (w *window) drawTextEncodingOptions(c *ui.Context, busy bool) {
-	values := w.session.TextEncodings()
-	names := w.session.Names()
-	selected := w.session.TextComparisonOptions()
-	ui.Row(c).FillWidth().Padding(0, 16).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-		for i, label := range []string{"baselineEncoding", "targetEncoding"} {
-			if !textFileName(names[i]) {
-				continue
+func (w *window) drawTextEncodingOptions() {
+	c := ui.Current()
+	ui.DynamicOn(func() [2]string { return w.session.Names() }, func(names [2]string) {
+		values := w.session.TextEncodings()
+		selected := w.session.TextComparisonOptions()
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			for i, label := range []string{"baselineEncoding", "targetEncoding"} {
+				if !textFileName(names[i]) {
+					continue
+				}
+				ui.Text(tr(label)).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(c.Theme().Dark)))
+				encoding := ui.NewSignal(values[i])
+				ui.Select(encoding,
+					[]string{"auto", "utf-8", "utf-16le", "utf-16be", "gb18030"}).Key(fmt.Sprintf("text-encoding-%d", i)).
+					Style(s.Width(150)).Label(tr(label)).Disabled(w.busyBinding()).OnChange(func() {
+					values[i] = encoding.Peek()
+					if err := w.session.setTextEncodings(values); err != nil {
+						w.setStatus(errorMessage(err))
+					} else {
+						w.inputsReady()
+					}
+				})
 			}
-			ui.Text(c, tr(label)).FontSize(12).TextColor(reportHeaderMuted(c.Theme().Dark))
-			if ui.Select(c.Key(fmt.Sprintf("text-encoding-%d", i)), &values[i],
-				[]string{"auto", "utf-8", "utf-16le", "utf-16be", "gb18030"}).
-				Width(150).Label(tr(label)).Disabled(busy).Changed() {
-				if err := w.session.setTextEncodings(values); err != nil {
-					w.status = errorMessage(err)
+			mode := 0
+			if selected.mode == "content" || (selected.mode == "" && mixedTextInputs(names)) {
+				mode = 1
+			}
+			textMode := ui.NewSignal(mode)
+			ui.Segmented(textMode, tr("textStrictMode"), tr("textContentMode")).Key("text-mode").
+				Label(tr("textMode")).Disabled(w.busyBinding()).OnChange(func() {
+				if err := w.session.setTextComparisonOptions([]string{"strict", "content"}[textMode.Peek()], selected.pages); err != nil {
+					w.setStatus(errorMessage(err))
 				} else {
 					w.inputsReady()
 				}
+			})
+			if mixedTextInputs(names) {
+				w.drawTextPageRange(selected)
 			}
-		}
-		mode := 0
-		if selected.mode == "content" || (selected.mode == "" && mixedTextInputs(names)) {
-			mode = 1
-		}
-		if ui.Segmented(c.Key("text-mode"), &mode, tr("textStrictMode"), tr("textContentMode")).
-			Label(tr("textMode")).Disabled(busy).Changed() {
-			if err := w.session.setTextComparisonOptions([]string{"strict", "content"}[mode], selected.pages); err != nil {
-				w.status = errorMessage(err)
-			} else {
-				w.inputsReady()
-			}
-		}
-		if mixedTextInputs(names) {
-			w.drawTextPageRange(c, busy, selected)
-		}
+		})
 	})
 }
 
-func (w *window) drawTextPageRange(c *ui.Context, busy bool, selected textComparisonOptions) {
-	container := ui.Row(c.Key("text-pages")).Gap(6).AlignItems(ui.Center)
-	draft := ui.Local(container, "draft", func() string { return selected.pages })
-	previous := ui.Local(container, "previous", func() string { return selected.pages })
-	if *previous != selected.pages {
-		*draft, *previous = selected.pages, selected.pages
-	}
-	container.Children(func() {
-		ui.Text(c, tr("textDocumentPages")).FontSize(12).TextColor(reportHeaderMuted(c.Theme().Dark))
-		input := ui.TextInput(c, draft).Width(100).Placeholder(tr("allPages")).Label(tr("textDocumentPages")).Disabled(busy)
-		if input.Changed() {
-			*previous = *draft
-			if err := w.session.editTextPages(*draft); err != nil {
-				w.status = errorMessage(err)
+func (w *window) drawTextPageRange(selected textComparisonOptions) {
+	ui.Row().Key("text-pages").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Text(tr("textDocumentPages")).Style(s.FontSize(12), s.TextColor(reportHeaderMuted(ui.Current().Theme().Dark)))
+		draft := ui.NewSignal(selected.pages)
+		ui.TextInput(draft).Placeholder(tr("allPages")).Style(s.Width(100)).
+			Label(tr("textDocumentPages")).Disabled(w.busyBinding()).OnChange(func() {
+			if err := w.session.editTextPages(draft.Peek()); err != nil {
+				w.setStatus(errorMessage(err))
 			} else {
 				w.inputsReady()
 			}
-		}
+		})
 	})
 }
 
@@ -80,7 +80,7 @@ type nativeTextRow struct {
 func (v *nativeReport) rebuildTextRows() {
 	v.textRows = nil
 	for i, block := range v.comparison().Text.Blocks {
-		if block.Folded && !v.textExpanded {
+		if block.Folded && !v.textExpanded.Peek() {
 			v.textRows = append(v.textRows, nativeTextRow{block: i, hidden: len(block.Rows)})
 			continue
 		}
@@ -91,12 +91,12 @@ func (v *nativeReport) rebuildTextRows() {
 }
 
 func (v *nativeReport) stepText(direction int) {
-	v.textRaw = false
+	v.textRaw.Set(false)
 	blocks := v.comparison().Text.Blocks
 	if len(blocks) == 0 {
 		return
 	}
-	start := v.textBlock
+	start := v.textBlock.Peek()
 	if start < 0 {
 		start = -1
 		if direction < 0 {
@@ -108,10 +108,12 @@ func (v *nativeReport) stepText(direction int) {
 		if blocks[i].Equal {
 			continue
 		}
-		v.textBlock = i
+		v.textBlock.Set(i)
 		for n, row := range v.textRows {
 			if row.block == i {
-				v.textList.ScrollTo(n, ui.Center)
+				if v.textList != nil {
+					v.textList.ScrollTo(n, s.Center)
+				}
 				break
 			}
 		}
@@ -127,114 +129,126 @@ func sourceContent(source *compare.TextSource) string {
 	return b.String()
 }
 
-func (v *nativeReport) drawPlainText(c *ui.Context) {
+func (v *nativeReport) drawPlainText() {
 	result := v.comparison().Text
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Padding(8).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-			ui.Text(c, reportVerdict(v.report)).Bold()
-			ui.Text(c, tr("textChangesCount", "count", result.Changes)).TextColor(c.Theme().TextMuted)
-			ui.Row(c).Grow(1)
-			if ui.Button(c, tr("previousDifference")).Disabled(result.Changes == 0).Clicked() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+			ui.Text(reportVerdict(v.report)).Style(s.FontWeight(s.Bold))
+			ui.Text(tr("textChangesCount", "count", result.Changes)).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Row().Style(s.Grow(1))
+			ui.Button(tr("previousDifference")).Disabled(result.Changes == 0).OnClick(func() {
 				v.stepText(-1)
-			}
-			if ui.Button(c, tr("nextDifference")).Disabled(result.Changes == 0).Clicked() {
+			})
+			ui.Button(tr("nextDifference")).Disabled(result.Changes == 0).OnClick(func() {
 				v.stepText(1)
-			}
+			})
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-			if ui.Checkbox(c, &v.textExpanded, tr("expandEqualText")).Changed() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+			ui.Checkbox(v.textExpanded, tr("expandEqualText")).OnChange(func() {
 				v.rebuildTextRows()
-			}
+			})
 			key := "textLineSummary"
 			if v.report.Text.Mode == "content" {
 				key = "textUnitSummary"
 			}
-			ui.Text(c, tr(key, "added", result.Added, "removed", result.Removed, "modified", result.Modified)).
-				TextColor(c.Theme().TextMuted)
-			ui.Checkbox(c, &v.textRaw, tr("showRawText"))
+			ui.Text(tr(key, "added", result.Added, "removed", result.Removed, "modified", result.Modified)).
+				Style(s.TextColor(s.Palette.TextMuted))
+			ui.Checkbox(v.textRaw, tr("showRawText"))
 		})
 		if len(v.report.Text.EmptyPages) > 0 {
-			ui.Text(c, tr("textEmptyPages", "pages", nativePageNumbers(v.report.Text.EmptyPages))).
-				Wrap().TextColor(c.Theme().Warning)
+			ui.Text(tr("textEmptyPages", "pages", nativePageNumbers(v.report.Text.EmptyPages))).
+				Style(s.TextColor(s.Palette.Warning))
 		}
 		if result.Coarse {
-			ui.Text(c, tr("textCoarse")).Wrap().TextColor(c.Theme().Warning)
+			ui.Text(tr("textCoarse")).Style(s.TextColor(s.Palette.Warning))
 		}
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			for i, input := range v.report.Inputs {
-				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 					label := input.Text.Encoding
 					if input.Format != "txt" {
 						label = strings.ToUpper(input.Format)
 					}
-					ui.Text(c, input.Name+" · "+label).Grow(1).MinWidth(0).SingleLine()
+					ui.Text(input.Name+" · "+label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 					label = "copyBaselineText"
 					if i == 1 {
 						label = "copyTargetText"
 					}
-					if ui.Button(c, tr(label)).Clicked() {
+					ui.Button(tr(label)).OnClick(func() {
 						mygo.Clipboard.WriteText(sourceContent(input.Text))
-					}
+					})
 				})
 			}
 		})
-		if v.textRaw {
-			v.drawRawText(c)
-			return
-		}
-		if len(v.textRows) == 0 {
-			reportMuted(c, tr("emptyTextFiles"))
-			return
-		}
-		ui.List(c, &v.textList, len(v.textRows), func(i int) {
-			item := v.textRows[i]
-			if item.hidden > 0 {
-				if ui.Button(c, tr("foldedTextLines", "count", item.hidden)).FillWidth().Clicked() {
-					v.textExpanded = true
-					v.rebuildTextRows()
-				}
-				return
-			}
-			container := ui.Row(c).FillWidth().AlignItems(ui.Stretch).
-				BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border)
-			if item.block == v.textBlock {
-				container.Background(c.Theme().SurfacePressed)
-			}
-			container.Children(func() {
-				for side, number := range []int{item.row.Before, item.row.After} {
-					v.drawPlainTextCell(c, item.row, side, number)
-				}
-			})
-		}).Label(tr("textReview")).FillWidth().Grow(1).MinHeight(0).Selectable()
-		key := "plainTextHelp"
-		if v.report.Text.DocumentInput > 0 {
-			key = "textDocumentHelp"
-		} else if v.report.Text.Mode == "content" {
-			key = "textContentHelp"
-		}
-		ui.Text(c, tr(key)).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Show(v.textRaw.Get, func() {
+			v.drawRawText()
+		}, func() {
+			v.drawTextRows()
+		})
 	})
 }
 
-func (v *nativeReport) drawPlainTextCell(c *ui.Context, row compare.TextRow, side, number int) {
-	ui.Row(c).WidthPercent(50).MinWidth(0).Padding(4, 8).Gap(8).Children(func() {
+func (v *nativeReport) drawTextRows() {
+	if len(v.textRows) == 0 {
+		reportMuted(tr("emptyTextFiles"))
+		return
+	}
+	items := func() []int {
+		v.textExpanded.Get()
+		return rowIndices(len(v.textRows))
+	}
+	list := ui.List(items, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+		item := v.textRows[i]
+		if item.hidden > 0 {
+			ui.Button(tr("foldedTextLines", "count", item.hidden)).Style(s.Width(s.Fill)).OnClick(func() {
+				v.textExpanded.Set(true)
+				v.rebuildTextRows()
+			})
+			return
+		}
+		container := ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.BorderColor(s.Palette.
+			Border), s.BorderWidth(0, 0, 1, 0), s.Dynamic(func() s.Attr {
+			if v.textBlock.Get() == item.block {
+				return s.Background(s.Palette.SurfacePressed)
+			}
+			return s.Attr{}
+		}))
+		container.Children(func() {
+			for side, number := range []int{item.row.Before, item.row.After} {
+				v.drawPlainTextCell(item.row, side, number)
+			}
+		})
+	}).Label(tr("textReview")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+	v.textList = list
+	list.Selectable()
+	key := "plainTextHelp"
+	if v.report.Text.DocumentInput > 0 {
+		key = "textDocumentHelp"
+	} else if v.report.Text.Mode == "content" {
+		key = "textContentHelp"
+	}
+	ui.Text(tr(key)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+}
+
+func (v *nativeReport) drawPlainTextCell(row compare.TextRow, side, number int) {
+	ui.Row().Style(s.Width(s.Percent(50)), s.MinWidth(0), s.Padding(4, 8), s.Gap(8)).Children(func() {
 		label := ""
 		if number > 0 {
 			label = nativeTextLocation(v.report.Inputs[side].Text, number)
 		}
-		ui.Text(c, label).Width(64).Font("monospace").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Text(label).Style(s.Width(64), s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		if number == 0 {
 			return
 		}
 		text := v.report.Inputs[side].Text.ReviewLines()[number-1].Text
-		spans := []ui.Span{{Text: strings.ReplaceAll(text, "\n", "↵"), Color: c.Theme().Text}}
+		spans := []ui.Span{{Text: strings.ReplaceAll(text, "\n", "↵"), Style: s.TextColor(s.Palette.Text)}}
 		if len(row.Spans) > 0 {
-			spans = diffSpans(c, row.Spans, side)
+			spans = diffSpans(row.Spans, side)
 			for i := range spans {
 				spans[i].Text = strings.ReplaceAll(spans[i].Text, "\n", "↵")
 			}
 		}
-		ui.RichText(c, spans...).Font("monospace").Wrap().Grow(1).MinWidth(0)
+		ui.Spans(spans).Style(s.Font("monospace"), s.Wrap(true), s.Grow(1), s.MinWidth(0))
 	})
 }
 
@@ -257,22 +271,23 @@ func nativeTextLocation(source *compare.TextSource, number int) string {
 	return strconv.Itoa(location.FirstLine)
 }
 
-func (v *nativeReport) drawRawText(c *ui.Context) {
-	ui.Row(c).FillWidth().Grow(1).MinHeight(0).Gap(8).Children(func() {
+func (v *nativeReport) drawRawText() {
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
 		for i, input := range v.report.Inputs {
-			ui.List(c.Key(fmt.Sprintf("raw-text-%d", i)), &v.textRawLists[i], len(input.Text.Lines), func(n int) {
+			list := ui.List(rowIndices(len(input.Text.Lines)), func(n int) int { return n }, func(n int, _ ui.ListRow) {
 				line := input.Text.Lines[n]
 				label := strconv.Itoa(line.Number)
 				if line.Page > 0 {
 					label = tr("sourcePages", "pages", strconv.Itoa(line.Page))
 				}
-				ui.Row(c).FillWidth().Gap(8).Padding(4, 18, 4, 4).Children(func() {
-					ui.Text(c, label).Width(64).TextColor(c.Theme().TextMuted).Wrap()
-					ui.Text(c, strings.TrimSuffix(line.Text, "\n")).Font("monospace").Grow(1).MinWidth(0).Wrap()
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(4, 18, 4, 4)).Children(func() {
+					ui.Text(label).Style(s.Width(64), s.TextColor(s.Palette.TextMuted))
+					ui.Text(strings.TrimSuffix(line.Text, "\n")).Style(s.Font("monospace"), s.Grow(1), s.MinWidth(0))
 				})
 			}).Label(tr("rawTextPane", "side", []string{tr("baseline"), tr("target")}[i])).
-				WidthPercent(50).Grow(1).MinWidth(0).FillHeight().MinHeight(0).
-				KeepScrollbars(true).Selectable()
+				Style(s.Width(s.Percent(50)), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0))
+			v.textRawLists[i] = list
+			list.Key(fmt.Sprintf("raw-text-%d", i)).KeepScrollbars(true).Selectable()
 		}
 	})
 }

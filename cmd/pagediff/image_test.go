@@ -102,7 +102,8 @@ func TestImageReportSupportsCompactThemesAndDifferenceNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dark := range []bool{false, true} {
-		w := &window{reportID: id, status: msg("completed")}
+		w := newWindow()
+		w.reportID, w.status = id, msg("completed")
 		// Desktop 含锁，不复制已使用的会话。
 		w.session.paths = d.paths
 		w.review.setReport(report, false)
@@ -115,7 +116,7 @@ func TestImageReportSupportsCompactThemesAndDifferenceNavigation(t *testing.T) {
 		if err := tester.Click(tr("nextDifference")); err != nil {
 			t.Fatal(err)
 		}
-		if w.review.page != 0 || w.review.picture.region != 0 || !tester.HasText(tr("imageReview")) {
+		if w.review.page.Get() != 0 || w.review.picture.region.Get() != 0 || !tester.HasText(tr("imageReview")) {
 			t.Fatal("图片差异导航没有定位变化区域")
 		}
 		if tester.HasText(tr("text")) || tester.HasText(tr("structure")) {
@@ -126,11 +127,11 @@ func TestImageReportSupportsCompactThemesAndDifferenceNavigation(t *testing.T) {
 			t.Fatalf("紧凑窗口没有保留可用的图片画面：%+v", canvas)
 		}
 		for mode := range 3 {
-			w.review.picture.mode = mode
+			w.review.picture.mode.Set(mode)
 			tester.Frame()
 		}
 		w.review.setReport(report, true)
-		if w.review.page != 0 {
+		if w.review.page.Get() != 0 {
 			t.Fatal("同组重比没有恢复图片审阅位置")
 		}
 	}
@@ -162,7 +163,8 @@ func TestMixedImageSessionKeepsPendingConditionsSeparateFromReport(t *testing.T)
 	if !d.reportMatchesInputs() || report.Image.DocumentPage != 1 || report.Options.DPI != 72 {
 		t.Fatal("混合报告没有关联本次条件")
 	}
-	w := &window{reportID: id, status: msg("completed")}
+	w := newWindow()
+	w.reportID, w.status = id, msg("completed")
 	w.session.paths, w.session.reportPaths = d.paths, d.paths
 	w.session.report, w.session.id = report, id
 	w.session.pdfBackend, w.session.reportBackend = "pdfium", "pdfium"
@@ -197,7 +199,7 @@ func TestMixedImageSessionKeepsPendingConditionsSeparateFromReport(t *testing.T)
 			t.Fatal("混合设置缺少标签", field.label)
 		}
 		// 紧凑横排中，标签右侧即为数字输入框，点击其文字区域。
-		tester.ClickAt(label.X+label.W+28, label.Y+label.H/2)
+		tester.ClickAt(ui.Point{X: label.X + label.W + 28, Y: label.Y + label.H/2})
 		tester.Key(ui.Cmd, ui.KeyA)
 		tester.Type(field.text)
 		if got := w.session.imageDocumentOptions(); got != field.want || w.cancel != nil || w.session.busy {

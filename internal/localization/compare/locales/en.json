@@ -576,7 +576,7 @@
   "noComparableText": "{side} {file} has no comparable text on pages {pages} under the current ignore rules. Page results cover only page order, dimensions and rotation; no OCR was performed.",
   "coverageBaseline": "Baseline",
   "coverageTarget": "Target",
-  "loadGTK": "Load GTK 3",
+  "loadGTK": "Load GTK 4",
   "setDesktopIdentity": "Set desktop identity {name}",
   "readHistory": "Read history",
   "fontEnvironment": "Font environment",

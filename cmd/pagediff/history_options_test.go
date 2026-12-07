@@ -209,7 +209,8 @@ func TestHistoryAdjustAndLegacyReviewWaitForStartInAllCompactLanguages(t *testin
 					entry.Options = nil
 				}
 				report := w.review.report
-				w.showHistory, w.historyEntries = true, []historyEntry{entry}
+				w.showHistory.Set(true)
+				w.historyEntries = []historyEntry{entry}
 				tester := ui.NewTester(w.draw, 780, 480)
 				tester.SetDark(dark)
 				if !tester.HasText(entry.summary()) {
@@ -225,7 +226,7 @@ func TestHistoryAdjustAndLegacyReviewWaitForStartInAllCompactLanguages(t *testin
 				if err := tester.Click(action); err != nil {
 					t.Fatal(err)
 				}
-				if w.showHistory || !w.showDocumentSettings || !w.reviewHistory || w.cancel != nil ||
+				if w.showHistory.Get() || !w.showDocumentSettings.Get() || !w.reviewHistory || w.cancel != nil ||
 					w.session.busy || w.review.report != report || w.reportID == 0 {
 					t.Fatal("调整历史任务时自动开始或丢失旧报告")
 				}
@@ -238,7 +239,7 @@ func TestHistoryAdjustAndLegacyReviewWaitForStartInAllCompactLanguages(t *testin
 				}
 				tester.Key(0, ui.KeyEscape)
 				tester.Frame()
-				if w.showDocumentSettings || w.reviewHistory || w.cancel != nil || w.review.report != report {
+				if w.showDocumentSettings.Get() || w.reviewHistory || w.cancel != nil || w.review.report != report {
 					t.Fatal("关闭历史设置自动比较或未清理状态")
 				}
 			}
@@ -297,14 +298,14 @@ func TestHistoryTextSettingsReviewKeepsPreviousReportAndWaitsForStart(t *testing
 			w.openHistory(entry, true)
 			tester := ui.NewTester(w.draw, 780, 480)
 			tester.SetDark(dark)
-			if !w.showHistorySettings || w.cancel != nil || w.review.report != report ||
+			if !w.showHistorySettings.Get() || w.cancel != nil || w.review.report != report ||
 				!tester.HasText(tr("textMode")) || !tester.HasText(tr("textDocumentPages")) {
 				t.Fatal("文字任务调整没有打开条件确认或丢失旧报告", locale, tester.Texts())
 			}
 			if err := tester.Click(tr("close")); err != nil {
 				t.Fatal(err)
 			}
-			if w.showHistorySettings || w.reviewHistory || w.cancel != nil || w.review.report != report {
+			if w.showHistorySettings.Get() || w.reviewHistory || w.cancel != nil || w.review.report != report {
 				t.Fatal("关闭文字设置自动比较或未清理状态")
 			}
 		}

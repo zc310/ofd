@@ -53,7 +53,7 @@ func errorMessage(err error) message {
 	return func() string { return displayError(err) }
 }
 
-func (w *window) drawLanguage(c *ui.Context) {
+func (w *window) drawLanguage() {
 	chosen := ""
 	if mygo.App.IsReady() {
 		chosen = mygo.App.ChosenLocale()
@@ -69,7 +69,8 @@ func (w *window) drawLanguage(c *ui.Context) {
 			selected = i
 		}
 	}
-	if ui.Segmented(c.Key("language"), &selected, options...).Label(tr("language")).Changed() {
-		mygo.App.SetLocale(tags[selected])
-	}
+	language := ui.NewSignal(selected)
+	ui.Segmented(language, options...).Key("language").Label(tr("language")).OnChange(func() {
+		mygo.App.SetLocale(tags[language.Peek()])
+	})
 }

@@ -19,8 +19,9 @@ func (w *window) detectPDFBackend() {
 		return
 	}
 	if err := w.session.setPDFBackend("pdfium"); err != nil {
-		w.status = errorMessage(err)
+		w.setStatus(errorMessage(err))
 		return
 	}
 	w.backendNotice = msg("pdfBackendAutoSelected", "tools", strings.Join(missing, ", "))
+	w.changed()
 }

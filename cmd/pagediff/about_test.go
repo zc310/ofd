@@ -19,14 +19,14 @@ func TestAboutModalOpensAndClosesWithoutNativeWindowOrChangingReport(t *testing.
 	}
 	w.review.choosePage(1)
 	w.review.picture.init()
-	w.review.picture.zoom = 2.5
+	w.review.picture.zoom.Set(2.5)
 	report := w.review.report
 	tester := ui.NewTester(w.draw, 780, 480)
 	for _, dismiss := range []string{"button", "escape", "backdrop"} {
 		if err := tester.Click("关于"); err != nil {
 			t.Fatal(err)
 		}
-		if !w.showAbout || !tester.HasText("关于 PageDiff") ||
+		if !w.showAbout.Get() || !tester.HasText("关于 PageDiff") ||
 			!tester.HasText(tr("version", "version", version.Version)) ||
 			!tester.HasText("https://github.com/zc310/ofd") {
 			t.Fatal("关于弹层缺少标题、版本或项目链接", tester.Texts())
@@ -39,14 +39,14 @@ func TestAboutModalOpensAndClosesWithoutNativeWindowOrChangingReport(t *testing.
 		case "escape":
 			tester.Key(0, ui.KeyEscape)
 		case "backdrop":
-			tester.ClickAt(1, 1)
+			tester.ClickAt(ui.Point{X: 1, Y: 1})
 		}
 		tester.Frame()
-		if w.showAbout || tester.HasText("关于 PageDiff") {
+		if w.showAbout.Get() || tester.HasText("关于 PageDiff") {
 			t.Fatalf("%s 未关闭关于弹层", dismiss)
 		}
 		if w.win != nil || w.review.report != report || w.reportID != 1 ||
-			w.review.page != 1 || w.review.picture.zoom != 2.5 {
+			w.review.page.Get() != 1 || w.review.picture.zoom.Get() != 2.5 {
 			t.Fatal("打开或关闭关于弹层创建了原生窗口，或改动了报告审阅状态")
 		}
 	}
@@ -54,20 +54,20 @@ func TestAboutModalOpensAndClosesWithoutNativeWindowOrChangingReport(t *testing.
 
 func TestAboutModalFollowsLanguageAndKeepsHistoryUnderneath(t *testing.T) {
 	t.Setenv("MYGO_LOCALE", "zh-Hans")
-	w := &window{showHistory: true}
+	w := newWindow()
+	w.showHistory.Set(true)
 	w.about()
 	tester := ui.NewTester(w.draw, 840, 870)
 	if !tester.HasText("关于 PageDiff") {
 		t.Fatal("历史页上未显示关于弹层")
 	}
-	t.Setenv("MYGO_LOCALE", "en")
-	tester.Frame()
+	tester.SetLocale("en")
 	if !tester.HasText("About PageDiff") || !tester.HasText("Close") {
 		t.Fatal("关于弹层没有跟随语言变化")
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if w.showAbout || !w.showHistory {
+	if w.showAbout.Get() || !w.showHistory.Get() {
 		t.Fatal("Esc 未关闭关于弹层，或同时离开了底层历史页")
 	}
 }

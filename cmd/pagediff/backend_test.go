@@ -27,7 +27,8 @@ func TestStartupSelectsPDFiumWhenEitherPopplerToolIsMissing(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			w := &window{status: msg("welcome")}
+			w := newWindow()
+			w.status = msg("welcome")
 			w.detectPDFBackend()
 			if len(tools) == 2 {
 				if w.session.PDFBackend() != "poppler" || w.backendNotice != nil {
@@ -54,16 +55,16 @@ func TestStartupSelectsPDFiumWhenEitherPopplerToolIsMissing(t *testing.T) {
 func TestStartupBackendNoticeSurvivesStatusChangesAndClearsOnManualSelection(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("MYGO_LOCALE", "zh-Hans")
-	w := &window{status: msg("welcome")}
+	w := newWindow()
+	w.status = msg("welcome")
 	w.detectPDFBackend()
 	w.inputsReady()
 	tester := ui.NewTester(w.draw, 780, 480)
 	if !tester.HasText("已自动选择内嵌 PDFium") {
 		t.Fatal("更改输入提示后丢失了自动选择提示", tester.Texts())
 	}
-	w.status = msg("preparing")
-	t.Setenv("MYGO_LOCALE", "en")
-	tester.Frame()
+	w.setStatus(msg("preparing"))
+	tester.SetLocale("en")
 	if !tester.HasText("automatically selected embedded PDFium") || !tester.HasText("Preparing") {
 		t.Fatal("比较准备状态覆盖了提示，或提示未随语言更新", tester.Texts())
 	}

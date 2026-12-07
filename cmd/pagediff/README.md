@@ -74,7 +74,7 @@ go run ./cmd/pagediff --page 3 --dpi 96 -- reference.ofd actual.jpg
 go run ./cmd/pagediff --page 2 --dpi 144 -- reference.webp actual.pdf
 ```
 
-使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 3、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。默认 Poppler 后端比较 PDF 需要 `poppler-utils` 提供的 `pdftotext` 和 `pdftoppm`；PDFium 后端无需此依赖。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
+使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 4、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。默认 Poppler 后端比较 PDF 需要 `poppler-utils` 提供的 `pdftotext` 和 `pdftoppm`；PDFium 后端无需此依赖。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
 
 Linux 免安装 ZIP 使用以下命令制作，需要 Go 和 Python 3：
 
@@ -145,7 +145,7 @@ sudo apt install ./pagediff_版本-1_amd64.deb
 sudo dnf install ./pagediff-版本-1.x86_64.rpm
 ```
 
-安装包声明 GTK 3、OpenGL/EGL、Zenity、Poppler、Fontconfig 和桌面工具依赖，并推荐中文字体，不依赖 WebKitGTK。安装后可从应用菜单启动，或运行 `pagediff`；菜单入口不注册单文件关联。安装、升级和卸载会刷新菜单及图标缓存。卸载使用 `sudo apt remove pagediff` 或 `sudo dnf remove pagediff`。
+安装包声明 GTK 4、OpenGL/EGL、Zenity、Poppler、Fontconfig 和桌面工具依赖，并推荐中文字体，不依赖 WebKitGTK。安装后可从应用菜单启动，或运行 `pagediff`；菜单入口不注册单文件关联。安装、升级和卸载会刷新菜单及图标缓存。卸载使用 `sudo apt remove pagediff` 或 `sudo dnf remove pagediff`。
 
 打包测试运行 `go test ./cmd/pagediff -run '^TestPageDiff' -count=1`。需要 nFPM，内容检查另需 `dpkg-deb`、`rpm`／`rpmkeys`；可选 `desktop-file-validate` 校验菜单入口。测试使用临时目录，不安装系统包。
 
@@ -184,7 +184,7 @@ MYGO_LOCALE=zh-Hans go run ./cmd/pagediff
 
 历史不保存报告，需要留存当时结果时请导出 HTML。Linux 记录保存在 `$XDG_DATA_HOME/zc310/pagediff/history.json`，未设置绝对路径时使用 `~/.local/share/zc310/pagediff/history.json`；macOS 使用 `~/Library/Application Support/zc310/pagediff/history.json`，Windows 使用 `%AppData%\zc310\pagediff\history.json`。
 
-报告的“渲染环境”显示平台、Go 版本、实际渲染器版本和可用的构建提交信息。涉及 PDF 时记录所选后端实现版本，PDFium 使用 go-pdfium 模块版本标识；比较条件另列实际后端。系统安装 `fc-list` 时，还包含 Fontconfig 版本、可展开的字体家族／样式清单及 SHA-256。系统字体信息不可用时会注明原因。字体清单不等于页面实际使用记录，摘要不覆盖字体文件字节或匹配配置；复现时还应固定原始输入、字体文件和比较条件。
+报告的“渲染环境”按平台、渲染器、工具和字体分组，显示平台与具体系统版本（Windows、macOS 或 Linux 发行版）、Go 版本、实际渲染器版本和可用的构建提交信息。涉及 PDF 时记录所选后端实现版本，PDFium 使用 go-pdfium 模块版本标识；比较条件另列实际后端。系统安装 `fc-list` 时包含 Fontconfig 版本；Windows 没有 Fontconfig 时从字体注册表列出字体。字体家族／样式清单可展开并附 SHA-256，系统字体信息不可用时会注明原因。字体清单不等于页面实际使用记录，摘要不覆盖字体文件字节或匹配配置；复现时还应固定原始输入、字体文件和比较条件。
 
 重比同一组文件会恢复正在查看的页对和视图。若该页的差异已修复，窗口会显示相同页，方便核对；若页对已不存在，则从报告首页开始。重比失败或取消时仍可查看和导出上次成功的报告。更换文件或交换基准版后从新报告首页开始。
 

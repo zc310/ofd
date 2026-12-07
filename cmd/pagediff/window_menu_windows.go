@@ -48,3 +48,6 @@ func nativeWindowMenu(win *mygo.Window, bounds ui.Rect) bool {
 	}
 	return true
 }
+
+// initWindowMenu 在 Windows 上不需要：nativeWindowMenu 直接使用系统菜单。
+func initWindowMenu(*mygo.Window) {}

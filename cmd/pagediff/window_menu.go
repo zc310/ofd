@@ -6,35 +6,38 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (w *window) drawWindowIcon(c *ui.Context) {
+func (w *window) drawWindowIcon() {
 	if runtime.GOOS == "darwin" {
-		ui.Image(c, w.icon).Size(28, 28).Shrink(0)
+		ui.Image(w.icon).Style(s.Width(28), s.Height(28), s.NoShrink(true))
 		return
 	}
-	button := ui.ButtonBase(c.Key("window-menu")).Label(tr("windowMenu")).Tooltip(tr("windowMenu")).
-		Size(36, 36).Shrink(0).Padding(4).Radius(6)
-	keyboard := ui.Local(button, "keyboard", func() bool { return true })
-	button.ObserveInput(func(event ui.InputEvent) {
-		switch event.Kind { //nolint:exhaustive // 仅记录菜单由键盘还是指针按下触发。
-		case ui.InputKeyDown:
-			*keyboard = true
-		case ui.InputPointerDown:
-			*keyboard = false
+	// keyboard 记录菜单由键盘还是指针按下触发。
+	keyboard := ui.NewSignal(true)
+	button := ui.ButtonBase().Key("window-menu").Label(tr("windowMenu")).Tooltip(tr("windowMenu")).
+		Style(s.Width(36), s.Height(36), s.NoShrink(true), s.Padding(4), s.Radius(6),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Pressed(s.Background(s.Palette.SurfacePressed)))
+	button.OnPointer(func(event ui.PointerEvent) {
+		if event.Kind == ui.PointerPress {
+			keyboard.Set(false)
 		}
 	})
-	switch {
-	case button.PressedInside():
-		button.Background(c.Theme().SurfacePressed)
-	case button.Hovered():
-		button.Background(c.Theme().SurfaceHover)
-	}
-	button.Children(func() { ui.Image(c, w.icon).Size(28, 28) })
-	if button.Clicked() && w.openWindowMenu != nil {
-		w.openWindowMenu(button.Bounds(), *keyboard)
-	}
+	button.OnKey(func(event ui.KeyEvent) bool {
+		if event.Key == ui.KeyEnter || event.Key == ui.KeySpace {
+			keyboard.Set(true)
+		}
+		return false
+	})
+	button.OnClick(func() {
+		if w.openWindowMenu != nil {
+			w.openWindowMenu(button.Bounds(), keyboard.Peek())
+		}
+	})
+	button.Children(func() { ui.Image(w.icon).Style(s.Width(28), s.Height(28)) })
 }
 
 // popupWindowMenu 在主线程打开菜单；窗口关闭后排队的请求直接丢弃。

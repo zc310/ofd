@@ -576,7 +576,7 @@
   "noComparableText": "{side} {file} 第 {pages} 頁無可比較文字（按目前忽略規則）；頁面結果僅檢查頁序、尺寸和旋轉，未執行 OCR。",
   "coverageBaseline": "基準",
   "coverageTarget": "目標",
-  "loadGTK": "載入 GTK 3",
+  "loadGTK": "載入 GTK 4",
   "setDesktopIdentity": "設定桌面識別 {name}",
   "readHistory": "讀取歷史記錄",
   "fontEnvironment": "字型環境",

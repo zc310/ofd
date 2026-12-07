@@ -28,11 +28,9 @@ func windowWithPreviousPair(t *testing.T) (*window, [4]string) {
 	report.Comparisons[0].PDFStructure = &compare.PDFStructureResult{ChangedPages: 1}
 	report.Inputs[0].Name, report.Inputs[1].Name = "原基准.ofd", "原对比.ofd"
 	pair := [2]string{paths[0], paths[1]}
-	w := &window{
-		session:  Desktop{paths: pair, reportPaths: pair, report: report, id: 1},
-		reportID: 1,
-		status:   msg("completed"),
-	}
+	w := newWindow()
+	w.session = Desktop{paths: pair, reportPaths: pair, report: report, id: 1}
+	w.reportID, w.status = 1, msg("completed")
 	w.review.setReport(report, false)
 	return w, paths
 }
@@ -94,6 +92,7 @@ func TestWindowSwapAndNewGroupWaitForExplicitComparison(t *testing.T) {
 	if tester.HasText("当前显示上次比较结果") {
 		t.Fatal("新一组清空后仍显示旧报告提示")
 	}
+	checkDiagnostics(t, tester)
 }
 
 func TestPendingPairExportKeepsPreviousReportAndProtectsBothInputPairs(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/zc310/ofd/pkg/compare"
 )
@@ -22,61 +23,108 @@ const (
 // nativeReport 只保存审阅位置和当前页的解码图片；比较结果发布后保持只读。
 type nativeReport struct {
 	textRows     []nativeTextRow
-	textExpanded bool
-	textBlock    int
-	textList     ui.ListState
-	textRaw      bool
-	textRawLists [2]ui.ListState
+	textExpanded *ui.Signal[bool]
+	textBlock    *ui.Signal[int]
+	textRaw      *ui.Signal[bool]
 	report       *compare.Report
-	section      int
-	page         int
-	tab          int // 0 画面，1 文字，2 结构。
-	changedOnly  bool
-	pageList     ui.ListState
-	pageChoice   string
-	textSplit    float32
+	section      *ui.Signal[int]
+	page         *ui.Signal[int]
+	tab          *ui.Signal[int] // 0 画面，1 文字，2 结构。
+	changedOnly  *ui.Signal[bool]
+	textSplit    *ui.Signal[float32]
 	picture      pagePicture
-	file         int
+	file         *ui.Signal[int]
 	fileReveal   bool
-	fileList     ui.ListState
-	fileQuery    string
-	fileChanged  bool
-	fileStatus   string
+	fileQuery    *ui.Signal[string]
+	fileChanged  *ui.Signal[bool]
+	fileStatus   *ui.Signal[string]
 	fileRows     []reportFile
+	// 长列表的元素，处理器里用它滚动到指定行。
+	textList     *ui.ListElement[int, int]
+	pageList     *ui.ListElement[int, int]
+	fileList     *ui.ListElement[int, int]
+	textRawLists [2]*ui.ListElement[int, int]
+	compact      bool
+	// rev 在整份报告替换时递增，让捕获报告数据的区域重建。
+	rev *ui.Signal[uint64]
+}
+
+// init 建立审阅位置的信号；重复调用保留已有信号。
+func (v *nativeReport) init() {
+	if v.section != nil {
+		return
+	}
+	v.section = ui.NewSignal(reportOverview)
+	v.page = ui.NewSignal(-1)
+	v.tab = ui.NewSignal(0)
+	v.changedOnly = ui.NewSignal(false)
+	v.textSplit = ui.NewSignal(float32(50))
+	v.textExpanded = ui.NewSignal(false)
+	v.textBlock = ui.NewSignal(-1)
+	v.textRaw = ui.NewSignal(false)
+	v.file = ui.NewSignal(-1)
+	v.fileQuery = ui.NewSignal("")
+	v.fileChanged = ui.NewSignal(false)
+	v.fileStatus = ui.NewSignal("")
+	v.rev = ui.NewSignal(uint64(0))
 }
 
 func (v *nativeReport) setReport(report *compare.Report, preserve bool) {
-	old := *v
-	*v = nativeReport{report: report, page: -1, file: -1, textSplit: 50, textBlock: -1}
+	v.init()
+	oldReport := v.report
+	oldSection, oldPage, oldTab := v.section.Peek(), v.page.Peek(), v.tab.Peek()
+	oldChanged := v.changedOnly.Peek()
+	oldExpanded, oldBlock, oldRaw := v.textExpanded.Peek(), v.textBlock.Peek(), v.textRaw.Peek()
+	v.report = report
+	v.textRows = nil
+	v.fileRows = nil
+	v.fileReveal = false
+	v.picture = pagePicture{}
+	v.section.Set(reportOverview)
+	v.page.Set(-1)
+	v.tab.Set(0)
+	v.changedOnly.Set(false)
+	v.textSplit.Set(50)
+	v.textExpanded.Set(false)
+	v.textBlock.Set(-1)
+	v.textRaw.Set(false)
+	v.file.Set(-1)
+	v.fileQuery.Set("")
+	v.fileChanged.Set(false)
+	v.fileStatus.Set("")
+	v.rev.Update(func(n uint64) uint64 { return n + 1 })
 	if report.Text != nil {
-		if preserve && old.report != nil && old.report.Text != nil {
-			v.textExpanded, v.textBlock = old.textExpanded, old.textBlock
-			v.textRaw = old.textRaw
-			if v.textBlock >= len(v.comparison().Text.Blocks) {
-				v.textBlock = -1
+		if preserve && oldReport != nil && oldReport.Text != nil {
+			v.textExpanded.Set(oldExpanded)
+			v.textBlock.Set(oldBlock)
+			v.textRaw.Set(oldRaw)
+			if v.textBlock.Peek() >= len(v.comparison().Text.Blocks) {
+				v.textBlock.Set(-1)
 			}
 		}
 		v.rebuildTextRows()
 		return
 	}
-	if !preserve || old.report == nil {
+	if !preserve || oldReport == nil {
 		return
 	}
-	v.tab, v.changedOnly, v.section = old.tab, old.changedOnly, old.section
-	if old.page >= 0 && old.page < len(old.comparison().Pages) {
-		previous := old.comparison().Pages[old.page]
+	v.tab.Set(oldTab)
+	v.changedOnly.Set(oldChanged)
+	v.section.Set(oldSection)
+	if oldPage >= 0 && oldPage < len(oldReport.Comparisons[0].Pages) {
+		previous := oldReport.Comparisons[0].Pages[oldPage]
 		for i, page := range v.comparison().Pages {
 			if page.Before == previous.Before && page.After == previous.After {
-				v.page = i
+				v.page.Set(i)
 				break
 			}
 		}
 	}
-	if v.section == reportPages && v.page < 0 {
-		v.section = reportOverview
+	if v.section.Peek() == reportPages && v.page.Peek() < 0 {
+		v.section.Set(reportOverview)
 	}
-	if v.section == reportFiles && !v.report.HasPackageComparison() {
-		v.section = reportOverview
+	if v.section.Peek() == reportFiles && !v.report.HasPackageComparison() {
+		v.section.Set(reportOverview)
 	}
 }
 
@@ -99,23 +147,27 @@ func pageLabel(page compare.PageChange) string {
 }
 
 func (v *nativeReport) choosePage(page int) {
+	v.init()
 	switch {
 	case page == -2:
-		v.section, v.page = reportFiles, -1
+		v.section.Set(reportFiles)
+		v.page.Set(-1)
 		return
 	case page < 0:
-		v.section, v.page = reportOverview, -1
+		v.section.Set(reportOverview)
+		v.page.Set(-1)
 		return
 	}
-	if v.page != page {
-		v.page = page
+	if v.page.Peek() != page {
+		v.page.Set(page)
 		v.picture = pagePicture{}
 	}
-	v.section = reportPages
+	v.section.Set(reportPages)
 }
 
 // step 同时遍历页面与页内变化区域；结构变化页也参与导航。
 func (v *nativeReport) step(direction int) {
+	v.init()
 	if v.report.Text != nil {
 		v.stepText(direction)
 		return
@@ -125,10 +177,12 @@ func (v *nativeReport) step(direction int) {
 		return
 	}
 	v.picture.init()
-	if v.page >= 0 && v.page < len(pages) && v.tab == 0 {
-		if visual := pages[v.page].Visual; visual != nil && len(visual.Regions) > 0 {
-			next := v.picture.region + direction
-			if v.picture.region < 0 {
+	page := v.page.Peek()
+	if page >= 0 && page < len(pages) && v.tab.Peek() == 0 {
+		if visual := pages[page].Visual; visual != nil && len(visual.Regions) > 0 {
+			region := v.picture.region.Peek()
+			next := region + direction
+			if region < 0 {
 				next = 0
 				if direction < 0 {
 					next = len(visual.Regions) - 1
@@ -136,12 +190,12 @@ func (v *nativeReport) step(direction int) {
 			}
 			if next >= 0 && next < len(visual.Regions) {
 				v.picture.focus(visual, next)
-				v.section = reportPages
+				v.section.Set(reportPages)
 				return
 			}
 		}
 	}
-	start := v.page
+	start := page
 	if start < 0 {
 		start = 0
 		if direction > 0 {
@@ -154,7 +208,7 @@ func (v *nativeReport) step(direction int) {
 			continue
 		}
 		v.choosePage(i)
-		if visual := pages[i].Visual; visual != nil && len(visual.Regions) > 0 && v.tab == 0 {
+		if visual := pages[i].Visual; visual != nil && len(visual.Regions) > 0 && v.tab.Peek() == 0 {
 			region := 0
 			if direction < 0 {
 				region = len(visual.Regions) - 1
@@ -162,7 +216,7 @@ func (v *nativeReport) step(direction int) {
 			v.picture.focus(visual, region)
 		}
 		row := i
-		if v.changedOnly {
+		if v.changedOnly.Peek() {
 			row = 0
 			for _, page := range pages[:i] {
 				if changedPage(page) {
@@ -170,85 +224,98 @@ func (v *nativeReport) step(direction int) {
 				}
 			}
 		}
-		v.pageList.ScrollTo(row, ui.Center)
+		if v.pageList != nil {
+			v.pageList.ScrollTo(row, s.Center)
+		}
 		return
 	}
 }
 
-func (v *nativeReport) draw(c *ui.Context) {
+func (v *nativeReport) draw() {
 	if v.report == nil {
 		return
 	}
-	if v.report.Text != nil {
-		v.drawPlainText(c)
-		return
-	}
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		v.drawNavigation(c)
-		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(c.Theme().Background).Children(func() {
-			switch v.section {
-			case reportFiles:
-				v.drawFiles(c)
-			case reportOverview:
-				v.drawOverview(c)
-			default:
-				v.drawPage(c)
+	v.init()
+	responsive(func(compact bool) {
+		v.compact = compact
+		// 新报告替换时重建，页内导航由更细的信号区域处理。
+		ui.DynamicOn(v.rev.Get, func(uint64) {
+			if v.report.Text != nil {
+				v.drawPlainText()
+				return
 			}
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				v.drawNavigation()
+				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(s.Palette.Background)).Children(func() {
+					type reportKey struct{ section, page, tab int }
+					ui.DynamicOn(func() reportKey {
+						return reportKey{v.section.Get(), v.page.Get(), v.tab.Get()}
+					}, func(key reportKey) {
+						switch key.section {
+						case reportFiles:
+							v.drawFiles()
+						case reportOverview:
+							v.drawOverview()
+						default:
+							v.drawPage()
+						}
+					})
+				})
+			})
 		})
 	})
 }
 
-func reportSurfaceCard(c *ui.Context) ui.Element {
+func reportSurfaceCard() ui.Element {
+	c := ui.Current()
 	t := c.Theme()
 	padding, gap := float32(20), float32(12)
-	if compactReport(c) {
+	if compactReport() {
 		padding, gap = 12, 8
 	}
-	return ui.Column(c).FillWidth().Padding(padding).Gap(gap).
-		Background(t.Surface).Border(1, t.Border).Radius(10).
-		Shadow(0, 1, 3, 0, reportShadow(t.Dark))
+	return ui.Column().Style(s.Width(s.Fill), s.Padding(padding), s.Gap(gap), s.Background(s.Palette.
+		Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Border), s.Radius(10), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: reportShadow(t.Dark)}))
 }
 
-func reportSectionTitle(c *ui.Context, title, detail string) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, title).FontSize(18).Bold()
+func reportSectionTitle(title, detail string) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+		ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Bold))
 		if detail != "" {
-			ui.Text(c, detail).TextColor(c.Theme().TextMuted).Wrap()
+			ui.Text(detail).Style(s.TextColor(s.Palette.TextMuted))
 		}
 	})
 }
 
-func reportMuted(c *ui.Context, text string) {
-	ui.Text(c, text).Wrap().TextColor(c.Theme().TextMuted)
+func reportMuted(text string) {
+	ui.Text(text).Style(s.TextColor(s.Palette.TextMuted))
 }
 
-func selectable(c *ui.Context, text string) {
-	ui.Text(c, text).Wrap().Selectable()
+func selectable(text string) {
+	ui.Text(text).Selectable()
 }
 
-func disclosure(c *ui.Context, title string, expanded bool, draw func()) {
-	container := ui.Column(c)
-	open := ui.Local(container, "open", func() bool { return expanded })
-	container.Children(func() { ui.Collapsible(c, title, open, draw) })
+func disclosure(title string, expanded bool, draw func()) {
+	open := ui.NewSignal(expanded)
+	ui.Collapsible(title, open, draw)
 }
 
-func statusBadge(c *ui.Context, status, label string) {
+func statusBadge(status, label string) {
+	c := ui.Current()
 	foreground, background := statusColors(c.Theme().Dark, status)
-	ui.Text(c, label).FontSize(12).Bold().SingleLine().TextColor(foreground).
-		Background(background).Padding(2, 8).Radius(6)
+	ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(foreground), s.Background(background), s.Padding(2, 8), s.Radius(6))
 }
 
-func pageStatusBadge(c *ui.Context, page compare.PageChange) {
+func pageStatusBadge(page compare.PageChange) {
 	label := tr("unchangedContent")
 	status := "unchanged"
 	if changedPage(page) {
 		label, status = tr("foundChanges"), "modified"
 	}
-	statusBadge(c, status, label)
+	statusBadge(status, label)
 }
 
-func (v *nativeReport) drawNavigation(c *ui.Context) {
-	t := c.Theme()
+func (v *nativeReport) drawNavigation() {
 	pages := v.comparison().Pages
 	changed := 0
 	for _, page := range pages {
@@ -256,10 +323,10 @@ func (v *nativeReport) drawNavigation(c *ui.Context) {
 			changed++
 		}
 	}
-	ui.Column(c).FillWidth().Padding(10, 16).Gap(8).
-		Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-			section := v.section
+	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Background(s.Palette.
+		Surface), s.BorderColor(s.Palette.
+		Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
 			sections := []string{tr("overview"), tr("pageReview")}
 			if v.report.Image != nil {
 				sections[1] = tr("imageReview")
@@ -267,45 +334,51 @@ func (v *nativeReport) drawNavigation(c *ui.Context) {
 			if v.report.HasPackageComparison() {
 				sections = append(sections, tr("internalFiles"))
 			}
-			if ui.Segmented(c, &section, sections...).Changed() {
-				v.switchSection(section)
-			}
-			ui.Row(c).Grow(1)
-			if ui.Button(c, tr("previousDifference")).Disabled(changed == 0).Clicked() {
+			ui.DynamicOn(v.section.Get, func(section int) {
+				selected := ui.NewSignal(section)
+				ui.Segmented(selected, sections...).OnChange(func() {
+					v.switchSection(selected.Peek())
+				})
+			})
+			ui.Row().Style(s.Grow(1))
+			ui.Button(tr("previousDifference")).Disabled(changed == 0).OnClick(func() {
 				v.step(-1)
-			}
-			if ui.Button(c, tr("nextDifference")).Disabled(changed == 0).Clicked() {
+			})
+			ui.Button(tr("nextDifference")).Disabled(changed == 0).OnClick(func() {
 				v.step(1)
-			}
+			})
 			if changed > 0 {
 				label := tr("changedPagesCount", "count", changed)
 				if v.report.Image != nil {
 					label = tr("imagesDifferent")
 				}
-				ui.Text(c, label).TextColor(t.Warning).Bold()
+				ui.Text(label).Style(s.TextColor(s.Palette.Warning), s.FontWeight(s.Bold))
 			}
 		})
-		if v.section == reportPages && v.report.Image == nil {
-			v.drawPageBar(c, pages)
-		}
+		ui.Show(func() bool {
+			return v.section.Get() == reportPages && v.report.Image == nil
+		}, func() {
+			v.drawPageBar(pages)
+		})
 	})
 }
 
 func (v *nativeReport) switchSection(section int) {
-	if section == v.section {
+	if section == v.section.Peek() {
 		return
 	}
 	switch section {
 	case reportOverview:
-		v.section, v.page = reportOverview, -1
+		v.section.Set(reportOverview)
+		v.page.Set(-1)
 	case reportFiles:
 		v.choosePage(-2)
 	case reportPages:
-		v.section = reportPages
-		if v.page < 0 || v.page >= len(v.comparison().Pages) {
-			v.page = v.firstChanged()
-			if v.page < 0 && len(v.comparison().Pages) > 0 {
-				v.page = 0
+		v.section.Set(reportPages)
+		if page := v.page.Peek(); page < 0 || page >= len(v.comparison().Pages) {
+			v.page.Set(v.firstChanged())
+			if v.page.Peek() < 0 && len(v.comparison().Pages) > 0 {
+				v.page.Set(0)
 			}
 		}
 	}
@@ -320,108 +393,126 @@ func (v *nativeReport) firstChanged() int {
 	return -1
 }
 
-func (v *nativeReport) drawPageBar(c *ui.Context, pages []compare.PageChange) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-		if ui.Checkbox(c, &v.changedOnly, tr("changedOnly")).Changed() && v.changedOnly &&
-			v.page >= 0 && v.page < len(pages) && !changedPage(pages[v.page]) {
-			if first := v.firstChanged(); first >= 0 {
-				v.choosePage(first)
-			}
+// pageIndices 返回页选择器显示的页序号，按「只看变化」筛选。
+func (v *nativeReport) pageIndices(pages []compare.PageChange, changedOnly bool) []int {
+	indices := make([]int, 0, len(pages))
+	for i, page := range pages {
+		if changedOnly && !changedPage(page) {
+			continue
 		}
-		indices := make([]int, 0, len(pages))
-		options := make([]string, 0, len(pages))
-		choice := 0
-		for i, page := range pages {
-			if v.changedOnly && !changedPage(page) {
-				continue
-			}
-			if i == v.page {
-				choice = len(options)
-			}
-			indices = append(indices, i)
-			options = append(options, fmt.Sprintf("%d. %s", len(options)+1, pageLabel(page)))
-		}
-		position := tr("noPageSelected")
-		if v.page >= 0 && v.page < len(pages) {
-			position = tr("pagePosition", "page", v.page+1, "pages", len(pages))
-			if v.changedOnly && changedPage(pages[v.page]) {
-				position = tr("changedPagePosition", "page", choice+1, "pages", len(options))
-			} else if v.changedOnly {
-				position = tr("currentPageUnchanged")
-			}
-		}
-		if len(options) == 0 {
-			ui.Text(c, tr("noChangedPages")).TextColor(t.TextMuted)
-		} else {
-			if v.page >= 0 {
-				v.pageChoice = options[choice]
-			}
-			selectBox := ui.Select(c, &v.pageChoice, options).Width(220).Label(tr("jumpToPage"))
-			if selectBox.Changed() {
-				for i, option := range options {
-					if option == v.pageChoice {
-						v.choosePage(indices[i])
-						break
-					}
+		indices = append(indices, i)
+	}
+	return indices
+}
+
+// pageBarKey 是页选择器重建所依据的页与筛选状态。
+type pageBarKey struct {
+	page        int
+	changedOnly bool
+}
+
+func (v *nativeReport) drawPageBar(pages []compare.PageChange) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+		ui.Checkbox(v.changedOnly, tr("changedOnly")).OnChange(func() {
+			page := v.page.Peek()
+			if v.changedOnly.Peek() && page >= 0 && page < len(pages) && !changedPage(pages[page]) {
+				if first := v.firstChanged(); first >= 0 {
+					v.choosePage(first)
 				}
 			}
-		}
-		ui.Text(c, position).TextColor(t.TextMuted)
+		})
+		ui.DynamicOn(func() pageBarKey {
+			return pageBarKey{v.page.Get(), v.changedOnly.Get()}
+		}, func(key pageBarKey) {
+			options := make([]string, 0, len(pages))
+			indices := make([]int, 0, len(pages))
+			choice := 0
+			for _, i := range v.pageIndices(pages, key.changedOnly) {
+				page := pages[i]
+				if i == key.page {
+					choice = len(options)
+				}
+				indices = append(indices, i)
+				options = append(options, fmt.Sprintf("%d. %s", len(options)+1, pageLabel(page)))
+			}
+			position := tr("noPageSelected")
+			if key.page >= 0 && key.page < len(pages) {
+				position = tr("pagePosition", "page", key.page+1, "pages", len(pages))
+				if key.changedOnly && changedPage(pages[key.page]) {
+					position = tr("changedPagePosition", "page", choice+1, "pages", len(options))
+				} else if key.changedOnly {
+					position = tr("currentPageUnchanged")
+				}
+			}
+			if len(options) == 0 {
+				ui.Text(tr("noChangedPages")).Style(s.TextColor(s.Palette.TextMuted))
+			} else {
+				selected := ""
+				if key.page >= 0 {
+					selected = options[choice]
+				}
+				choice := ui.NewSignal(selected)
+				ui.Select(choice, options).Style(s.Width(220)).Label(tr("jumpToPage")).OnChange(func() {
+					for i, option := range options {
+						if option == choice.Peek() {
+							v.choosePage(indices[i])
+							break
+						}
+					}
+				})
+			}
+			ui.Text(position).Style(s.TextColor(s.Palette.TextMuted))
+		})
 	})
 }
 
-func (v *nativeReport) drawReportScroll(c *ui.Context, draw func()) {
+func (v *nativeReport) drawReportScroll(draw func()) {
 	padding, gap := float32(20), float32(16)
-	if compactReport(c) {
+	if v.compact {
 		padding, gap = 8, 10
 	}
-	ui.Scroll(c).Label(tr("reportBody")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Label(tr("reportContent")).FillWidth().MinWidth(0).Padding(padding).Gap(gap).Children(draw)
+	ui.ScrollView().Label(tr("reportBody")).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Label(tr("reportContent")).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(padding), s.Gap(gap)).Children(draw)
 	})
 }
 
-func (v *nativeReport) drawReportStage(c *ui.Context, draw func()) {
+func (v *nativeReport) drawReportStage(draw func()) {
 	padding, gap := float32(16), float32(12)
-	if compactReport(c) {
+	if v.compact {
 		padding, gap = 8, 6
 	}
-	ui.Column(c).FillWidth().Grow(1).MinWidth(0).MinHeight(0).
-		Padding(padding).Gap(gap).Children(draw)
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(padding), s.Gap(gap)).Children(draw)
 }
 
-func (v *nativeReport) drawOverview(c *ui.Context) {
+func (v *nativeReport) drawOverview() {
 	result := v.comparison()
-	v.drawReportScroll(c, func() {
-		v.drawVerdict(c)
-		v.drawMetrics(c)
-		v.drawInputs(c)
-		v.drawDirectories(c)
-		v.drawConditions(c)
+	v.drawReportScroll(func() {
+		v.drawVerdict()
+		v.drawMetrics()
+		v.drawInputs()
+		v.drawDirectories()
+		v.drawConditions()
 		if v.report.Image == nil {
-			v.drawPageDirectory(c)
+			v.drawPageDirectory()
 		}
-		v.drawMetadata(c)
-		v.drawEnvironment(c)
+		v.drawMetadata()
+		v.drawEnvironment()
 		if structure := result.PDFStructure; structure != nil {
-			reportCareNote(c, tr("structureSummary", "bytes", yesNo(structure.FileBytesEqual),
+			reportCareNote(tr("structureSummary", "bytes", yesNo(structure.FileBytesEqual),
 				"structure", yesNo(structure.Equal), "pages", structure.ChangedPages))
-			v.drawFontList(c, structure)
+			v.drawFontList(structure)
 		}
 		for _, warning := range result.CoverageWarnings {
-			ui.Text(c, diagnostic(warning)).Wrap().TextColor(c.Theme().Warning).
-				Background(ui.RGBA(188, 130, 21, 0.12)).Padding(10, 12).Radius(6)
+			ui.Text(diagnostic(warning)).Style(s.TextColor(s.Palette.Warning), s.Background(s.RGBA(188, 130, 21, 0.12)), s.Padding(10, 12), s.Radius(6))
 		}
 	})
 }
 
-func reportCareNote(c *ui.Context, text string) {
-	ui.Text(c, text).Wrap().TextColor(c.Theme().TextMuted).
-		Background(reportSurfaceAlt(c.Theme().Dark)).Padding(8, 10).Radius(6)
+func reportCareNote(text string) {
+	ui.Text(text).Style(s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.SurfaceHover), s.Padding(8, 10), s.Radius(6))
 }
 
-func (v *nativeReport) drawVerdict(c *ui.Context) {
-	t := c.Theme()
+func (v *nativeReport) drawVerdict() {
 	result := v.comparison()
 	report := v.report
 	changed := reportHasChanges(report)
@@ -429,20 +520,20 @@ func (v *nativeReport) drawVerdict(c *ui.Context) {
 	if changed {
 		status, statusLabel = "modified", tr("differences")
 	}
-	reportSurfaceCard(c).Padding(24).Children(func() {
+	reportSurfaceCard().Style(s.Padding(24)).Children(func() {
 		if report.PageSelection != nil {
-			reportCareNote(c, tr("documentSelectionNote"))
+			reportCareNote(tr("documentSelectionNote"))
 		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(12).Children(func() {
-			ui.Text(c, reportVerdict(report)).FontSize(28).Bold().Wrap().Balance()
-			ui.Row(c).Grow(1)
-			statusBadge(c, status, statusLabel)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(12)).Children(func() {
+			ui.Text(reportVerdict(report)).Style(s.FontSize(28), s.FontWeight(s.Bold), s.Balance(true))
+			ui.Row().Style(s.Grow(1))
+			statusBadge(status, statusLabel)
 		})
-		ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, report.Inputs[report.Baseline-1].Name).Bold()
-			ui.Text(c, "→").TextColor(t.TextMuted)
-			ui.Text(c, report.Inputs[result.Target-1].Name).Bold()
-			ui.Row(c).Grow(1)
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Text(report.Inputs[report.Baseline-1].Name).Style(s.FontWeight(s.Bold))
+			ui.Text("→").Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text(report.Inputs[result.Target-1].Name).Style(s.FontWeight(s.Bold))
+			ui.Row().Style(s.Grow(1))
 			first := v.firstChanged()
 			label := tr("firstDifference")
 			if first < 0 && len(result.Pages) > 0 {
@@ -451,18 +542,22 @@ func (v *nativeReport) drawVerdict(c *ui.Context) {
 			if report.Image != nil {
 				label = tr("viewImage")
 			}
-			if first >= 0 && ui.PrimaryButton(c, label).Clicked() {
-				v.choosePage(first)
-				if visual := result.Pages[first].Visual; visual != nil && len(visual.Regions) > 0 {
-					v.picture.focus(visual, 0)
-				}
+			if first >= 0 {
+				ui.PrimaryButton(label).OnClick(func() {
+					v.choosePage(first)
+					if visual := result.Pages[first].Visual; visual != nil && len(visual.Regions) > 0 {
+						v.picture.focus(visual, 0)
+					}
+				})
 			}
-			if report.HasPackageComparison() && ui.Button(c, tr("viewInternalFiles")).Clicked() {
-				v.choosePage(-2)
+			if report.HasPackageComparison() {
+				ui.Button(tr("viewInternalFiles")).OnClick(func() {
+					v.choosePage(-2)
+				})
 			}
 		})
 		if result.PDFStructure != nil && result.PDFStructure.CreationDateOnly != nil {
-			drawValueChanges(c, []compare.ValueChange{*result.PDFStructure.CreationDateOnly})
+			drawValueChanges([]compare.ValueChange{*result.PDFStructure.CreationDateOnly})
 		}
 	})
 }
@@ -475,7 +570,8 @@ func reportHasChanges(report *compare.Report) bool {
 	return result.PDFStructure != nil && !result.PDFStructure.Equal
 }
 
-func (v *nativeReport) drawMetrics(c *ui.Context) {
+func (v *nativeReport) drawMetrics() {
+	c := ui.Current()
 	t := c.Theme()
 	result := v.comparison()
 	summary := result.Summary
@@ -501,12 +597,12 @@ func (v *nativeReport) drawMetrics(c *ui.Context) {
 			{tr("differenceRegions"), strconv.Itoa(visual.RegionCount)},
 		}
 	}
-	ui.Grid(c).Columns(3).Gap(12).Children(func() {
+	ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(12)).Children(func() {
 		for i, metric := range metrics {
-			ui.Column(c).Key(i).Padding(16).Gap(2).Background(reportSurfaceAlt(t.Dark)).
-				Border(1, t.Border).Radius(8).Children(func() {
-				ui.Text(c, metric.value).FontSize(28).Bold().TextColor(reportAccentText(t.Dark))
-				ui.Text(c, metric.label).TextColor(t.TextMuted).Wrap()
+			ui.Column().Key(i).Style(s.Padding(16), s.Gap(2), s.Background(reportSurfaceAlt(t.Dark)), s.BorderWidth(1), s.BorderColor(s.Palette.
+				Border), s.Radius(8)).Children(func() {
+				ui.Text(metric.value).Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(reportAccentText(t.Dark)))
+				ui.Text(metric.label).Style(s.TextColor(s.Palette.TextMuted))
 			})
 		}
 	})
@@ -522,39 +618,50 @@ func selectedPages(input compare.Input) int {
 	return selected
 }
 
-func (v *nativeReport) drawInputs(c *ui.Context) {
+// rowIndices 返回 0 到 n-1，供以序号为键的表格和列表使用。
+func rowIndices(n int) []int {
+	return slices.Collect(func(yield func(int) bool) {
+		for i := range n {
+			if !yield(i) {
+				return
+			}
+		}
+	})
+}
+
+func (v *nativeReport) drawInputs() {
 	if v.report.Image != nil {
-		v.drawImageInputs(c)
+		v.drawImageInputs()
 		return
 	}
-	t := c.Theme()
+
 	report := v.report
 	columns := []ui.TableColumn{
 		{Title: tr("file")},
-		{Title: tr("size"), Width: 92, Align: ui.End},
-		{Title: tr("documents"), Width: 92, Align: ui.End},
-		{Title: tr("pagesSelected"), Width: 130, Align: ui.End},
+		{Title: tr("size"), Width: 92, Align: s.End},
+		{Title: tr("documents"), Width: 92, Align: s.End},
+		{Title: tr("pagesSelected"), Width: 130, Align: s.End},
 		{Title: tr("summary"), Width: 170},
 	}
 	height := float32(44 + len(report.Inputs)*46)
-	reportSurfaceCard(c).Children(func() {
-		reportSectionTitle(c, tr("inputDocuments"), tr("inputCount", "count", len(report.Inputs)))
-		ui.Table(c, nil, columns, len(report.Inputs), func(row, col int) {
+	reportSurfaceCard().Children(func() {
+		reportSectionTitle(tr("inputDocuments"), tr("inputCount", "count", len(report.Inputs)))
+		ui.Table(rowIndices(len(report.Inputs)), func(i int) int { return i }, columns, func(row, col int) {
 			input := report.Inputs[row]
 			switch col {
 			case 0:
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, input.Name).Bold().SingleLine()
+				ui.Column().Style(s.Gap(1)).Children(func() {
+					ui.Text(input.Name).Style(s.FontWeight(s.Bold), s.SingleLine(true))
 					if input.SHA256 != "" {
-						ui.Text(c, "SHA-256 "+shortHash(input.SHA256)).FontSize(11).TextColor(t.TextMuted).SingleLine()
+						ui.Text("SHA-256 "+shortHash(input.SHA256)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					}
 				})
 			case 1:
-				ui.Text(c, fmt.Sprintf("%d B", input.Size)).FontSize(13)
+				ui.Textf("%d B", input.Size).Style(s.FontSize(13))
 			case 2:
-				ui.Text(c, strconv.Itoa(input.Documents)).FontSize(13)
+				ui.Text(strconv.Itoa(input.Documents)).Style(s.FontSize(13))
 			case 3:
-				ui.Text(c, fmt.Sprintf("%d / %d", len(input.Pages), selectedPages(input))).FontSize(13)
+				ui.Textf("%d / %d", len(input.Pages), selectedPages(input)).Style(s.FontSize(13))
 			case 4:
 				text := tr("packageFileCount", "count", len(input.Files))
 				if report.PDF != nil || report.PageSelection != nil {
@@ -562,9 +669,9 @@ func (v *nativeReport) drawInputs(c *ui.Context) {
 				} else if report.CrossFormat {
 					text = tr("crossFormat")
 				}
-				ui.Text(c, text).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
-		}).FillWidth().Height(height)
+		}).Style(s.Width(s.Fill), s.Height(height))
 	})
 }
 
@@ -578,7 +685,8 @@ func shortHash(hash string) string {
 	return hash
 }
 
-func (v *nativeReport) drawDirectories(c *ui.Context) {
+func (v *nativeReport) drawDirectories() {
+	c := ui.Current()
 	if !v.report.HasPackageComparison() {
 		return
 	}
@@ -588,42 +696,41 @@ func (v *nativeReport) drawDirectories(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	reportSurfaceCard(c).Children(func() {
-		disclosure(c, tr("directories"), false, func() {
+	reportSurfaceCard().Children(func() {
+		disclosure(tr("directories"), false, func() {
 			columns := []struct {
 				title string
 				items []string
 			}{{tr("beforeDirectories"), baseline}, {tr("afterDirectories"), target}}
-			ui.Grid(c).Columns(2).Gap(12).Children(func() {
+			ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(12)).Children(func() {
 				for i, column := range columns {
-					ui.Column(c).Key(i).FillWidth().MinWidth(0).Gap(6).Children(func() {
-						ui.Text(c, column.title).Bold()
+					ui.Column().Key(i).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
+						ui.Text(column.title).Style(s.FontWeight(s.Bold))
 						if len(column.items) == 0 {
-							ui.Text(c, tr("noDirectories")).TextColor(t.TextMuted)
+							ui.Text(tr("noDirectories")).Style(s.TextColor(s.Palette.TextMuted))
 							return
 						}
-						ui.Scroll(c).Height(180).Padding(8).Background(reportSurfaceAlt(t.Dark)).Radius(6).Children(func() {
-							ui.Text(c, strings.Join(column.items, "\n")).Font("monospace").FontSize(12).
-								Wrap().Selectable().TextColor(t.TextMuted)
+						ui.ScrollView().Style(s.Height(180), s.Padding(8), s.Background(reportSurfaceAlt(t.Dark)), s.Radius(6)).Children(func() {
+							ui.Text(strings.Join(column.items, "\n")).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.
+								TextMuted)).Selectable()
 						})
 					})
 				}
 			})
 			for _, item := range v.comparison().DirectoriesAdded {
-				statusBadge(c, "added", tr("added")+" "+item+"/")
+				statusBadge("added", tr("added")+" "+item+"/")
 			}
 			for _, item := range v.comparison().DirectoriesRemoved {
-				statusBadge(c, "removed", tr("removed")+" "+item+"/")
+				statusBadge("removed", tr("removed")+" "+item+"/")
 			}
 		})
 	})
 }
 
-func (v *nativeReport) drawConditions(c *ui.Context) {
-	t := c.Theme()
+func (v *nativeReport) drawConditions() {
 	report := v.report
-	reportSurfaceCard(c).Children(func() {
-		reportSectionTitle(c, tr("conditions"), "")
+	reportSurfaceCard().Children(func() {
+		reportSectionTitle(tr("conditions"), "")
 		match := tr("autoMatch")
 		switch report.Options.PageMatch {
 		case "number":
@@ -693,64 +800,62 @@ func (v *nativeReport) drawConditions(c *ui.Context) {
 			}
 		}
 		for i, row := range rows {
-			ui.Row(c).Key(i).FillWidth().Wrap().Gap(12).Children(func() {
-				ui.Text(c, row[0]).Width(160).TextColor(t.TextMuted)
-				ui.Text(c, row[1]).Wrap().Selectable().Grow(1)
+			ui.Row().Key(i).Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
+				ui.Text(row[0]).Style(s.Width(160), s.TextColor(s.Palette.TextMuted))
+				ui.Text(row[1]).Selectable().Style(s.Grow(1))
 			})
 		}
 	})
 }
 
-func (v *nativeReport) drawPageDirectory(c *ui.Context) {
+func (v *nativeReport) drawPageDirectory() {
+	c := ui.Current()
 	pages := v.comparison().Pages
-	indices := make([]int, 0, len(pages))
-	for i, page := range pages {
-		if !v.changedOnly || changedPage(page) {
-			indices = append(indices, i)
+	reportSurfaceCard().Children(func() {
+		reportSectionTitle(tr("pageDirectory"), tr("pagePairCount", "count", len(pages), "changed", countChanged(pages)))
+		ui.Checkbox(v.changedOnly, tr("changedOnly"))
+		indices := func() []int {
+			return v.pageIndices(pages, v.changedOnly.Get())
 		}
-	}
-	reportSurfaceCard(c).Children(func() {
-		reportSectionTitle(c, tr("pageDirectory"), tr("pagePairCount", "count", len(pages), "changed", countChanged(pages)))
-		ui.Checkbox(c, &v.changedOnly, tr("changedOnly"))
-		if len(indices) == 0 {
-			reportMuted(c, tr("noMatchingPages"))
-			return
-		}
-		height := float32(min(len(indices), 9) * 48)
-		ui.List(c, &v.pageList, len(indices), func(row int) {
-			i := indices[row]
+		ui.Show(func() bool { return len(indices()) == 0 }, func() {
+			reportMuted(tr("noMatchingPages"))
+		})
+		ui.List(indices, func(i int) int { return i }, func(i int, _ ui.ListRow) {
 			page := pages[i]
 			label := tr("openPage", "page", pageLabel(page))
-			button := ui.Button(c, "").Label(label).FillWidth().Padding(6, 10)
-			if v.page == i {
-				button.Background(c.Theme().SurfacePressed)
-			}
-			if button.Clicked() {
+			button := ui.Button("").Label(label).Style(s.Width(s.Fill), s.Padding(6, 10), s.Dynamic(func() s.Attr {
+				if v.page.Get() == i {
+					return s.Background(s.Palette.SurfacePressed)
+				}
+				return s.Attr{}
+			}))
+			button.OnClick(func() {
 				v.choosePage(i)
-			}
+			})
 			button.Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 					status := page.Status
 					if changedPage(page) && status == "unchanged" {
 						status = "modified"
 					}
 					foreground, background := statusColors(c.Theme().Dark, status)
-					ui.Box(c).Size(8, 8).Radius(4).Background(foreground).Shrink(0)
-					ui.Text(c, tr("beforePage", "page", numberLabel(page.Before))).Width(140)
-					ui.Text(c, "→").TextColor(c.Theme().TextMuted)
-					ui.Text(c, tr("afterPage", "page", numberLabel(page.After))).Width(140)
-					ui.Row(c).Grow(1)
+					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(foreground), s.NoShrink(true))
+					ui.Text(tr("beforePage", "page", numberLabel(page.Before))).Style(s.Width(140))
+					ui.Text("→").Style(s.TextColor(s.Palette.TextMuted))
+					ui.Text(tr("afterPage", "page", numberLabel(page.After))).Style(s.Width(140))
+					ui.Row().Style(s.Grow(1))
 					traits := pageTraits(page)
 					if traits != "" {
-						ui.Text(c, traits).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
+						ui.Text(traits).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					}
 					if changedPage(page) {
-						ui.Text(c, tr("changed")).FontSize(12).Bold().TextColor(foreground).
-							Background(background).Padding(2, 8).Radius(6)
+						ui.Text(tr("changed")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(foreground), s.Background(background), s.Padding(2, 8), s.Radius(6))
 					}
 				})
 			})
-		}).Grow(1).Height(height)
+		}).Style(s.Grow(1), s.Height(func() float32 {
+			return float32(min(len(indices()), 9) * 48)
+		}))
 	})
 }
 
@@ -788,7 +893,7 @@ func pageTraits(page compare.PageChange) string {
 	return strings.Join(traits, " · ")
 }
 
-func (v *nativeReport) drawMetadata(c *ui.Context) {
+func (v *nativeReport) drawMetadata() {
 	report := v.report
 	if len(report.Inputs) == 0 {
 		return
@@ -803,14 +908,14 @@ func (v *nativeReport) drawMetadata(c *ui.Context) {
 	if !hasMetadata {
 		return
 	}
-	reportSurfaceCard(c).Children(func() {
-		disclosure(c, tr("metadata"), false, func() {
+	reportSurfaceCard().Children(func() {
+		disclosure(tr("metadata"), false, func() {
 			for i, input := range report.Inputs {
 				if len(input.Metadata) == 0 {
 					continue
 				}
-				ui.Column(c).Key(i).Gap(8).Children(func() {
-					ui.Text(c, input.Name).Bold()
+				ui.Column().Key(i).Style(s.Gap(8)).Children(func() {
+					ui.Text(input.Name).Style(s.FontWeight(s.Bold))
 					columns := []ui.TableColumn{
 						{Title: tr("documentID"), Width: 140},
 						{Title: tr("title")},
@@ -818,7 +923,7 @@ func (v *nativeReport) drawMetadata(c *ui.Context) {
 						{Title: tr("subject"), Width: 140},
 						{Title: tr("creator"), Width: 140},
 					}
-					ui.Table(c, nil, columns, len(input.Metadata), func(row, col int) {
+					ui.Table(rowIndices(len(input.Metadata)), func(i int) int { return i }, columns, func(row, col int) {
 						meta := input.Metadata[row]
 						text := []string{
 							fmt.Sprintf("%d / %s", meta.Number, meta.ID),
@@ -827,50 +932,81 @@ func (v *nativeReport) drawMetadata(c *ui.Context) {
 							meta.Subject,
 							meta.Creator,
 						}[col]
-						ui.Text(c, text).FontSize(13).Wrap()
-					}).FillWidth().Height(float32(44 + min(len(input.Metadata), 8)*42))
+						ui.Text(text).Style(s.FontSize(13))
+					}).Style(s.Width(s.Fill), s.Height(float32(44+min(len(input.Metadata), 8)*42)))
 				})
 			}
 		})
 	})
 }
 
-func (v *nativeReport) drawEnvironment(c *ui.Context) {
+// environmentGroup 是渲染环境卡片中的分组标题。
+func environmentGroup(title string) {
+	ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(0, 0, 2))
+}
+
+// environmentRow 显示渲染环境的一项，标签列对齐。
+func environmentRow(label, value string) {
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
+		ui.Text(label).Style(s.Width(90), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+		ui.Text(value).Selectable().Style(s.Grow(1), s.MinWidth(0))
+	})
+}
+
+func (v *nativeReport) drawEnvironment() {
 	env := v.report.Environment
 	if env == nil {
 		return
 	}
-	reportSurfaceCard(c).Children(func() {
-		disclosure(c, tr("environment"), false, func() {
-			selectable(c, env.Platform+" · "+env.GoVersion)
+	reportSurfaceCard().Children(func() {
+		disclosure(tr("environment"), false, func() {
+			platform := env.Platform + " · Go " + env.GoVersion
+			if env.OSVersion != "" {
+				platform = env.OSVersion + " · " + platform
+			}
+			environmentRow(tr("platform"), platform)
 			if env.BuildRevision != "" {
-				selectable(c, tr("buildRevision", "revision", env.BuildRevision))
+				environmentRow(tr("programBuildRevision"), env.BuildRevision)
 			}
 			if env.BuildModified != nil {
-				selectable(c, tr("buildModified", "value", yesNo(*env.BuildModified)))
+				environmentRow(tr("programBuildModified"), yesNo(*env.BuildModified))
 			}
-			for _, name := range slices.Sorted(maps.Keys(env.Renderers)) {
-				selectable(c, name+": "+diagnostic(env.Renderers[name]))
+			if len(env.Renderers) > 0 {
+				environmentGroup(tr("renderer"))
+				for _, name := range slices.Sorted(maps.Keys(env.Renderers)) {
+					environmentRow(name, diagnostic(env.Renderers[name]))
+				}
 			}
-			for _, name := range slices.Sorted(maps.Keys(env.Tools)) {
-				selectable(c, name+"："+env.Tools[name])
+			if len(env.Tools) > 0 {
+				environmentGroup(tr("tool"))
+				for _, name := range slices.Sorted(maps.Keys(env.Tools)) {
+					environmentRow(name, env.Tools[name])
+				}
 			}
 			if v.report.Image != nil && v.report.Image.DocumentInput == 0 {
 				return
 			}
-			selectable(c, diagnostic(env.Fonts.Note))
-			selectable(c, tr("fontHash", "hash", env.Fonts.CatalogSHA256))
+			environmentGroup(tr("fontEnvironment"))
+			status := tr("fontsUnavailable")
+			if env.Fonts.Status == "available" {
+				status = tr("availableFonts", "count", len(env.Fonts.Catalog))
+			}
+			environmentRow(tr("fontSource"), env.Fonts.Source+" · "+status)
+			if env.Fonts.CatalogSHA256 != "" {
+				environmentRow(tr("fontListHash"), env.Fonts.CatalogSHA256)
+			}
+			ui.Text(diagnostic(env.Fonts.Note)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			if len(env.Fonts.Catalog) > 0 {
-				disclosure(c, tr("fontCount", "count", len(env.Fonts.Catalog)), false, func() {
+				disclosure(tr("fontCount", "count", len(env.Fonts.Catalog)), false, func() {
 					columns := []ui.TableColumn{{Title: tr("fontFamily")}, {Title: tr("fontStyle"), Width: 180}}
-					ui.Table(c, nil, columns, len(env.Fonts.Catalog), func(row, col int) {
+					ui.Table(rowIndices(len(env.Fonts.Catalog)), func(i int) int { return i }, columns, func(row, col int) {
 						font := env.Fonts.Catalog[row]
 						text := font.Family
 						if col == 1 {
 							text = font.Style
 						}
-						ui.Text(c, text).FontSize(13)
-					}).FillWidth().Height(float32(min(260, 40+len(env.Fonts.Catalog)*30)))
+						ui.Text(text).Style(s.FontSize(13))
+					}).Style(s.Width(s.Fill), s.Height(float32(min(260, 40+len(env.Fonts.Catalog)*30))))
 				})
 			}
 		})
@@ -917,59 +1053,61 @@ func reportVerdict(report *compare.Report) string {
 	return tr("packageEqual")
 }
 
-func (v *nativeReport) drawPage(c *ui.Context) {
+func (v *nativeReport) drawPage() {
 	pages := v.comparison().Pages
-	if v.page < 0 || v.page >= len(pages) {
-		reportMuted(c, tr("noReviewPages"))
+	pageIndex := v.page.Peek()
+	if pageIndex < 0 || pageIndex >= len(pages) {
+		reportMuted(tr("noReviewPages"))
 		return
 	}
-	page := &pages[v.page]
+	page := &pages[pageIndex]
 	if v.report.Image != nil {
-		v.drawReportStage(c, func() {
-			reportSurfaceCard(c).Children(func() {
-				if compactReport(c) {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-						ui.Text(c, tr("imageReview")).Bold()
-						ui.Text(c, imageDimensions(v.report.Inputs[0])+" → "+imageDimensions(v.report.Inputs[1])).
-							SingleLine().TextColor(c.Theme().TextMuted)
+		v.drawReportStage(func() {
+			reportSurfaceCard().Children(func() {
+				if v.compact {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+						ui.Text(tr("imageReview")).Style(s.FontWeight(s.Bold))
+						ui.Text(imageDimensions(v.report.Inputs[0])+" → "+imageDimensions(v.report.Inputs[1])).
+							Style(s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
 					})
 					return
 				}
-				reportSectionTitle(c, tr("imageReview"), "")
+				reportSectionTitle(tr("imageReview"), "")
 				for _, input := range v.report.Inputs {
-					ui.Text(c, input.Name+" · "+imageDimensions(input)).Wrap()
+					ui.Text(input.Name + " · " + imageDimensions(input))
 				}
 			})
-			v.picture.draw(c, v.report, page)
+			v.picture.draw(v.report, page, v.compact)
 		})
 		return
 	}
-	v.drawReportStage(c, func() {
-		if compactReport(c) {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Padding(6, 10).
-				Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(8).Children(func() {
-				ui.Text(c, tr("pagePair", "before", numberLabel(page.Before), "after", numberLabel(page.After))).
-					Bold().Tooltip(tr("matchReason", "reason", matchLabel(*page)))
-				pageStatusBadge(c, *page)
+	v.drawReportStage(func() {
+		if v.compact {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10), s.Padding(6, 10), s.Background(s.Palette.
+				Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+				Border), s.Radius(8)).Children(func() {
+				ui.Text(tr("pagePair", "before", numberLabel(page.Before), "after", numberLabel(page.After))).
+					Style(s.FontWeight(s.Bold)).Tooltip(tr("matchReason", "reason", matchLabel(*page)))
+				pageStatusBadge(*page)
 				if page.Moved {
-					statusBadge(c, "moved", tr("pageMoved"))
+					statusBadge("moved", tr("pageMoved"))
 				}
-				ui.Row(c).Grow(1)
-				v.drawPageTabs(c)
+				ui.Row().Style(s.Grow(1))
+				v.drawPageTabs()
 			})
 		} else {
-			reportSurfaceCard(c).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-					ui.Text(c, tr("pagePair", "before", numberLabel(page.Before), "after", numberLabel(page.After))).
-						FontSize(22).Bold().Wrap()
-					pageStatusBadge(c, *page)
+			reportSurfaceCard().Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
+					ui.Text(tr("pagePair", "before", numberLabel(page.Before), "after", numberLabel(page.After))).
+						Style(s.FontSize(22), s.FontWeight(s.Bold))
+					pageStatusBadge(*page)
 					if page.Moved {
-						statusBadge(c, "moved", tr("pageMoved"))
+						statusBadge("moved", tr("pageMoved"))
 					}
-					ui.Row(c).Grow(1)
+					ui.Row().Style(s.Grow(1))
 					traits := pageTraits(*page)
 					if traits != "" {
-						ui.Text(c, traits).TextColor(c.Theme().TextMuted)
+						ui.Text(traits).Style(s.TextColor(s.Palette.TextMuted))
 					}
 				})
 				details := make([]string, 0, 3)
@@ -980,25 +1118,25 @@ func (v *nativeReport) drawPage(c *ui.Context) {
 				if page.SizeChanged {
 					details = append(details, tr("dimensionsChanged"))
 				}
-				ui.Text(c, strings.Join(details, " · ")).Wrap().TextColor(c.Theme().TextMuted)
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-					v.drawPageTabs(c)
-					ui.Row(c).Grow(1)
-					if visual := page.Visual; visual != nil && visual.ChangedPixels > 0 && v.tab == 0 {
-						ui.Text(c, tr("changedPixelsRegions", "pixels", visual.ChangedPixels, "regions", visual.RegionCount)).
-							TextColor(c.Theme().TextMuted)
+				ui.Text(strings.Join(details, " · ")).Style(s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(10)).Children(func() {
+					v.drawPageTabs()
+					ui.Row().Style(s.Grow(1))
+					if visual := page.Visual; visual != nil && visual.ChangedPixels > 0 && v.tab.Peek() == 0 {
+						ui.Text(tr("changedPixelsRegions", "pixels", visual.ChangedPixels, "regions", visual.RegionCount)).
+							Style(s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			})
 		}
-		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-			switch v.tab {
+		ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			switch v.tab.Peek() {
 			case 0:
-				v.picture.draw(c, v.report, page)
+				v.picture.draw(v.report, page, v.compact)
 			case 1:
-				v.drawText(c, page)
+				v.drawText(page)
 			default:
-				v.drawStructure(c, page)
+				v.drawStructure(page)
 			}
 		})
 	})
@@ -1018,31 +1156,28 @@ func imageDimensions(input compare.Input) string {
 	return "—"
 }
 
-func (v *nativeReport) drawImageInputs(c *ui.Context) {
+func (v *nativeReport) drawImageInputs() {
 	columns := []ui.TableColumn{
 		{Title: tr("file")}, {Title: tr("size"), Width: 100},
 		{Title: tr("type"), Width: 80}, {Title: tr("dimensions"), Width: 160},
 	}
-	reportSurfaceCard(c).Children(func() {
-		reportSectionTitle(c, tr("inputImages"), "")
-		ui.Table(c, nil, columns, len(v.report.Inputs), func(row, col int) {
+	reportSurfaceCard().Children(func() {
+		reportSectionTitle(tr("inputImages"), "")
+		ui.Table(rowIndices(len(v.report.Inputs)), func(i int) int { return i }, columns, func(row, col int) {
 			input := v.report.Inputs[row]
 			values := []string{input.Name, fmt.Sprintf("%d B", input.Size), strings.ToUpper(input.Format), imageDimensions(input)}
-			ui.Text(c, values[col]).FontSize(13).SingleLine()
-		}).FillWidth().Height(float32(44 + len(v.report.Inputs)*46))
+			ui.Text(values[col]).Style(s.FontSize(13), s.SingleLine(true))
+		}).Style(s.Width(s.Fill), s.Height(float32(44+len(v.report.Inputs)*46)))
 		note := "imageComparisonNote"
 		if v.report.Image.DocumentInput != 0 {
 			note = "imageDocumentComparisonNote"
 		}
-		reportMuted(c, tr(note))
+		reportMuted(tr(note))
 	})
 }
 
-func (v *nativeReport) drawPageTabs(c *ui.Context) {
-	tab := v.tab
-	if ui.Segmented(c, &tab, tr("visual"), tr("text"), tr("structure")).Label(tr("pageView")).Changed() {
-		v.tab = tab
-	}
+func (v *nativeReport) drawPageTabs() {
+	ui.Segmented(v.tab, tr("visual"), tr("text"), tr("structure")).Label(tr("pageView"))
 }
 
 func matchLabel(page compare.PageChange) string {
@@ -1082,7 +1217,8 @@ func (v *nativeReport) pageText(page *compare.PageChange, side int) string {
 	return input.Pages[number-1].Text
 }
 
-func diffSpans(c *ui.Context, spans []compare.TextSpan, side int) []ui.Span {
+func diffSpans(spans []compare.TextSpan, side int) []ui.Span {
+	c := ui.Current()
 	t := c.Theme()
 	deleteText, deleteFill, insertText, insertFill := diffColors(t.Dark)
 	out := make([]ui.Span, 0, len(spans)+1)
@@ -1092,80 +1228,77 @@ func diffSpans(c *ui.Context, spans []compare.TextSpan, side int) []ui.Span {
 		}
 		switch {
 		case span.Kind == "delete" && side == 0:
-			out = append(out, ui.Span{Text: span.Text, Color: deleteText, Background: deleteFill, Strikethrough: true})
+			out = append(out, ui.Span{Text: span.Text, Style: s.Of(s.TextColor(deleteText), s.Background(deleteFill), s.Strikethrough(true))})
 		case span.Kind == "insert" && side == 1:
-			out = append(out, ui.Span{Text: span.Text, Color: insertText, Background: insertFill, Underline: true})
+			out = append(out, ui.Span{Text: span.Text, Style: s.Of(s.TextColor(insertText), s.Background(insertFill), s.Underline(true))})
 		case span.Kind == "equal":
-			out = append(out, ui.Span{Text: span.Text, Color: t.Text})
+			out = append(out, ui.Span{Text: span.Text, Style: s.TextColor(s.Palette.Text)})
 		}
 	}
 	return out
 }
 
-func (v *nativeReport) drawText(c *ui.Context, page *compare.PageChange) {
-	t := c.Theme()
+func (v *nativeReport) drawText(page *compare.PageChange) {
 	before, after := v.pageText(page, 0), v.pageText(page, 1)
 	if before == "" && after == "" {
-		reportMuted(c, tr("noText"))
+		reportMuted(tr("noText"))
 		return
 	}
-	if v.textSplit < 20 || v.textSplit > 80 {
-		v.textSplit = 50
-	}
 	note := tr("textHelp")
-	if compactReport(c) {
+	if v.compact {
 		note = tr("textHelpCompact")
 	}
 	if page.TextDiffCoarse {
 		note = tr("textCoarse")
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, note).Wrap().TextColor(t.TextMuted).Grow(1)
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(note).Style(s.TextColor(s.Palette.TextMuted), s.Grow(1))
 		if page.TextChanged {
-			statusBadge(c, "modified", tr("textChanged"))
+			statusBadge("modified", tr("textChanged"))
 		} else {
-			statusBadge(c, "unchanged", tr("textUnchanged"))
+			statusBadge("unchanged", tr("textUnchanged"))
 		}
 	})
-	ui.SplitPercent(c, &v.textSplit, func() {
-		v.drawTextPane(c, tr("baseline"), page.Before, before, page.TextDiff, 0, page.TextDiffCoarse)
+	ui.SplitPercent(v.textSplit, func() {
+		v.drawTextPane(tr("baseline"), page.Before, before, page.TextDiff, 0, page.TextDiffCoarse)
 	}, func() {
-		v.drawTextPane(c, tr("target"), page.After, after, page.TextDiff, 1, page.TextDiffCoarse)
-	}).Grow(1).MinHeight(0).SplitGap(12).SplitLimits(ui.SplitLimits{FirstMin: 220, SecondMin: 220})
+		v.drawTextPane(tr("target"), page.After, after, page.TextDiff, 1, page.TextDiffCoarse)
+	}).Gap(12).Limits(ui.SplitLimits{FirstMin: 220, SecondMin: 220}).Style(s.Grow(1), s.MinHeight(0))
 }
 
-func (v *nativeReport) drawTextPane(c *ui.Context, title string, number int, plain string, spans []compare.TextSpan, side int, coarse bool) {
+func (v *nativeReport) drawTextPane(title string, number int, plain string, spans []compare.TextSpan, side int, coarse bool) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Column(c).Label(tr("textPane", "side", title)).FillHeight().MinWidth(0).MinHeight(0).Background(t.Surface).
-		Border(1, t.Border).Radius(10).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 14).
-			Background(reportSurfaceAlt(t.Dark)).Children(func() {
-			ui.Text(c, title).Bold()
-			ui.Text(c, tr("pageNumber", "page", numberLabel(number))).TextColor(t.TextMuted).FontSize(12)
-			ui.Row(c).Grow(1)
-			ui.Text(c, tr("characterCount", "count", len([]rune(plain)))).FontSize(12).TextColor(t.TextMuted)
+	ui.Column().Label(tr("textPane", "side", title)).Style(s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Border), s.Radius(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(10, 14), s.Background(reportSurfaceAlt(t.Dark))).Children(func() {
+			ui.Text(title).Style(s.FontWeight(s.Bold))
+			ui.Text(tr("pageNumber", "page", numberLabel(number))).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
+			ui.Row().Style(s.Grow(1))
+			ui.Text(tr("characterCount", "count", len([]rune(plain)))).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Divider(c)
-		scroll := ui.Scroll(c).Grow(1).Padding(14)
+		ui.Divider()
+		scroll := ui.ScrollView().Style(s.Grow(1), s.Padding(14))
 		scroll.Selectable()
 		scroll.Children(func() {
 			if plain == "" {
-				ui.Text(c, tr("noSideText")).TextColor(t.TextMuted)
+				ui.Text(tr("noSideText")).Style(s.TextColor(s.Palette.TextMuted))
 				return
 			}
 			if coarse || len(spans) == 0 {
-				span := ui.Span{Text: plain, Color: t.Text}
+				color, fill := s.Palette.Text, s.Transparent
 				if coarse {
 					deleted, deleteFill, inserted, insertFill := diffColors(t.Dark)
-					span.Color, span.Background = deleted, deleteFill
+					color, fill = deleted, deleteFill
 					if side == 1 {
-						span.Color, span.Background = inserted, insertFill
+						color, fill = inserted, insertFill
 					}
 				}
-				ui.RichText(c, span).LineHeight(1.75).Wrap()
+				ui.Spans([]ui.Span{{Text: plain, Style: s.Of(s.TextColor(color), s.Background(fill))}}).
+					Style(s.LineHeight(1.75), s.Wrap(true))
 				return
 			}
-			ui.RichText(c, diffSpans(c, spans, side)...).LineHeight(1.75).Wrap()
+			ui.Spans(diffSpans(spans, side)).Style(s.LineHeight(1.75), s.Wrap(true))
 		})
 	})
 }

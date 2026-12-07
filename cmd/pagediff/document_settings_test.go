@@ -30,7 +30,8 @@ func documentSettingsWindow(t *testing.T) *window {
 			t.Fatal(err)
 		}
 	}
-	w := &window{status: msg("completed")}
+	w := newWindow()
+	w.status = msg("completed")
 	if err := w.session.setFiles(0, paths); err != nil {
 		t.Fatal(err)
 	}
@@ -134,21 +135,22 @@ func TestDocumentSettingsModalKeepsCompactReviewAndPendingChangesInBothLanguages
 			if !ok || canvas.H < 140 || canvas.Y+canvas.H > 480 {
 				t.Fatal("新增设置入口挤占了紧凑画面", canvas)
 			}
-			if err := tester.Click(tr("documentSettings")); err != nil || !w.showDocumentSettings {
+			if err := tester.Click(tr("documentSettings")); err != nil || !w.showDocumentSettings.Get() {
 				t.Fatal("没有打开比较设置", err)
 			}
 			w.pagePreviewCounts = [2]int{3, 3}
+			w.changed()
 			tester.Frame()
 			if !tester.HasText(tr("documentSelectionNote")) || !tester.HasText("2 ↔ 1") {
 				t.Fatal("设置弹层缺少范围说明或实际配对预览", tester.Texts())
 			}
-			tester.Scroll(600, 280, 0, 500)
+			tester.Scroll(ui.Point{X: 600, Y: 280}, 0, 500)
 			tester.Frame()
 			preview, ok := tester.Find(tr("documentPairPreview"))
 			if !ok || preview.Y < 24 || preview.Y+preview.H > 400 {
 				t.Fatal("紧凑设置无法滚动到配对预览", locale, preview)
 			}
-			tester.Scroll(600, 280, 0, -500)
+			tester.Scroll(ui.Point{X: 600, Y: 280}, 0, -500)
 			tester.Frame()
 			if err := tester.Click(tr("documentRanges")); err != nil {
 				t.Fatal(err)
@@ -157,7 +159,7 @@ func TestDocumentSettingsModalKeepsCompactReviewAndPendingChangesInBothLanguages
 			if !ok {
 				t.Fatal("没有基准页范围输入框")
 			}
-			tester.ClickAt(label.X+label.W+30, label.Y+label.H/2)
+			tester.ClickAt(ui.Point{X: label.X + label.W + 30, Y: label.Y + label.H/2})
 			tester.Key(ui.Cmd, ui.KeyA)
 			tester.Type("1-")
 			if w.session.documentOptions().pages[0] != "1-" || w.cancel != nil || w.session.busy {
@@ -165,12 +167,13 @@ func TestDocumentSettingsModalKeepsCompactReviewAndPendingChangesInBothLanguages
 			}
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
-			if w.showDocumentSettings || w.review.report != report || w.session.reportMatchesInputs() ||
+			if w.showDocumentSettings.Get() || w.review.report != report || w.session.reportMatchesInputs() ||
 				!tester.HasText(tr("previousResult", "message", "")) {
 				t.Fatal("关闭设置丢失旧报告或未标明待比较", tester.Texts())
 			}
 			w.cancel = func() {}
-			if err := tester.Click(tr("documentSettings")); err == nil && w.showDocumentSettings {
+			w.changed()
+			if err := tester.Click(tr("documentSettings")); err == nil && w.showDocumentSettings.Get() {
 				t.Fatal("比较中仍能打开可编辑设置")
 			}
 		}
@@ -179,7 +182,7 @@ func TestDocumentSettingsModalKeepsCompactReviewAndPendingChangesInBothLanguages
 
 func TestDocumentPagePairRowsCanBeAddedEditedAndDeleted(t *testing.T) {
 	w := documentSettingsWindow(t)
-	w.showDocumentSettings = true
+	w.showDocumentSettings.Set(true)
 	w.pagePreviewCounts = [2]int{3, 3}
 	tester := ui.NewTester(w.draw, 840, 870)
 	if err := tester.Click(tr("documentAddPair")); err != nil {
@@ -206,13 +209,13 @@ func TestDocumentPagePairRowsCanBeAddedEditedAndDeleted(t *testing.T) {
 	if !ok {
 		t.Fatal("没有文档 DPI 输入框")
 	}
-	tester.ClickAt(label.X+label.W+50, label.Y+label.H/2)
+	tester.ClickAt(ui.Point{X: label.X + label.W + 50, Y: label.Y + label.H/2})
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("96")
 	if w.session.documentOptions().dpi != 96 || w.cancel != nil {
 		t.Fatal("修改文档 DPI 没有更新待比较条件", w.session.documentOptions())
 	}
-	if err := tester.Click(tr("close")); err != nil || w.showDocumentSettings {
+	if err := tester.Click(tr("close")); err != nil || w.showDocumentSettings.Get() {
 		t.Fatal("关闭按钮未关闭设置", err)
 	}
 }

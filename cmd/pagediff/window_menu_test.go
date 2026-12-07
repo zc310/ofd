@@ -33,11 +33,11 @@ func TestWindowIconOpensMenuDuringComparisonAndOnHistoryPage(t *testing.T) {
 				}
 				w.cancel = func() {}
 				report, status := w.review.report, w.status()
-				tester := ui.NewTester(w.draw, size[0], size[1])
+				tester := ui.NewTester(w.draw, float32(size[0]), float32(size[1]))
 				tester.SetDark(dark)
 				tester.SetTitleBar(ui.TitleBar{Height: 32, Right: 138})
 				for _, history := range []bool{false, true} {
-					w.showHistory = history
+					w.showHistory.Set(history)
 					tester.Frame()
 					if err := tester.Click("窗口菜单"); err != nil {
 						t.Fatal("比较中或历史页上无法打开窗口菜单", err)
@@ -51,7 +51,7 @@ func TestWindowIconOpensMenuDuringComparisonAndOnHistoryPage(t *testing.T) {
 						anchor.Y+anchor.H > 100 {
 						t.Fatal("图标点击区域未保持在页头或侵占窗口按钮", anchor)
 					}
-					if w.showHistory != history || w.review.report != report ||
+					if w.showHistory.Get() != history || w.review.report != report ||
 						w.reportID != 1 || w.cancel == nil || w.status() != status {
 						t.Fatal("打开窗口菜单改变了页面、比较任务或报告")
 					}
@@ -69,7 +69,7 @@ func TestWindowMenuIconSupportsKeyboardAndFollowsLanguage(t *testing.T) {
 		t.Skip("macOS 页头图标仅用于展示")
 	}
 	t.Setenv("MYGO_LOCALE", "zh-Hans")
-	w := &window{}
+	w := newWindow()
 	var activations []bool
 	w.openWindowMenu = func(_ ui.Rect, keyboard bool) { activations = append(activations, keyboard) }
 	tester := ui.NewTester(w.draw, 780, 480)
@@ -83,8 +83,7 @@ func TestWindowMenuIconSupportsKeyboardAndFollowsLanguage(t *testing.T) {
 	if len(activations) != 2 || !activations[0] || !activations[1] {
 		t.Fatal("Enter 或空格未以键盘方式打开窗口菜单", activations)
 	}
-	t.Setenv("MYGO_LOCALE", "en")
-	tester.Frame()
+	tester.SetLocale("en")
 	if err := tester.Click("Window menu"); err != nil {
 		t.Fatal("图标标签没有跟随语言切换", err)
 	}

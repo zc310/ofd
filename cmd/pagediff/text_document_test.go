@@ -120,7 +120,8 @@ func TestTextDocumentNativeReviewShowsPagesRulesAndRawTextInCompactThemes(t *tes
 				t.Fatal(err)
 			}
 			for _, dark := range []bool{false, true} {
-				w := &window{reportID: id, status: msg("completed")}
+				w := newWindow()
+				w.reportID, w.status = id, msg("completed")
 				w.session.paths, w.session.reportPaths = d.paths, d.paths
 				w.session.report, w.session.id = report, id
 				w.session.pdfBackend, w.session.reportBackend = "pdfium", "pdfium"
@@ -143,10 +144,10 @@ func TestTextDocumentNativeReviewShowsPagesRulesAndRawTextInCompactThemes(t *tes
 				if !tester.HasText(tr("sourcePages", "pages", pages)) {
 					t.Fatal("正文没有来源页码", tester.Texts())
 				}
-				if err := tester.Click(tr("showRawText")); err != nil || !w.review.textRaw {
+				if err := tester.Click(tr("showRawText")); err != nil || !w.review.textRaw.Get() {
 					t.Fatal("没有切换到原始提取文字", err)
 				}
-				if err := tester.Click(tr("showRawText")); err != nil || w.review.textRaw {
+				if err := tester.Click(tr("showRawText")); err != nil || w.review.textRaw.Get() {
 					t.Fatal("没有返回规范化正文", err)
 				}
 				if err := tester.Click(tr("textStrictMode")); err != nil {

@@ -89,7 +89,8 @@ func TestPlainTextNativeReviewSupportsThemesFoldingAndNavigationAtMinimumSize(t 
 		t.Fatal(err)
 	}
 	for _, dark := range []bool{false, true} {
-		w := &window{reportID: id, status: msg("completed")}
+		w := newWindow()
+		w.reportID, w.status = id, msg("completed")
 		w.session.paths, w.session.reportPaths = d.paths, d.paths
 		w.session.report, w.session.id = report, id
 		w.review.setReport(report, false)
@@ -107,14 +108,14 @@ func TestPlainTextNativeReviewSupportsThemesFoldingAndNavigationAtMinimumSize(t 
 		if err := tester.Click(tr("nextDifference")); err != nil {
 			t.Fatal(err)
 		}
-		first := w.review.textBlock
+		first := w.review.textBlock.Get()
 		if first < 0 {
 			t.Fatal("下一处差异没有定位文本块")
 		}
-		if err := tester.Click(tr("nextDifference")); err != nil || w.review.textBlock == first {
+		if err := tester.Click(tr("nextDifference")); err != nil || w.review.textBlock.Get() == first {
 			t.Fatal("未定位到第二处差异", err)
 		}
-		if err := tester.Click(tr("previousDifference")); err != nil || w.review.textBlock != first {
+		if err := tester.Click(tr("previousDifference")); err != nil || w.review.textBlock.Get() != first {
 			t.Fatal("上一处差异定位错误", err)
 		}
 		folded := len(w.review.textRows)
@@ -122,7 +123,7 @@ func TestPlainTextNativeReviewSupportsThemesFoldingAndNavigationAtMinimumSize(t 
 			t.Fatal("展开相同行未还原全文", err)
 		}
 		w.review.setReport(report, true)
-		if !w.review.textExpanded || w.review.textBlock != first {
+		if !w.review.textExpanded.Get() || w.review.textBlock.Get() != first {
 			t.Fatal("同组重比没有保留文本审阅位置")
 		}
 	}

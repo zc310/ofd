@@ -6,110 +6,125 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Cyenoch/mygoicons/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/yldm-tech/mygo-kubai-icons/kubai"
 )
 
 func (w *window) history() {
 	var err error
 	w.historyEntries, err = loadHistory()
 	w.stopPagePreview()
-	w.showDocumentSettings, w.showHistorySettings, w.reviewHistory = false, false, false
+	w.showDocumentSettings.Set(false)
+	w.showHistorySettings.Set(false)
+	w.reviewHistory = false
 	w.historyStatus = nil
 	if err != nil {
 		w.historyStatus = failure("loadHistory", err)
 	}
-	w.showHistory = true
+	w.showHistory.Set(true)
+	w.changed()
 }
 
-func (w *window) drawHistory(c *ui.Context) {
-	if c.Shortcut(0, ui.KeyEscape) {
-		w.showHistory = false
-	}
-	theme := c.Theme()
-	ui.Column(c).Fill().Padding(0, 24, 18, 24).Gap(12).Children(func() {
-		bar := c.TitleBar()
-		ui.Row(c).FillWidth().MinHeight(max(bar.Height, 32)).Padding(18, max(0, bar.Right-24), 0, max(0, bar.Left-24)).
-			AlignItems(ui.Center).Gap(12).DragWindow().Children(func() {
-			w.drawWindowIcon(c)
-			if iconButton(c, ui.Button(c, ""), kubai.ArrowLeft(), tr("backToComparison"), false).Clicked() {
-				w.showHistory = false
-			}
-			ui.Text(c, tr("comparisonHistory")).FontSize(22).Bold()
-			ui.Row(c).Grow(1)
-			ui.Text(c, tr("historyCount", "count", len(w.historyEntries))).TextColor(theme.TextMuted)
-		})
-		ui.Text(c, tr("historyDescription")).Wrap().TextColor(theme.TextMuted)
-		ui.Divider(c)
-		if w.historyStatus != nil {
-			ui.Text(c, w.historyStatus()).Wrap()
-		}
-		if len(w.historyEntries) == 0 && w.historyStatus == nil {
-			ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
-				ui.Text(c, tr("noHistory")).FontSize(18).Bold()
-				ui.Text(c, tr("noHistoryDescription")).TextColor(theme.TextMuted)
+func (w *window) drawHistory() {
+	c := ui.Current()
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		w.showHistory.Set(false)
+	})
+
+	ui.Dynamic(func() {
+		w.rev.Get()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 24, 18, 24), s.Gap(12)).Children(func() {
+			bar := c.TitleBar()
+			ui.Row().Style(s.Width(s.Fill), s.MinHeight(func() float32 { return max(bar.Get().Height, 32) }),
+				s.Padding(func() s.Edges {
+					b := bar.Get()
+					return s.Edges{Top: 18, Right: max(0, b.Right-24), Left: max(0, b.Left-24)}
+				}), s.Align(s.Center), s.Gap(12)).DragWindow().Children(func() {
+				w.drawWindowIcon()
+				iconButton(ui.Button(""), lucide.ArrowLeft(), tr("backToComparison"), false).OnClick(func() {
+					w.showHistory.Set(false)
+				})
+				ui.Text(tr("comparisonHistory")).Style(s.FontSize(22), s.FontWeight(s.Bold))
+				ui.Row().Style(s.Grow(1))
+				ui.Text(tr("historyCount", "count", len(w.historyEntries))).Style(s.TextColor(s.Palette.TextMuted))
 			})
-		}
-		if len(w.historyEntries) == 0 {
-			return
-		}
-		ui.Scroll(c).Grow(1).Gap(12).Children(func() {
-			for _, entry := range w.historyEntries {
-				ui.Column(c.Key(fmt.Sprintf("%#v", entry.identity()))).FillWidth().
-					Padding(14, 16).Gap(10).Radius(8).Background(theme.Surface).Border(1, theme.Border).Children(func() {
-					ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, entry.Time.Local().Format("2006-01-02 15:04")).TextColor(theme.TextMuted)
-						ui.Row(c).Grow(1)
-						busy := w.cancel != nil || w.dialog
-						if entry.Options != nil {
-							if ui.PrimaryButton(c, tr("compareAgain")).Label(tr("historyRepeat")).Disabled(busy).Clicked() {
-								w.openHistory(entry, false)
-							}
-						}
-						action := tr("historyAdjust")
-						if entry.Options == nil {
-							action = tr("historyReview")
-						}
-						if ui.Button(c, action).Disabled(busy).Clicked() {
-							w.openHistory(entry, true)
-						}
-						if ui.Button(c, tr("delete")).Disabled(busy).Clicked() {
-							entries, err := removeHistory(entry)
-							if err != nil {
-								w.historyStatus = failure("deleteHistory", err)
-							} else {
-								w.historyEntries = entries
-								w.historyStatus = nil
-							}
-						}
-					})
-					ui.Text(c, entry.summary()).Wrap().TextColor(theme.TextMuted)
-					for i, role := range []string{tr("baseline"), tr("target")} {
-						ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-							ui.Text(c, role).Width(90).Shrink(0).TextColor(theme.TextMuted)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-								ui.Text(c, filepath.Base(entry.Paths[i])).Bold().Wrap()
-								ui.Text(c, entry.Paths[i]).FontSize(12).Wrap().TextColor(theme.TextMuted)
-							})
-						})
-					}
+			ui.Text(tr("historyDescription")).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Divider()
+			if w.historyStatus != nil {
+				ui.Text(w.historyStatus())
+			}
+			if len(w.historyEntries) == 0 && w.historyStatus == nil {
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(tr("noHistory")).Style(s.FontSize(18), s.FontWeight(s.Bold))
+					ui.Text(tr("noHistoryDescription")).Style(s.TextColor(s.Palette.TextMuted))
 				})
 			}
+			if len(w.historyEntries) == 0 {
+				return
+			}
+			ui.ScrollView().Style(s.Grow(1), s.Gap(12)).Children(func() {
+				for _, entry := range w.historyEntries {
+					ui.Column().Key(fmt.Sprintf("%#v", entry.identity())).Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.Radius(8), s.Background(s.Palette.
+						Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+						Border)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Text(entry.Time.Local().Format("2006-01-02 15:04")).Style(s.TextColor(s.Palette.TextMuted))
+							ui.Row().Style(s.Grow(1))
+							busy := w.busy()
+							if entry.Options != nil {
+								ui.PrimaryButton(tr("compareAgain")).Label(tr("historyRepeat")).Disabled(busy).OnClick(func() {
+									w.openHistory(entry, false)
+								})
+							}
+							action := tr("historyAdjust")
+							if entry.Options == nil {
+								action = tr("historyReview")
+							}
+							ui.Button(action).Disabled(busy).OnClick(func() {
+								w.openHistory(entry, true)
+							})
+							ui.Button(tr("delete")).Disabled(busy).OnClick(func() {
+								entries, err := removeHistory(entry)
+								if err != nil {
+									w.historyStatus = failure("deleteHistory", err)
+								} else {
+									w.historyEntries = entries
+									w.historyStatus = nil
+								}
+								w.changed()
+							})
+						})
+						ui.Text(entry.summary()).Style(s.TextColor(s.Palette.TextMuted))
+						for i, role := range []string{tr("baseline"), tr("target")} {
+							ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+								ui.Text(role).Style(s.Width(90), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+									ui.Text(filepath.Base(entry.Paths[i])).Style(s.FontWeight(s.Bold))
+									ui.Text(entry.Paths[i]).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+								})
+							})
+						}
+					})
+				}
+			})
 		})
 	})
 }
 
 func (w *window) openHistory(entry historyEntry, adjust bool) {
-	if w.cancel != nil || w.dialog {
+	if w.busy() {
 		return
 	}
 	if err := w.session.restoreHistory(entry); err != nil {
 		w.historyStatus = failure("openHistoryFiles", err)
+		w.changed()
 		return
 	}
 	w.stopPagePreview()
 	w.pagePreviewCounts = [2]int{}
-	w.showHistory, w.backendNotice = false, nil
+	w.showHistory.Set(false)
+	w.backendNotice = nil
 	w.inputsReady()
 	w.historyOptionsMissing = entry.Options == nil
 	w.reviewHistory = adjust || w.historyOptionsMissing
@@ -118,65 +133,73 @@ func (w *window) openHistory(entry historyEntry, adjust bool) {
 		return
 	}
 	if documentInputs(entry.Paths) {
-		w.showDocumentSettings = true
+		w.showDocumentSettings.Set(true)
 		w.loadPagePreview()
 	} else {
-		w.showHistorySettings = true
+		w.showHistorySettings.Set(true)
 	}
+	w.changed()
 }
 
-func (w *window) drawHistoryReview(c *ui.Context) {
-	if w.historyOptionsMissing {
-		ui.Text(c, tr("historyLegacyNote")).Wrap().TextColor(c.Theme().TextMuted)
-	}
+func (w *window) drawHistoryReview() {
+	ui.Show(func() bool { w.rev.Get(); return w.historyOptionsMissing }, func() {
+		ui.Text(tr("historyLegacyNote")).Style(s.TextColor(s.Palette.TextMuted))
+	})
 	names := w.session.Names()
-	if !standaloneInputs(names) {
-		backend := w.session.PDFBackend()
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-			ui.Text(c, tr("pdfBackend"))
-			if ui.Select(c, &backend, []string{"poppler", "pdfium"}).Label(tr("pdfBackend")).Changed() {
-				if err := w.session.setPDFBackend(backend); err != nil {
-					w.status = errorMessage(err)
-				} else {
-					w.inputsReady()
-				}
+	if standaloneInputs(names) {
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+		ui.Text(tr("pdfBackend"))
+		backend := ui.NewSignal(w.session.PDFBackend())
+		ui.Select(backend, []string{"poppler", "pdfium"}).Label(tr("pdfBackend")).OnChange(func() {
+			if err := w.session.setPDFBackend(backend.Peek()); err != nil {
+				w.setStatus(errorMessage(err))
+			} else {
+				w.inputsReady()
 			}
 		})
-	}
+	})
 }
 
-func (w *window) drawHistorySettings(c *ui.Context) {
-	wasOpen := w.showHistorySettings
-	ui.Modal(c, &w.showHistorySettings, func() {
-		ui.Text(c, tr("documentSettings")).FontSize(22).Bold()
-		ui.Scroll(c).Shrink(1).MinHeight(0).Gap(12).Children(func() {
-			w.drawHistoryReview(c)
+func (w *window) drawHistorySettings() {
+	ui.Watch(w.showHistorySettings.Get, func(open, was bool) {
+		if was && !open {
+			w.reviewHistory, w.historyOptionsMissing = false, false
+		}
+	})
+	ui.Dialog(w.showHistorySettings, func(panel ui.Element) {
+		panel.Style(s.Width(660), s.MaxHeight(s.Percent(90)))
+		ui.Text(tr("documentSettings")).Style(s.FontSize(22), s.FontWeight(s.Bold))
+		ui.ScrollView().Style(s.Shrink(1), s.MinHeight(0), s.Gap(12)).Children(func() {
+			w.drawHistoryReview()
 			names := w.session.Names()
 			switch {
 			case mixedImageInputs(names):
-				w.drawImageDocumentOptions(c, false)
+				w.drawImageDocumentOptions()
 			case textFileName(names[0]) || textFileName(names[1]):
-				w.drawTextEncodingOptions(c, false)
+				w.drawTextEncodingOptions()
 			default:
-				ui.Text(c, tr("imageComparisonNote")).Wrap()
+				ui.Text(tr("imageComparisonNote"))
 			}
 		})
-		w.drawSettingsActions(c)
-	}).Width(660).MaxHeightPercent(90)
-	if wasOpen && !w.showHistorySettings {
-		w.reviewHistory, w.historyOptionsMissing = false, false
-	}
+		w.drawSettingsActions()
+	})
 }
 
-func (w *window) drawSettingsActions(c *ui.Context) {
-	ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-		if ui.Button(c, tr("close")).Clicked() {
-			w.showDocumentSettings, w.showHistorySettings = false, false
-		}
-		if w.reviewHistory && ui.PrimaryButton(c, tr("compare")).Disabled(w.cancel != nil || w.dialog).Clicked() {
-			w.showDocumentSettings, w.showHistorySettings = false, false
-			w.reviewHistory, w.historyOptionsMissing = false, false
-			w.start()
-		}
+func (w *window) drawSettingsActions() {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+		ui.Button(tr("close")).OnClick(func() {
+			w.showDocumentSettings.Set(false)
+			w.showHistorySettings.Set(false)
+		})
+		ui.Show(func() bool { w.rev.Get(); return w.reviewHistory }, func() {
+			ui.PrimaryButton(tr("compare")).Disabled(w.busyBinding()).OnClick(func() {
+				w.showDocumentSettings.Set(false)
+				w.showHistorySettings.Set(false)
+				w.reviewHistory, w.historyOptionsMissing = false, false
+				w.start()
+			})
+		})
 	})
 }

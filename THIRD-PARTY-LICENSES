@@ -51,6 +51,10 @@ Source: https://git.wow.st/gmp/jni
 License: BSD-3-Clause
 Source: https://github.com/ByteArena/poly2tri-go
 
+### github.com/Cyenoch/mygoicons v0.4.0
+License: MIT（项目代码）；ISC 与 MIT（Lucide/Feather 图标）
+Source: https://github.com/Cyenoch/mygoicons
+
 ### github.com/alecthomas/chroma/v3 v3.0.0-alpha.6
 License: MIT
 Source: https://github.com/alecthomas/chroma
@@ -218,10 +222,6 @@ Source: https://github.com/woozymasta/png
 ### github.com/xuri/excelize/v2 v2.11.1
 License: BSD-3-Clause
 Source: https://github.com/xuri/excelize
-
-### github.com/yldm-tech/mygo-kubai-icons v0.5.0
-License: MIT（库与 Kubai 图标）；Go 字体轮廓使用 BSD-3-Clause
-Source: https://github.com/yldm-tech/mygo-kubai-icons
 
 ### github.com/yuin/goldmark/v2 v2.1.16
 License: MIT
