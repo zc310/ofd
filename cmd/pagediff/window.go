@@ -290,8 +290,9 @@ func (w *window) drawMain() {
 						})
 					})
 					ui.Row().Style(s.Grow(1))
-					ui.Show(func() bool { return !w.busy() }, func() {
-						w.headerAction(ui.Button(""), lucide.FolderOpen(), tr("newComparison"), w.busyBinding(), false, compact).OnClick(func() {
+					busy := w.busyBinding()
+					ui.Show(func() bool { return !busy() }, func() {
+						w.headerAction(ui.Button(""), lucide.FolderOpen(), tr("newComparison"), busy, false, compact).OnClick(func() {
 							w.newComparison()
 						})
 					})

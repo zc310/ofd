@@ -95,6 +95,28 @@ func TestWindowSwapAndNewGroupWaitForExplicitComparison(t *testing.T) {
 	checkDiagnostics(t, tester)
 }
 
+func TestNewGroupReturnsAfterComparison(t *testing.T) {
+	w, _ := windowWithPreviousPair(t)
+	tester := ui.NewTester(w.draw, 780, 480)
+	if err := tester.Click("新一组"); err != nil {
+		t.Fatal(err)
+	}
+	// 比较中页头可能因窗口尺寸变化重建，结束后必须恢复新一组入口。
+	w.cancel = func() {}
+	w.changed()
+	tester.Resize(840, 870)
+	tester.Frame()
+	w.cancel = nil
+	w.changed()
+	tester.Frame()
+	if !tester.HasText("新一组") {
+		t.Fatal("比较结束后新一组入口没有恢复", tester.Texts())
+	}
+	if err := tester.Click("新一组"); err != nil {
+		t.Fatal("比较结束后无法点击新一组", err)
+	}
+}
+
 func TestPendingPairExportKeepsPreviousReportAndProtectsBothInputPairs(t *testing.T) {
 	w, paths := windowWithPreviousPair(t)
 	var expected bytes.Buffer
