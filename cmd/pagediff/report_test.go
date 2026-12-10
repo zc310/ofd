@@ -36,7 +36,7 @@ func nativeReportFixture(t *testing.T) *compare.Report {
 	oldText, newText := "旧值", "新值"
 	report := &compare.Report{
 		Baseline: 1,
-		Options:  compare.Options{Visual: true, DPI: 144},
+		Options:  compare.Options{Visual: true, DPI: 144, MinRegionPixels: 1, MinRegionDensity: .05},
 		Inputs: []compare.Input{
 			{Name: "same.ofd", Files: []compare.File{{Path: "a.xml", Kind: "xml"}, {Path: "same.png", Kind: "image"}}},
 			{Name: "same.ofd", Files: []compare.File{{Path: "b.xml", Kind: "xml"}, {Path: "same.png", Kind: "image"}}},

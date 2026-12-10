@@ -33,11 +33,20 @@ type DocumentPairOptions struct {
 	// 页码是文档从 1 开始的全局页码；图片始终使用原始像素，不缩放。
 	DocumentPage int
 	DPI          float64
+	// MinRegionPixels 和 MinRegionDensity 仅过滤视觉区域展示；零值分别为 1 和禁用密度过滤。
+	// 密度是变化像素数占外接框面积的比例，范围 0–1。
+	MinRegionPixels  int
+	MinRegionDensity float64
 }
 
 // NormalizeDocumentPairOptions 补全文档选页、DPI 和文本编码的默认值并校验，不读取输入。
 // PDF 后端是否适用及其校验由实际输入组合决定。
 func NormalizeDocumentPairOptions(options DocumentPairOptions) (DocumentPairOptions, error) {
+	var err error
+	options.MinRegionPixels, err = normalizeRegionFilters(options.MinRegionPixels, options.MinRegionDensity)
+	if err != nil {
+		return options, err
+	}
 	selection, err := normalizeDocumentSelection(options.PageSelection)
 	if err != nil {
 		return options, err
@@ -102,7 +111,13 @@ func DocumentPair(ctx context.Context, baseline, target string, settings *Docume
 	if settings != nil {
 		selected = *settings
 	}
-	options := Options{Visual: true, PageMatch: "number", DPI: 144, previewUnchanged: true, progress: selected.OnProgress}
+	var err error
+	selected.MinRegionPixels, err = normalizeRegionFilters(selected.MinRegionPixels, selected.MinRegionDensity)
+	if err != nil {
+		return nil, err
+	}
+	options := Options{Visual: true, PageMatch: "number", DPI: 144, previewUnchanged: true, progress: selected.OnProgress,
+		MinRegionPixels: selected.MinRegionPixels, MinRegionDensity: selected.MinRegionDensity}
 	if selected.PageSelection != nil && (texts[0] || texts[1] || pictures[0] || pictures[1]) {
 		return nil, fmt.Errorf("%w: 双侧选页仅适用于 OFD/PDF 文档之间", ErrDocumentSelection)
 	}
@@ -121,7 +136,7 @@ func DocumentPair(ctx context.Context, baseline, target string, settings *Docume
 		}
 		return imageDocumentPair(ctx, paths, pictures, selected)
 	}
-	selected, err := NormalizeDocumentPairOptions(selected)
+	selected, err = NormalizeDocumentPairOptions(selected)
 	if err != nil {
 		return nil, err
 	}

@@ -3,11 +3,17 @@ package compare
 import (
 	"container/heap"
 	"context"
+	"errors"
 	"math"
 	"sort"
 )
 
 const maxVisualRegions = 200
+
+var (
+	errRegionPixels  = errors.New("区域最小像素数必须为正数")
+	errRegionDensity = errors.New("区域最小密度必须在 0–1 之间")
+)
 
 // 每个网格边长约为当前分辨率下的 1 毫米。按八邻域聚合相近笔画，
 // 无需为每个变化像素单独保存连通区域标签。
@@ -24,7 +30,17 @@ func newRegionGrid(width, height int, dpi float64) *regionGrid {
 
 func (g *regionGrid) add(x, y int) { g.counts[(y/g.cell)*g.cols+x/g.cell]++ }
 
-func (g *regionGrid) regions(ctx context.Context, minimum int) ([]VisualRegion, int, int64, error) {
+func normalizeRegionFilters(minimum int, density float64) (int, error) {
+	if minimum < 0 {
+		return 0, errRegionPixels
+	}
+	if math.IsNaN(density) || math.IsInf(density, 0) || density < 0 || density > 1 {
+		return 0, errRegionDensity
+	}
+	return max(1, minimum), nil
+}
+
+func (g *regionGrid) regions(ctx context.Context, minimum int, density float64) ([]VisualRegion, int, int64, error) {
 	selected := &regionHeap{}
 	count := 0
 	var ignored int64
@@ -66,12 +82,14 @@ func (g *regionGrid) regions(ctx context.Context, minimum int) ([]VisualRegion, 
 				}
 			}
 		}
-		if pixels < int64(max(1, minimum)) {
+		region := VisualRegion{Bounds: [4]int{x0 * g.cell, y0 * g.cell, min(g.width, x1*g.cell), min(g.height, y1*g.cell)}, ChangedPixels: pixels}
+		// 使用最终展示框的面积（包括网格扩边），在前 200 个区域筛选之前过滤。
+		area := int64(region.Bounds[2]-region.Bounds[0]) * int64(region.Bounds[3]-region.Bounds[1])
+		if pixels < int64(max(1, minimum)) || float64(pixels)/float64(area) < density {
 			ignored += pixels
 			continue
 		}
 		count++
-		region := VisualRegion{Bounds: [4]int{x0 * g.cell, y0 * g.cell, min(g.width, x1*g.cell), min(g.height, y1*g.cell)}, ChangedPixels: pixels}
 		if selected.Len() < maxVisualRegions {
 			heap.Push(selected, region)
 		} else if regionPriority(region, (*selected)[0]) {

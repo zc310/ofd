@@ -99,6 +99,7 @@ type Desktop struct {
 	reportTextComparison     textComparisonOptions
 	documentComparison       documentComparisonOptions
 	reportDocumentComparison documentComparisonOptions
+	regionDisplay            regionDisplayOptions
 	id                       uint64
 }
 
@@ -154,6 +155,7 @@ func (d *Desktop) clearFiles() error {
 	d.textEncodings = [2]string{}
 	d.textComparison = textComparisonOptions{}
 	d.documentComparison = documentComparisonOptions{}
+	d.regionDisplay = regionDisplayOptions{}
 	return nil
 }
 
@@ -188,6 +190,10 @@ func (d *Desktop) reportMatchesInputs() bool {
 			return options
 		}
 		return effective(d.textComparison) == effective(d.reportTextComparison)
+	}
+	regions := d.regionDisplay.defaults()
+	if regions.minPixels != d.report.Options.MinRegionPixels || regions.minDensity != d.report.Options.MinRegionDensity {
+		return false
 	}
 	if d.report.Image == nil {
 		current, err := d.documentComparison.settings()
@@ -406,6 +412,7 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	imageOptions := d.imageDocument.defaults()
 	textEncodings := d.textEncodingOptions()
 	textOptions := d.textComparison
+	regions := d.regionDisplay.defaults()
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
@@ -419,7 +426,8 @@ func (d *Desktop) compare(ctx context.Context, progress func(compare.PDFProgress
 	report, err := compare.DocumentPair(ctx, paths[0], paths[1], &compare.DocumentPairOptions{
 		PDFBackend: backend, OnProgress: progress, DocumentPage: imageOptions.page, DPI: dpi, TextEncodings: textEncodings,
 		TextMode: textOptions.mode, TextPages: textOptions.pages,
-		PageSelection: documentSettings.PageSelection,
+		PageSelection:   documentSettings.PageSelection,
+		MinRegionPixels: regions.minPixels, MinRegionDensity: regions.minDensity,
 	})
 	if err != nil {
 		return 0, err

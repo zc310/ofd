@@ -22,6 +22,7 @@
   </div>{{end}}
   {{if and .PDF (not .Image)}}<div>{{msg "pdfMode"}}: {{if eq .PDF.Profile "review"}}{{msg "reviewMode"}}{{else}}{{msg "regressionMode"}}{{end}}</div>{{end}}
   {{if .PDF}}<div>{{msg "pdfBackend"}}: {{.PDF.Backend}}</div>{{end}}
+  {{if .Options.Visual}}<div>{{msg "regionDisplaySettings" "pixels" .Options.MinRegionPixels "density" (percent .Options.MinRegionDensity)}}</div>{{end}}
 </header>
 <main>
   {{if and .PDF (not .Image) (eq (len .Comparisons) 1)}}{{with index .Comparisons 0}}

@@ -127,6 +127,11 @@ func (v reportView) writeText(w io.Writer) error {
 		matching = v.localizer.Message("documentPairs", nil)
 	}
 	fmt.Fprintf(&b, "基准：%d · %s\n视觉对比：%v；页面匹配：%s\n", r.Baseline, r.Inputs[r.Baseline-1].Name, r.Options.Visual, matching)
+	if r.Options.Visual {
+		fmt.Fprintln(&b, v.localizer.Message("regionDisplaySettings", map[string]string{
+			"pixels": strconv.Itoa(r.Options.MinRegionPixels), "density": fmt.Sprintf("%g%%", r.Options.MinRegionDensity*100),
+		}))
+	}
 	if r.PDF != nil {
 		fmt.Fprintf(&b, "PDF 后端：%s\n", r.PDF.Backend)
 	}
@@ -391,7 +396,7 @@ func (v reportView) writeText(w io.Writer) error {
 					fmt.Fprintf(&b, "    区域 %d: %v，变化像素 %d\n", i+1, region.Bounds, region.ChangedPixels)
 				}
 				if p.Visual.IgnoredRegionPixels > 0 {
-					fmt.Fprintf(&b, "    小区域过滤像素：%d（原始变化统计保留）\n", p.Visual.IgnoredRegionPixels)
+					fmt.Fprintf(&b, "    未形成差异区域的像素：%d（区域过小或密度不足，原始变化统计保留）\n", p.Visual.IgnoredRegionPixels)
 				}
 				if p.Visual.RegionsTruncated {
 					fmt.Fprintf(&b, "    共 %d 个区域，仅展示变化像素最多的 %d 个\n", p.Visual.RegionCount, len(p.Visual.Regions))

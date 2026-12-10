@@ -19,7 +19,8 @@ func imageDocumentPair(ctx context.Context, paths []string, pictures [2]bool, se
 		document = 1
 	}
 	options := Options{Visual: true, PageMatch: "number", DPI: selected.DPI, pagesOnly: true,
-		visualOnly: true, previewUnchanged: true, progress: selected.OnProgress}
+		visualOnly: true, previewUnchanged: true, progress: selected.OnProgress,
+		MinRegionPixels: selected.MinRegionPixels, MinRegionDensity: selected.MinRegionDensity}
 	pdf, err := NormalizePDFOptions(PDFOptions{Options: options, Profile: "regression",
 		Backend: selected.PDFBackend, OnProgress: selected.OnProgress})
 	if err != nil {

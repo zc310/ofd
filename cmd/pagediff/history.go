@@ -19,15 +19,17 @@ type historyEntry struct {
 
 // 仅保存实际参与成功比较的选项；使用值字段，便于按文件和条件去重。
 type historyOptions struct {
-	PDFBackend    string    `json:"pdf_backend,omitempty"`
-	Mode          string    `json:"document_mode,omitempty"`
-	Pages         [2]string `json:"document_pages,omitzero"`
-	Pairs         string    `json:"page_pairs,omitempty"`
-	DPI           float64   `json:"dpi,omitempty"`
-	DocumentPage  int       `json:"document_page,omitempty"`
-	TextEncodings [2]string `json:"text_encodings,omitzero"`
-	TextMode      string    `json:"text_mode,omitempty"`
-	TextPages     string    `json:"text_pages,omitempty"`
+	PDFBackend       string    `json:"pdf_backend,omitempty"`
+	Mode             string    `json:"document_mode,omitempty"`
+	Pages            [2]string `json:"document_pages,omitzero"`
+	Pairs            string    `json:"page_pairs,omitempty"`
+	DPI              float64   `json:"dpi,omitempty"`
+	DocumentPage     int       `json:"document_page,omitempty"`
+	TextEncodings    [2]string `json:"text_encodings,omitzero"`
+	TextMode         string    `json:"text_mode,omitempty"`
+	TextPages        string    `json:"text_pages,omitempty"`
+	MinRegionPixels  int       `json:"min_region_pixels,omitempty"`
+	MinRegionDensity float64   `json:"min_region_density,omitempty"`
 }
 
 type historyIdentity struct {

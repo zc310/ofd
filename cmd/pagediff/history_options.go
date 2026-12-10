@@ -28,6 +28,9 @@ func (d *Desktop) completedHistory(id uint64, at time.Time) (historyEntry, error
 		entry.Paths[i] = absolute
 	}
 	report, options := d.report, entry.Options
+	if report.Text == nil {
+		options.MinRegionPixels, options.MinRegionDensity = report.Options.MinRegionPixels, report.Options.MinRegionDensity
+	}
 	for _, input := range report.Inputs {
 		if input.Format == "pdf" && report.PDF != nil {
 			options.PDFBackend = report.PDF.Backend
@@ -66,6 +69,8 @@ func (options historyOptions) settings() (compare.DocumentPairOptions, error) {
 	}
 	selected.DocumentPage, selected.TextMode = options.DocumentPage, options.TextMode
 	selected.TextPages, selected.TextEncodings = options.TextPages, options.TextEncodings
+	regions := (regionDisplayOptions{minPixels: options.MinRegionPixels, minDensity: options.MinRegionDensity}).defaults()
+	selected.MinRegionPixels, selected.MinRegionDensity = regions.minPixels, regions.minDensity
 	if options.PDFBackend != "" {
 		pdf, err := compare.NormalizePDFOptions(compare.PDFOptions{Backend: options.PDFBackend})
 		if err != nil {
@@ -103,6 +108,7 @@ func (d *Desktop) restoreHistory(entry historyEntry) error {
 	d.imageDocument = imageDocumentOptions{page: settings.DocumentPage, dpi: settings.DPI}
 	d.textEncodings = settings.TextEncodings
 	d.textComparison = textComparisonOptions{mode: settings.TextMode, pages: settings.TextPages}
+	d.regionDisplay = regionDisplayOptions{minPixels: settings.MinRegionPixels, minDensity: settings.MinRegionDensity}
 	if settings.PDFBackend != "" {
 		d.pdfBackend = settings.PDFBackend
 	}
@@ -159,6 +165,10 @@ func (entry historyEntry) summary() string {
 	}
 	if options.PDFBackend != "" {
 		parts = append(parts, tr("pdfBackend")+": "+options.PDFBackend)
+	}
+	if visualInputs(entry.Paths) {
+		regions := (regionDisplayOptions{minPixels: options.MinRegionPixels, minDensity: options.MinRegionDensity}).defaults()
+		parts = append(parts, tr("regionDisplaySettings", "pixels", regions.minPixels, "density", fmt.Sprintf("%g%%", regions.minDensity*100)))
 	}
 	return strings.Join(parts, " · ")
 }

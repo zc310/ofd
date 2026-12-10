@@ -182,6 +182,9 @@ func (w *window) drawHistorySettings() {
 			default:
 				ui.Text(tr("imageComparisonNote"))
 			}
+			if visualInputs(names) {
+				w.drawRegionOptions()
+			}
 		})
 		w.drawSettingsActions()
 	})

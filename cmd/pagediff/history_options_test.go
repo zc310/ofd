@@ -250,7 +250,7 @@ func TestHistoryAdjustAndLegacyReviewWaitForStartInAllCompactLanguages(t *testin
 func TestHistoryImageTasksRestoreOnlyApplicableSettings(t *testing.T) {
 	d, id := imageDesktop(t)
 	entry, err := d.completedHistory(id, time.Now())
-	if err != nil || *entry.Options != (historyOptions{}) {
+	if err != nil || *entry.Options != (historyOptions{MinRegionPixels: 1, MinRegionDensity: .05}) {
 		t.Fatal("原始图片任务保存了无关的文档条件", entry.Options, err)
 	}
 	document := filepath.Join(t.TempDir(), "page.pdf")

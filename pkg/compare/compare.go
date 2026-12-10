@@ -37,6 +37,9 @@ type Options struct {
 	// MinRegionPixels 过滤较小的视觉区域，不改变原始像素统计和相同判定。
 	// 零值按 1 处理，即保留所有变化区域。
 	MinRegionPixels int `json:"min_region_pixels"`
+	// MinRegionDensity 是区域变化像素数占外接框面积的最小比例，范围 0–1。
+	// 零值禁用密度过滤；仅影响区域展示，不改变原始像素统计和相同判定。
+	MinRegionDensity float64 `json:"min_region_density"`
 	// MaxXMLBytes 限制每个 XML 的结构分析大小，默认为 8 MiB。超过上限时
 	// 仍计算文件摘要，并明确记录未进行结构比较。
 	MaxXMLBytes int64 `json:"max_xml_bytes"`
@@ -363,11 +366,10 @@ func normalizeOptions(options Options) (Options, error) {
 	if options.PixelTolerance < 0 || options.PixelTolerance > 255 {
 		return options, errors.New("像素容差必须在 0–255 之间")
 	}
-	if options.MinRegionPixels == 0 {
-		options.MinRegionPixels = 1
-	}
-	if options.MinRegionPixels < 0 {
-		return options, errors.New("区域最小像素数必须为正数")
+	var err error
+	options.MinRegionPixels, err = normalizeRegionFilters(options.MinRegionPixels, options.MinRegionDensity)
+	if err != nil {
+		return options, err
 	}
 	if _, err := ParsePageRanges(options.Pages); err != nil {
 		return options, err

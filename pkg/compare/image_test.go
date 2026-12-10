@@ -67,6 +67,36 @@ func TestImagePairFindsOriginalPixelChangesWithoutPDFTools(t *testing.T) {
 	}
 }
 
+func TestImagePairFilteringAllRegionsPreservesDifferenceVerdict(t *testing.T) {
+	before := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	after := image.NewRGBA(before.Bounds())
+	for i := range 100 {
+		after.SetRGBA(i, i, color.RGBA{A: 255})
+	}
+	report, err := DocumentPair(t.Context(), testImageFile(t, "a.png", before), testImageFile(t, "b.png", after),
+		&DocumentPairOptions{MinRegionPixels: 2, MinRegionDensity: .05})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := report.Comparisons[0]
+	v := c.Pages[0].Visual
+	if c.Equal || c.PagesEqual || c.Pages[0].Status != "modified" ||
+		v.ChangedPixels != 100 || v.Ratio != .01 || v.Bounds != [4]int{0, 0, 100, 100} ||
+		v.RegionCount != 0 || len(v.Regions) != 0 || v.IgnoredRegionPixels != 100 || v.DiffPNG == "" ||
+		report.Options.MinRegionPixels != 2 || report.Options.MinRegionDensity != .05 {
+		t.Fatalf("全部差异框被过滤后改变了画面结论或实际条件：%+v，%+v", c, report.Options)
+	}
+	for _, format := range []string{"json", "text", "markdown", "html"} {
+		var output bytes.Buffer
+		if err := WriteReport(&output, report, format); err != nil {
+			t.Fatalf("全部差异框被过滤后不能导出 %s：%v", format, err)
+		}
+		if format == "html" && !strings.Contains(output.String(), "5.000%") {
+			t.Fatal("HTML 未保存实际密度条件")
+		}
+	}
+}
+
 func TestImagePairComparesDecodedVisualsAcrossPNGAndJPEG(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	for y := range 8 {

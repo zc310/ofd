@@ -336,7 +336,7 @@ func (w *window) drawMain() {
 										w.rev.Get()
 										return w.busy() || w.session.Names() == [2]string{}
 									}, false, true)
-								ui.Show(func() bool { w.rev.Get(); return documentInputs(w.session.Names()) }, func() {
+								ui.Show(func() bool { w.rev.Get(); return visualInputs(w.session.Names()) }, func() {
 									button.Style(s.Width(34), s.Height(26), s.Padding(3, 8))
 								})
 								button.OnClick(func() {
@@ -344,7 +344,7 @@ func (w *window) drawMain() {
 										w.inputsReady()
 									}
 								})
-								ui.Show(func() bool { w.rev.Get(); return documentInputs(w.session.Names()) }, func() {
+								ui.Show(func() bool { w.rev.Get(); return visualInputs(w.session.Names()) }, func() {
 									w.drawDocumentSettingsButton()
 								})
 							})

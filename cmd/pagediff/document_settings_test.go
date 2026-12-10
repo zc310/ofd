@@ -144,13 +144,18 @@ func TestDocumentSettingsModalKeepsCompactReviewAndPendingChangesInBothLanguages
 			if !tester.HasText(tr("documentSelectionNote")) || !tester.HasText("2 ↔ 1") {
 				t.Fatal("设置弹层缺少范围说明或实际配对预览", tester.Texts())
 			}
-			tester.Scroll(ui.Point{X: 600, Y: 280}, 0, 500)
-			tester.Frame()
+			for range 10 {
+				if preview, ok := tester.Find(tr("documentPairPreview")); ok && preview.Y >= 24 && preview.Y+preview.H <= 400 {
+					break
+				}
+				tester.Scroll(ui.Point{X: 600, Y: 280}, 0, 80)
+				tester.Frame()
+			}
 			preview, ok := tester.Find(tr("documentPairPreview"))
 			if !ok || preview.Y < 24 || preview.Y+preview.H > 400 {
 				t.Fatal("紧凑设置无法滚动到配对预览", locale, preview)
 			}
-			tester.Scroll(ui.Point{X: 600, Y: 280}, 0, -500)
+			tester.Scroll(ui.Point{X: 600, Y: 280}, 0, -2000)
 			tester.Frame()
 			if err := tester.Click(tr("documentRanges")); err != nil {
 				t.Fatal(err)

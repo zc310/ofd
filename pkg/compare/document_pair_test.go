@@ -49,3 +49,26 @@ func TestDocumentPairComparesVisiblePagesInBothDirections(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentPairPassesRegionFiltersToWholeDocumentAndSelectedPages(t *testing.T) {
+	a, b := testOFD(t, "Amount 100"), testOFD(t, "Amount 200")
+	for _, selection := range []*DocumentPageSelection{nil, {Mode: "pairs", Pairs: "1:1"}} {
+		settings := DocumentPairOptions{DPI: 72, PageSelection: selection}
+		raw, err := DocumentPair(t.Context(), a, b, &settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings.MinRegionPixels, settings.MinRegionDensity = 10_000_000, .05
+		filtered, err := DocumentPair(t.Context(), a, b, &settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original, visual := raw.Comparisons[0].Pages[0].Visual, filtered.Comparisons[0].Pages[0].Visual
+		if original.ChangedPixels == 0 || original.RegionCount == 0 ||
+			visual.ChangedPixels != original.ChangedPixels || visual.Ratio != original.Ratio || visual.Bounds != original.Bounds ||
+			visual.RegionCount != 0 || visual.IgnoredRegionPixels != visual.ChangedPixels || filtered.Comparisons[0].PagesEqual ||
+			filtered.Options.MinRegionPixels != settings.MinRegionPixels || filtered.Options.MinRegionDensity != .05 {
+			t.Fatalf("文档区域过滤未应用或改变了原始画面差异：%+v，%+v", visual, filtered.Options)
+		}
+	}
+}

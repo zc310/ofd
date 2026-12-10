@@ -135,7 +135,7 @@ func compareImages(ctx context.Context, before, after *image.RGBA, options Optio
 	}
 	if result.ChangedPixels > 0 {
 		var err error
-		result.Regions, result.RegionCount, result.IgnoredRegionPixels, err = grid.regions(ctx, options.MinRegionPixels)
+		result.Regions, result.RegionCount, result.IgnoredRegionPixels, err = grid.regions(ctx, options.MinRegionPixels, options.MinRegionDensity)
 		if err != nil {
 			return nil, err
 		}

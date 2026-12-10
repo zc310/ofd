@@ -155,6 +155,8 @@ XML 对照另设固定展示上限：每侧源文件 256 KiB、4000 个元素节
 
 `Files` 原样保留 `context.Canceled` 和 `context.DeadlineExceeded` 的可识别性。取消检查位于包读取、XML 分析、页面循环和像素行循环；单次底层解析／渲染不能在内部被打断。视觉预算超限返回错误；XML 结构分析受限则保留原始摘要并记录 `XMLNote`。
 
+`Options.MinRegionDensity` 和 `DocumentPairOptions.MinRegionDensity` 按「区域变化像素数 ÷ 展示外接框面积」过滤稀疏区域，范围 0–1；零值禁用密度过滤。密度包括网格扩边后的完整框面积。`DocumentPairOptions.MinRegionPixels` 同样支持最小区域变化像素数，零值按 1 处理。这两个条件在前 200 个区域截取之前同时应用；被过滤的区域像素计入 `ignored_region_pixels`，`region_count` 只统计通过过滤的区域。它们不改变 `changed_pixels`、`ratio`、全部变化 `bounds`、差异图或相同判定。PageDiff 的默认值为 1 像素、5%（API 中为 `0.05`），需要更强过滤时可用 512 像素＋5%；引擎 API 零值保留禁用密度过滤的行为。
+
 资源限制的零值使用默认值：`MaxXMLBytes` 为 8 MiB，`MaxXMLStructureBytes` 为每个 XML 字段表估算 32 MiB，`MaxPreviewBytes` 为全部预览图累计编码后的 PNG 64 MiB，`MaxReportBytes` 为报告数据及输出 256 MiB。预览预算包括页面三图和资源预览，多目标共用同一预算，重复展示的 PNG 也计入；外置图片仍受这个限制。报告数据在保留输入及差异条目时按紧凑 JSON 字节数累计检查，输出时再按实际格式的字节数检查。因此数据阶段通过后，HTML 重复展示或 JSON 缩进仍可能触发输出限制。它们约束报告数据与输出体积，不等同于整个进程的内存上限。
 
 `BaselineCacheBytes` 默认 64 MiB，`-1` 禁用。在至少有两个目标时，按实际 RGBA 缓冲区字节数缓存基准页，并按最近最少使用淘汰；单页超过容量时不缓存。缓存仅存在于本次比较，不跨输入、DPI 或调用共享。`MaxTotalPixels` 默认 10 亿，只累计实际渲染的页面像素，缓存命中不重复扣减，淘汰后的重渲染仍扣减。缓存不会改变差异统计或图像内容。

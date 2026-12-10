@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"math"
 	"os"
 	"os/exec"
@@ -67,6 +68,30 @@ func TestImageDocumentComparesSelectedOFDPageInBothDirections(t *testing.T) {
 	if report.Comparisons[0].Equal || !report.Comparisons[0].Pages[0].SizeChanged ||
 		report.Inputs[1].Pages[0].PixelWidth != 144 || report.Inputs[0].Pages[0].PixelWidth != 72 {
 		t.Fatal("渲染 DPI 没有影响文档，或缩放了图片")
+	}
+}
+
+func TestImageDocumentRegionFiltersPreserveRawPixelsInBothDirections(t *testing.T) {
+	ofd := testImageDocumentOFD(t)
+	img := image.NewRGBA(image.Rect(0, 0, 72, 72))
+	for i := range 72 {
+		img.SetRGBA(i, i, color.RGBA{A: 255})
+	}
+	png := testImageFile(t, "sparse.png", img)
+	for _, pair := range [][2]string{{png, ofd}, {ofd, png}} {
+		report, err := DocumentPair(t.Context(), pair[0], pair[1], &DocumentPairOptions{
+			DPI: 72, DocumentPage: 2, MinRegionPixels: 2, MinRegionDensity: .05,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := report.Comparisons[0]
+		v := c.Pages[0].Visual
+		if c.Equal || c.PagesEqual || v.ChangedPixels != 72 || v.IgnoredRegionPixels != 72 ||
+			v.RegionCount != 0 || len(v.Regions) != 0 ||
+			report.Options.MinRegionPixels != 2 || report.Options.MinRegionDensity != .05 {
+			t.Fatalf("图片与文档的区域过滤丢失条件或改变了原始差异：%+v，%+v", c, report.Options)
+		}
 	}
 }
 

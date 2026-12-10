@@ -11,6 +11,7 @@ func Diagnostic(locale, text string) string {
 		"xmlAnalysisUnavailable", "xmlSourceTooLarge", "xmlOneSideOnly", "xmlAnalysisTooLarge",
 		"visualCoverage", "visualStructureCoverage",
 		"imageDocumentOptionsError",
+		"regionPixelsError", "regionDensityError",
 	} {
 		if text == Text("zh-Hans", id) {
 			return Text(locale, id)

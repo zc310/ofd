@@ -36,15 +36,23 @@ func documentOptionsSummary(options documentComparisonOptions) string {
 }
 
 func (w *window) drawDocumentSettingsButton() {
-	summary := documentOptionsSummary(w.session.documentOptions())
+	regions := w.session.regionOptions()
+	summary := tr("regionDisplaySettings", "pixels", regions.minPixels, "density", fmt.Sprintf("%g%%", regions.minDensity*100))
+	if documentInputs(w.session.Names()) {
+		summary = documentOptionsSummary(w.session.documentOptions()) + "\n" + summary
+	}
 	button := w.headerAction(ui.Button(""), lucide.SlidersHorizontal(), tr("documentSettings"),
 		w.busyBinding(), false, true).
 		Style(s.Width(34), s.Height(26), s.Padding(3, 8)).
 		Tooltip(tr("documentSettings") + "\n" + summary)
 	button.OnClick(func() {
 		w.reviewHistory, w.historyOptionsMissing = false, false
-		w.showDocumentSettings.Set(true)
-		w.loadPagePreview()
+		if documentInputs(w.session.Names()) {
+			w.showDocumentSettings.Set(true)
+			w.loadPagePreview()
+		} else {
+			w.showHistorySettings.Set(true)
+		}
 	})
 }
 
@@ -174,6 +182,7 @@ func (w *window) drawDocumentSettings() {
 				}
 			})
 			ui.Text(tr("documentInputLimitNote")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			w.drawRegionOptions()
 		})
 		w.drawSettingsActions()
 	})
