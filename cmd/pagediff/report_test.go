@@ -374,6 +374,48 @@ func TestNativePictureSharesPanAndZoomAndDropsOldPageImages(t *testing.T) {
 	}
 }
 
+func TestNativeOverlaySliderAdjustsTargetOpacity(t *testing.T) {
+	var view nativeReport
+	view.setReport(nativeReportFixture(t), false)
+	view.choosePage(1)
+	tester := reportTester(&view, 1000, 700)
+	view.picture.mode.Set(1)
+	tester.Frame()
+	if view.picture.overlay.Get() != 50 {
+		t.Fatalf("叠加模式默认不透明度应为 50%%，实际 %g", view.picture.overlay.Get())
+	}
+	slider, ok := tester.Find(tr("overlayBlend"))
+	if !ok || slider.W < 80 || slider.H < 12 {
+		t.Fatalf("叠加模式缺少可用的不透明度滑杆：%+v", slider)
+	}
+	area, ok := tester.Find("页面画面")
+	if !ok {
+		t.Fatal("叠加模式缺少页面画面")
+	}
+	canvas := func() []byte {
+		img := tester.Image()
+		var out []byte
+		for py := int(area.Y); py < int(area.Y+area.H); py++ {
+			out = append(out, img.Pix[py*img.Stride+int(area.X)*4:py*img.Stride+int(area.X+area.W)*4]...)
+		}
+		return out
+	}
+	before := canvas()
+	tester.ClickAt(ui.Point{X: slider.X + slider.W*.8, Y: slider.Y + slider.H/2})
+	tester.Frame()
+	if opacity := view.picture.overlay.Get(); opacity < 60 || opacity > 95 {
+		t.Fatalf("拖动滑杆没有调整对比版不透明度：%g", opacity)
+	}
+	if bytes.Equal(before, canvas()) {
+		t.Fatal("调整叠加不透明度后画面没有重绘")
+	}
+	view.picture.mode.Set(0)
+	tester.Frame()
+	if _, ok := tester.Find(tr("overlayBlend")); ok {
+		t.Fatal("离开叠加模式后仍显示不透明度滑杆")
+	}
+}
+
 func TestNativeFilesShowMovedXMLAndResourcePreviews(t *testing.T) {
 	var view nativeReport
 	view.setReport(nativeReportFixture(t), false)

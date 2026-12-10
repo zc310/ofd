@@ -18,6 +18,7 @@ func TestLanguageChangePreservesReportPositionModeAndFilters(t *testing.T) {
 	w.review.choosePage(1)
 	w.review.picture.init()
 	w.review.picture.mode.Set(1)
+	w.review.picture.overlay.Set(35)
 	w.review.picture.zoom.Set(2.5)
 	w.review.picture.region.Set(1)
 	w.review.changedOnly.Set(true)
@@ -35,7 +36,8 @@ func TestLanguageChangePreservesReportPositionModeAndFilters(t *testing.T) {
 		t.Fatal("繁体界面或状态提示未更新", tester.Texts())
 	}
 	if w.review.report != report || w.reportID != 1 || w.cancel != nil ||
-		w.review.page.Get() != 1 || w.review.picture.mode.Get() != 1 || w.review.picture.zoom.Get() != 2.5 ||
+		w.review.page.Get() != 1 || w.review.picture.mode.Get() != 1 || w.review.picture.overlay.Get() != 35 ||
+		w.review.picture.zoom.Get() != 2.5 ||
 		w.review.picture.region.Get() != 1 || !w.review.changedOnly.Get() || w.review.fileStatus.Get() != "moved" ||
 		w.review.fileQuery.Get() != "a.xml" {
 		t.Fatal("切换繁体中文改动了比较数据或审阅状态")
@@ -46,7 +48,8 @@ func TestLanguageChangePreservesReportPositionModeAndFilters(t *testing.T) {
 		t.Fatal("语言变化后界面或状态提示未更新", tester.Texts())
 	}
 	if w.review.report != report || w.reportID != 1 || w.cancel != nil ||
-		w.review.page.Get() != 1 || w.review.picture.mode.Get() != 1 || w.review.picture.zoom.Get() != 2.5 ||
+		w.review.page.Get() != 1 || w.review.picture.mode.Get() != 1 || w.review.picture.overlay.Get() != 35 ||
+		w.review.picture.zoom.Get() != 2.5 ||
 		w.review.picture.region.Get() != 1 || !w.review.changedOnly.Get() || w.review.fileStatus.Get() != "moved" ||
 		w.review.fileQuery.Get() != "a.xml" {
 		t.Fatal("切换语言改动了比较数据或审阅状态")

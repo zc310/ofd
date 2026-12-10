@@ -43,7 +43,8 @@ func (img *reportImage) load(uri string) {
 
 type pagePicture struct {
 	images      [3]reportImage
-	mode        *ui.Signal[int] // 0 并排，1 叠加，2 差异图；不保存翻译后的标签。
+	mode        *ui.Signal[int]     // 0 并排，1 叠加，2 差异图；不保存翻译后的标签。
+	overlay     *ui.Signal[float64] // 叠加模式下对比版的不透明度百分比。
 	zoom        *ui.Signal[float32]
 	center      *ui.Signal[ui.Point]
 	region      *ui.Signal[int]
@@ -56,6 +57,7 @@ func (view *pagePicture) init() {
 	}
 	view.initialized = true
 	view.mode = ui.NewSignal(0)
+	view.overlay = ui.NewSignal(float64(50))
 	view.zoom = ui.NewSignal(float32(1))
 	view.center = ui.NewSignal(ui.Point{X: .5, Y: .5})
 	view.region = ui.NewSignal(-1)
@@ -126,6 +128,19 @@ func (view *pagePicture) draw(report *compare.Report, page *compare.PageChange, 
 						break
 					}
 				}
+			})
+			ui.DynamicOn(view.mode.Get, func(mode int) {
+				if mode != 1 {
+					return
+				}
+				if compact {
+					ui.Textf("%.0f%%", view.overlay).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				} else {
+					ui.Textf("%s %.0f%%", tr("overlayBlend"), view.overlay).
+						Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				}
+				ui.Slider(view.overlay, 0, 100).Key("picture-overlay-blend").Style(s.Width(140)).
+					Label(tr("overlayBlend")).Tooltip(tr("overlayBlend"))
 			})
 		} else {
 			statusBadge("unchanged", tr("visualEqual"))
@@ -219,6 +234,7 @@ func (view *pagePicture) draw(report *compare.Report, page *compare.PageChange, 
 			view.zoom.Get()
 			view.center.Get()
 			view.region.Get()
+			view.overlay.Get()
 			area.Repaint()
 		})
 		area.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -341,7 +357,10 @@ func (view *pagePicture) paintPane(p *ui.Painter, pane ui.Rect, visual *compare.
 		}
 		if side == 3 {
 			draw(0, 1)
-			draw(1, .5)
+			// 对比版覆盖在基准版上；50% 即各占一半，0% 只看基准版，100% 只看对比版。
+			if opacity := float32(view.overlay.Peek() / 100); opacity > 0 {
+				draw(1, opacity)
+			}
 		} else {
 			draw(side, 1)
 			if view.images[side].bitmap == nil {

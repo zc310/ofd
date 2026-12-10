@@ -86,7 +86,7 @@ pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.h
 
 PageDiff 是支持 Linux、Windows 和 macOS 的桌面对比工具，可比较 TXT 文字、OFD/PDF 文档、
 PNG/JPEG/WebP 图片，也支持 TXT 与文档的文字核对、图片与文档指定页的画面对比。
-提供差异导航和离线 HTML 导出，使用 MyGo 原生界面，支持简体中文、繁体中文和英文。
+提供差异导航、可调透明度叠加和离线 HTML 导出，使用 MyGo 原生界面，支持简体中文、繁体中文和英文。
 文档之间支持独立页范围、指定页对和渲染 DPI；局部比较只处理所选页的文字和画面，适合分段核对大文档。
 画面比较设置支持最小区域变化像素数和密度（默认 1 像素、5%），仅过滤差异框，保留原始变化统计与相同判定。
 「重新比较」保存成功任务的文件及比较条件，可按原条件重比最新文件，也可调整范围后再开始。
