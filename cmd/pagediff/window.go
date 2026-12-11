@@ -180,6 +180,15 @@ func (w *window) headerAction[V ui.StringValue](button ui.Element, icon *ui.SVG,
 	})
 }
 
+func (w *window) toolbarAction[V ui.StringValue](button ui.Element, icon *ui.SVG, label V, disabled func() bool, iconOnly ...bool) ui.Element {
+	return button.Label(label).Tooltip(label).Disabled(disabled).Children(func() {
+		ui.Icon(icon).Style(s.Width(17), s.Height(17))
+		if len(iconOnly) == 0 || !iconOnly[0] {
+			ui.Text(label).Style(s.SingleLine(true))
+		}
+	})
+}
+
 func (w *window) fileChip(slot int, role string, busy bool, dark bool) {
 	name := func() string {
 		n := w.session.Names()[slot]
@@ -291,41 +300,43 @@ func (w *window) drawMain() {
 						})
 					})
 					ui.Row().Style(s.Grow(1))
-					busy := w.busyBinding()
-					ui.Show(func() bool { return !busy() }, func() {
-						w.headerAction(ui.Button(""), lucide.FolderOpen(), tr("newComparison"), busy, false, compact).OnClick(func() {
-							w.newComparison()
+					ui.Toolbar(func() {
+						busy := w.busyBinding()
+						ui.Show(func() bool { return !busy() }, func() {
+							w.toolbarAction(ui.Button(""), lucide.FolderOpen(), tr("newComparison"), busy, compact).OnClick(func() {
+								w.newComparison()
+							})
 						})
-					})
-					w.headerAction(ui.PrimaryButton(""), lucide.RotateCw(),
-						func() string { w.rev.Get(); return w.compareActionLabel() },
-						func() bool {
-							w.rev.Get()
-							names := w.session.Names()
-							return w.busy() || names[0] == "" || names[1] == ""
-						}, true).OnClick(func() {
-						w.start()
-					})
-					ui.Show(func() bool { w.rev.Get(); return w.cancel != nil }, func() {
-						w.headerAction(ui.Button(""), lucide.CircleX(), tr("cancelComparison"), func() bool { return false }, false).OnClick(func() {
-							if w.cancel != nil {
-								w.cancel()
-							}
+						w.toolbarAction(ui.PrimaryButton(""), lucide.RotateCw(),
+							func() string { w.rev.Get(); return w.compareActionLabel() },
+							func() bool {
+								w.rev.Get()
+								names := w.session.Names()
+								return w.busy() || names[0] == "" || names[1] == ""
+							}).OnClick(func() {
+							w.start()
 						})
-					})
-					w.headerAction(ui.Button(""), lucide.FileDown(), tr("exportHTML"),
-						func() bool {
-							w.rev.Get()
-							return w.busy() || w.reportID == 0
-						}, false, compact).OnClick(func() {
-						w.export()
-					})
-					w.headerAction(ui.Button(""), lucide.History(), tr("history"), w.busyBinding(), false, true).OnClick(func() {
-						w.history()
-					})
-					w.headerAction(ui.Button(""), lucide.Info(), tr("about"), w.busyBinding(), false, true).OnClick(func() {
-						w.about()
-					})
+						ui.Show(func() bool { w.rev.Get(); return w.cancel != nil }, func() {
+							w.toolbarAction(ui.Button(""), lucide.CircleX(), tr("cancelComparison"), func() bool { return false }).OnClick(func() {
+								if w.cancel != nil {
+									w.cancel()
+								}
+							})
+						})
+						w.toolbarAction(ui.Button(""), lucide.FileDown(), tr("exportHTML"),
+							func() bool {
+								w.rev.Get()
+								return w.busy() || w.reportID == 0
+							}, compact).OnClick(func() {
+							w.export()
+						})
+						w.toolbarAction(ui.Button(""), lucide.History(), tr("history"), w.busyBinding(), true).OnClick(func() {
+							w.history()
+						})
+						w.toolbarAction(ui.Button(""), lucide.Info(), tr("about"), w.busyBinding(), true).OnClick(func() {
+							w.about()
+						})
+					}).Label(tr("appTitle")).Style(s.MinWidth(0), s.Padding(0))
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
 					for i, role := range []string{tr("baseline"), tr("target")} {

@@ -35,6 +35,30 @@ func windowWithPreviousPair(t *testing.T) (*window, [4]string) {
 	return w, paths
 }
 
+func TestMainToolbarAccessibleInCompactWindow(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		w, _ := windowWithPreviousPair(t)
+		tester := ui.NewTester(w.draw, 780, 480)
+		tester.SetDark(dark)
+		tester.UseScreenReader()
+		found := false
+		for _, node := range tester.Access().Nodes {
+			if node.Role == ui.RoleToolbar && node.Label == tr("appTitle") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("深色主题 %t：页头缺少具名工具栏", dark)
+		}
+		if err := tester.Click(tr("newComparison")); err != nil {
+			t.Fatalf("深色主题 %t：无法使用新一组：%v", dark, err)
+		}
+		if w.reportID != 0 {
+			t.Fatalf("深色主题 %t：新一组没有清空报告", dark)
+		}
+	}
+}
+
 func TestWindowWaitsForStartWhenReplacingEachFileOfPreviousPair(t *testing.T) {
 	w, paths := windowWithPreviousPair(t)
 	tester := ui.NewTester(w.draw, 780, 480)
