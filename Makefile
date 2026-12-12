@@ -167,7 +167,7 @@ DARWIN_PACKAGE_TARGET := $(if $(filter linux,$(GOHOSTOS)),package-tools,package)
 .PHONY: all build build-tools build-wasm build-viewer-web test-wasm-web fixtures build-arm64 build-darwin-arm64 build-darwin-amd64 build-windows-amd64 build-windows-arm64 package package-desktop package-tools package-arm64 package-darwin-arm64 package-darwin-amd64 package-windows-amd64 package-windows-arm64 package-wasm-web package-viewer package-viewer-android package-viewer-android-zip package-converter package-thumbnailer package-thumbnailer-deb package-thumbnailer-rpm package-thumbnailer-linux check-thumbnailer-packaging install-nfpm package-validator package-analyzer package-compare package-archive package-creator package-signer-demo package-crypt package-invoice package-server clean help FORCE
 .PHONY: package-viewer-deb package-viewer-rpm package-viewer-linux check-viewer-packaging
 .PHONY: package-pdf-compare
-.PHONY: build-pagediff package-pagediff-zip package-pagediff-dmg package-pagediff-installer package-pagediff-icon package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging
+.PHONY: pagediff build-pagediff package-pagediff-zip macos-universal package-pagediff-dmg package-pagediff-installer package-pagediff-icon package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging
 .PHONY: build-shared package-shared test-rust test-python package-python test-nodejs package-nodejs check-shared-packaging
 
 all: package $(DEFAULT_THUMBNAILER_PACKAGE_TARGETS)
@@ -222,6 +222,13 @@ package-nodejs: build-shared
 	python3 -B .github/ci/npm.py package --tag "v$(VERSION)" --platform "$(PLATFORM)" \
 		--library "$(SHARED_DIR)/libofd.$(SHARED_SUFFIX)" --output-dir "$(DIST_DIR)"
 
+pagediff:
+	$(MAKE) GOOS=linux GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip
+	$(MAKE) GOOS=linux GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip
+	$(MAKE) GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip
+	$(MAKE) GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip
+	$(MAKE) macos-universal
+
 build-pagediff:
 	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff 不支持 $(GOOS)" >&2; exit 1;; esac
 	@mkdir -p "$(BIN_DIR)"
@@ -244,6 +251,10 @@ package-pagediff-zip: build-pagediff package-pagediff-icon
 	python3 cmd/pagediff/packaging/package.py --platform "$(GOOS)" --arch "$(GOARCH)" --binary "$(abspath $(BIN_DIR)/pagediff$(BIN_SUFFIX))" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --version "$(VERSION)"
 endif
 
+macos-universal:
+	$(MAKE) GOOS=darwin package-pagediff-icon
+	python3 -B cmd/pagediff/packaging/package.py --platform darwin --arch universal --go "$(GO)" --icon "$(abspath $(BUILD_DIR)/packages/darwin-$(GOARCH)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-darwin-universal.zip)" --version "$(VERSION)"
+
 package-pagediff-dmg: package-pagediff-icon
 	@test "$(GOOS)" = darwin && [ "$(GOHOSTOS)" = darwin ] || { echo "PageDiff DMG 需要 macOS。" >&2; exit 1; }
 	python3 cmd/pagediff/packaging/package.py --platform darwin --arch "$(GOARCH)" --go "$(GO)" --icon "$(abspath $(PACKAGE_DIR)/pagediff-icons/icon.png)" --output "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).zip)" --dmg "$(abspath $(DIST_DIR)/pagediff-$(PLATFORM).dmg)" --version "$(VERSION)"
@@ -265,8 +276,10 @@ help:
 		'make test-nodejs              Build libofd and test Node.js bindings (run npm ci first)' \
 		'make package-nodejs           Build npm main and current platform packages' \
 		'make build-wails              Build the experimental native Wails reader' \
+		'make pagediff                 Build PageDiff ZIPs for Linux, Windows and macOS' \
 		'make build-pagediff           Build the desktop OFD/PDF comparison tool' \
 		'make package-pagediff-zip     Build the Linux, Windows or macOS ZIP package' \
+		'make macos-universal          Build the universal macOS PageDiff ZIP' \
 		'make package-pagediff-dmg     Build the macOS DMG and ZIP packages' \
 		'make package-pagediff-installer Build the Windows installer (requires NSIS)' \
 		'make package-pagediff-linux   Build PageDiff DEB and RPM packages (requires nfpm)' \

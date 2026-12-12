@@ -74,7 +74,7 @@ go run ./cmd/pagediff --page 3 --dpi 96 -- reference.ofd actual.jpg
 go run ./cmd/pagediff --page 2 --dpi 144 -- reference.webp actual.pdf
 ```
 
-使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。Linux 运行时需要 GTK 4、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。默认 Poppler 后端比较 PDF 需要 `poppler-utils` 提供的 `pdftotext` 和 `pdftoppm`；PDFium 后端无需此依赖。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
+使用 `make build-pagediff` 构建带版本号的程序。默认输出到 `/tmp/ofd/.build/bin/linux-<架构>/pagediff`。在 Linux 或 macOS 上运行 `make pagediff` 可一次生成 Linux 和 Windows 的 amd64、arm64 ZIP，以及 macOS 通用架构 ZIP，默认写入 `/tmp/ofd/dist`；Linux 上构建的 macOS 应用需在 macOS 上签名。需要 Go、Python 3，首次运行可能下载 MyGo CLI 和 Windows 资源工具。Linux 运行时需要 GTK 4、图形运行库和中文字体，不需要 WebKitGTK。MyGo 优先使用 GPU，也可通过 `MYGO_GPU=0` 使用软件绘制。点击按钮选择输入文件需要系统安装 `zenity`。默认 Poppler 后端比较 PDF 需要 `poppler-utils` 提供的 `pdftotext` 和 `pdftoppm`；PDFium 后端无需此依赖。可通过 `make build-pagediff CGO_ENABLED=0` 构建。
 
 Linux 免安装 ZIP 使用以下命令制作，需要 Go 和 Python 3：
 
@@ -91,7 +91,9 @@ Windows 下载 `pagediff-windows-amd64.zip` 或 `pagediff-windows-arm64.zip`，�
 
 macOS 下载对应架构的 `pagediff-darwin-amd64.dmg` 或 `pagediff-darwin-arm64.dmg`，打开后将 PageDiff 拖入 Applications；ZIP 也包含同一应用。当前 Go 1.27 构建要求 macOS 13 或以上。界面使用 MyGo 原生绘制，不创建 WKWebView。默认后端比较 PDF 时可运行 `brew install poppler`，或将 Poppler 加入启动应用的 PATH；也可选择内嵌 PDFium。Finder 启动时也会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`。应用包采用本地 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证，下载后的首次启动仍可能受到 Gatekeeper 限制。
 
-Windows ZIP 和安装器可直接在 Linux 上交叉编译和打包，需要 Go、Python 3；安装器还需要 NSIS。`make package-tools` 统一包含 PageDiff ZIP，`package-desktop`、`package-arm64` 和两个 `package-windows-*` 入口复用它；从 Linux 交叉打包 macOS 命令行工具时自动跳过 PageDiff 应用包。Windows 整体入口仍需 MinGW；PageDiff 在整体打包时单独以 `CGO_ENABLED=0` 构建，无需 MinGW。macOS 的 ZIP 和 DMG 需要在 macOS 上制作，Makefile 通过 `go run github.com/egoist/mygo/cmd/mygo@<版本> build` 构建、签名和制作 DMG，CLI 版本自动读取 `go.mod` 的 MyGo 依赖，无需另行安装。校验和 ZIP 归档使用系统 `codesign`、`plutil`、`lipo`、`hdiutil` 和 `ditto`：
+在 Linux 或 macOS 上运行 `make macos-universal` 可生成 `/tmp/ofd/dist/pagediff-darwin-universal.zip`，其中的应用同时支持 Intel 和 Apple Silicon。打包会校验两个架构；macOS 上还会对完整应用进行 ad-hoc 签名并校验。Linux 交叉构建的应用没有完整 bundle 签名，需在 macOS 上签名后使用；可在 macOS 用 `verify_macos.py --arch universal` 检查解压后的包。
+
+Windows ZIP 和安装器可直接在 Linux 上交叉编译和打包，需要 Go、Python 3；安装器还需要 NSIS。`make package-tools` 统一包含 PageDiff ZIP，`package-desktop`、`package-arm64` 和两个 `package-windows-*` 入口复用它；从 Linux 交叉打包 macOS 命令行工具时自动跳过 PageDiff 应用包。Windows 整体入口仍需 MinGW；PageDiff 在整体打包时单独以 `CGO_ENABLED=0` 构建，无需 MinGW。macOS 单架构 ZIP 和 DMG 需要在 macOS 上制作，Makefile 通过 `go run github.com/egoist/mygo/cmd/mygo@<版本> build` 构建、签名和制作 DMG，CLI 版本自动读取 `go.mod` 的 MyGo 依赖，无需另行安装。macOS 校验和 ZIP 归档使用系统 `codesign`、`plutil`、`lipo`、`hdiutil` 和 `ditto`：
 
 ```sh
 make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip package-pagediff-installer

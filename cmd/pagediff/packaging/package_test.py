@@ -97,7 +97,8 @@ class PackageTest(unittest.TestCase):
     def test_macos_mygo_build_keeps_version_documents_signature_and_verifies_dmg(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            for arch, native in (("amd64", "x86_64"), ("arm64", "arm64")):
+            for arch, native in (("amd64", ["x86_64"]), ("arm64", ["arm64"]),
+                                 ("universal", ["arm64", "x86_64"])):
                 with self.subTest(arch=arch):
                     output = work / f"{arch}.zip"
                     dmg = work / f"{arch}.dmg"
@@ -122,7 +123,7 @@ class PackageTest(unittest.TestCase):
                             self.assertEqual(config["identifier"], "io.github.zc310.pagediff")
                             self.assertEqual(config["macos"]["minimumSystemVersion"], "13.0")
                             self.assertEqual(config["macos"]["infoPlist"]["LSArchitecturePriority"],
-                                             [native])
+                                             native)
                             self.assertEqual(kwargs["env"]["GOWORK"], str(config_dir / "go.work"))
                             self.assertEqual(kwargs["env"]["CGO_ENABLED"], "0")
                             self.assertIn(
@@ -142,7 +143,8 @@ class PackageTest(unittest.TestCase):
                             signature = app / "Contents/_CodeSignature"
                             signature.mkdir()
                             (signature / "CodeResources").write_bytes(b"signed resources")
-                            (built / f"pagediff-1.2.3-rc.1-{arch}.dmg").write_bytes(b"MyGo DMG")
+                            suffix = "" if arch == "universal" else f"-{arch}"
+                            (built / f"pagediff-1.2.3-rc.1{suffix}.dmg").write_bytes(b"MyGo DMG")
                         elif command[0] == "ditto":
                             with zipfile.ZipFile(command[-1], "w") as archive:
                                 for path in app.rglob("*"):
@@ -154,11 +156,12 @@ class PackageTest(unittest.TestCase):
                             (mount / "Applications").symlink_to("/Applications")
                         elif command[0] == "lipo":
                             # -verify_arch 后的参数均按架构解析，输入文件必须放在前面。
-                            self.assertEqual(command[2:], ["-verify_arch", native])
+                            self.assertEqual(command[2:], ["-verify_arch", *native])
                             self.assertTrue(Path(command[1]).is_file())
                         return subprocess.CompletedProcess(command, 0)
 
-                    with patch("package.subprocess.run", side_effect=tool) as run:
+                    with patch("package.sys.platform", "darwin"), \
+                         patch("package.subprocess.run", side_effect=tool) as run:
                         package("darwin", None, work / "icon.png", output,
                                 "1.2.3-rc.1", arch, dmg)
                     self.assertEqual(dmg.read_bytes(), b"MyGo DMG")
@@ -166,7 +169,7 @@ class PackageTest(unittest.TestCase):
                         info = plistlib.loads(archive.read("PageDiff.app/Contents/Info.plist"))
                         self.assertEqual(info["CFBundleExecutable"], "PageDiff")
                         self.assertEqual(info["CFBundleSupportedPlatforms"], ["MacOSX"])
-                        self.assertEqual(info["LSArchitecturePriority"], [native])
+                        self.assertEqual(info["LSArchitecturePriority"], native)
                         self.assertEqual(info["CFBundleVersion"], "1.2.3")
                         self.assertEqual(info["CFBundleShortVersionString"], "1.2.3")
                         for source, name in DOCUMENTS:
@@ -193,6 +196,29 @@ class PackageTest(unittest.TestCase):
                     self.assertEqual(len(mounted_checks), 1)
                     self.assertEqual(commands[-1][:2], ["hdiutil", "detach"])
 
+    @unittest.skipUnless(shutil.which("make") and shutil.which("go"), "需要 make 和 Go")
+    def test_macos_universal_make_target_selects_universal_zip(self):
+        result = subprocess.run(
+            ["make", "-n", "macos-universal", "GOHOSTOS=darwin", "GOARCH=arm64",
+             "BUILD_DIR=/tmp/ofd/test-build", "DIST_DIR=/tmp/ofd/test-dist"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("--arch universal", result.stdout)
+        self.assertIn("/tmp/ofd/test-dist/pagediff-darwin-universal.zip", result.stdout)
+
+    @unittest.skipUnless(shutil.which("make") and shutil.which("go"), "需要 make 和 Go")
+    def test_pagediff_make_target_selects_all_five_platform_archives(self):
+        result = subprocess.run(
+            ["make", "-n", "pagediff", "BUILD_DIR=/tmp/ofd/test-build",
+             "DIST_DIR=/tmp/ofd/test-dist"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for platform in ("linux-amd64", "linux-arm64", "windows-amd64",
+                         "windows-arm64", "darwin-universal"):
+            self.assertIn(f"/tmp/ofd/test-dist/pagediff-{platform}.zip", result.stdout)
+
     def test_macos_mygo_build_failure_preserves_existing_archives(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
@@ -206,11 +232,41 @@ class PackageTest(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, command)
                 return subprocess.CompletedProcess(command, 0)
 
-            with patch("package.subprocess.run", side_effect=tool):
+            with patch("package.sys.platform", "darwin"), \
+                 patch("package.subprocess.run", side_effect=tool):
                 with self.assertRaises(subprocess.CalledProcessError):
                     package("darwin", None, work / "icon.png", output, "1.2.3", "arm64", dmg)
             self.assertEqual(output.read_bytes(), b"previous archive")
             self.assertEqual(dmg.read_bytes(), b"previous DMG")
+
+    def test_linux_universal_zip_contains_both_architectures_and_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            output = work / "universal.zip"
+
+            def tool(command, **kwargs):
+                if command[1] == "run":
+                    built = Path(command[command.index("-o") + 1]) / "darwin-universal"
+                    contents = built / "PageDiff.app/Contents"
+                    binary = contents / "MacOS/PageDiff"
+                    binary.parent.mkdir(parents=True)
+                    binary.write_bytes(struct.pack(">II", 0xcafebabe, 2) +
+                                       struct.pack(">IIIII", 0x0100000c, 0, 0, 0, 0) +
+                                       struct.pack(">IIIII", 0x01000007, 0, 0, 0, 0))
+                    binary.chmod(0o755)
+                    (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "PageDiff"}))
+                    (contents / "link").symlink_to("MacOS/PageDiff")
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch("package.sys.platform", "linux"), \
+                 patch("package.subprocess.run", side_effect=tool):
+                package("darwin", None, work / "icon.png", output, "1.2.3", "universal")
+            with zipfile.ZipFile(output) as archive:
+                executable = archive.getinfo("PageDiff.app/Contents/MacOS/PageDiff")
+                self.assertEqual(executable.external_attr >> 16 & 0o777, 0o755)
+                link = archive.getinfo("PageDiff.app/Contents/link")
+                self.assertEqual(link.external_attr >> 16 & 0o170000, 0o120000)
+                self.assertEqual(archive.read(link), b"MacOS/PageDiff")
 
     def test_linux_and_windows_zips_include_executable_and_documentation(self):
         script = Path(__file__).with_name("package.py").resolve()

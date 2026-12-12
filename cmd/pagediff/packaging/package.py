@@ -7,14 +7,17 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
+import sys
 import tempfile
 import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[3]
 MACOS_MIN_VERSION = "13.0"  # Go 1.27 运行时的 macOS 下限。
-MACOS_ARCH = {"amd64": "x86_64", "arm64": "arm64"}
+MACOS_ARCH = {"amd64": ("x86_64",), "arm64": ("arm64",),
+              "universal": ("arm64", "x86_64")}
 DOCUMENTS = (
     ("cmd/pagediff/README.md", "README.md"), ("LICENSE", "LICENSE"),
     ("NOTICE", "NOTICE"), ("THIRD-PARTY-LICENSES", "THIRD-PARTY-LICENSES"),
@@ -27,14 +30,43 @@ def verify_mac_app(app, arch):
     subprocess.run(["plutil", "-lint", str(app / "Contents/Info.plist")], check=True)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     subprocess.run(["lipo", str(app / "Contents/MacOS" / info["CFBundleExecutable"]),
-                    "-verify_arch", MACOS_ARCH[arch]], check=True)
+                    "-verify_arch", *MACOS_ARCH[arch]], check=True)
     subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", str(app)], check=True)
+
+
+def verify_universal_app(app):
+    """在非 macOS 主机检查通用 Mach-O 的两个架构。"""
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    binary = app / "Contents/MacOS" / info["CFBundleExecutable"]
+    with binary.open("rb") as stream:
+        magic, count = struct.unpack(">II", stream.read(8))
+        if magic != 0xcafebabe or count != 2:
+            raise ValueError("应用程序不是双架构通用 Mach-O")
+        architectures = {struct.unpack(">IIIII", stream.read(20))[0] for _ in range(count)}
+    if architectures != {0x01000007, 0x0100000c}:
+        raise ValueError("应用程序缺少 x86_64 或 arm64 架构")
+
+
+def zip_mac_app(app, archive_path):
+    """在非 macOS 主机保留应用内的文件权限和符号链接。"""
+    with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(app.rglob("*")):
+            name = path.relative_to(app.parent).as_posix()
+            if path.is_symlink():
+                entry = zipfile.ZipInfo(name)
+                entry.create_system = 3
+                entry.external_attr = (path.lstat().st_mode << 16)
+                archive.writestr(entry, os.readlink(path))
+            elif path.is_file():
+                archive.write(path, name)
 
 
 def package_macos(icon, output, version, arch, dmg, go):
     """临时配置只负责接入版本、图标和文档，应用与 DMG 均交由 MyGo 制作。"""
     if arch not in MACOS_ARCH:
-        raise ValueError("macOS 应用需要指定 amd64 或 arm64 架构")
+        raise ValueError("macOS 应用需要指定 amd64、arm64 或 universal 架构")
+    if sys.platform != "darwin" and (arch != "universal" or dmg):
+        raise ValueError("非 macOS 主机仅支持通用架构 ZIP")
     match = re.fullmatch(r"v?(\d+\.\d+\.\d+)(?:[-+][0-9A-Za-z.+-]+)?", version)
     if not match:
         raise ValueError("macOS 应用版本需要 major.minor.patch，可带预发布标签")
@@ -64,7 +96,7 @@ def package_macos(icon, output, version, arch, dmg, go):
                     "CFBundleVersion": numeric_version,
                     "CFBundleShortVersionString": numeric_version,
                     "CFBundleSupportedPlatforms": ["MacOSX"],
-                    "LSArchitecturePriority": [MACOS_ARCH[arch]],
+                    "LSArchitecturePriority": list(MACOS_ARCH[arch]),
                 },
             },
         }
@@ -88,13 +120,18 @@ def package_macos(icon, output, version, arch, dmg, go):
         subprocess.run([*command, str(work)], cwd=ROOT, env=env, check=True)
         built = work / "built" / f"darwin-{arch}"
         app = built / "PageDiff.app"
-        verify_mac_app(app, arch)
         archive_path = work / "package.zip"
-        # ditto 保留 MyGo 应用包的权限、符号链接和资源信息。
-        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
-                        str(app), str(archive_path)], check=True)
+        if sys.platform == "darwin":
+            verify_mac_app(app, arch)
+            # ditto 保留 MyGo 应用包的权限、符号链接和资源信息。
+            subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
+                            str(app), str(archive_path)], check=True)
+        else:
+            verify_universal_app(app)
+            zip_mac_app(app, archive_path)
         if dmg:
-            image = built / f"pagediff-{version}-{arch}.dmg"
+            suffix = "" if arch == "universal" else f"-{arch}"
+            image = built / f"pagediff-{version}{suffix}.dmg"
             subprocess.run(["hdiutil", "verify", str(image)], check=True)
             mount = work / "mounted"
             mount.mkdir()
@@ -142,7 +179,7 @@ def package(platform, binary, icon, output, version, arch=None, dmg=None, go="go
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "darwin", "windows"), required=True)
-    parser.add_argument("--arch", help="macOS 必须为 amd64 或 arm64")
+    parser.add_argument("--arch", help="macOS 必须为 amd64、arm64 或 universal")
     parser.add_argument("--binary", type=Path, help="Linux / Windows 已编译程序")
     parser.add_argument("--go", default="go", help="macOS MyGo 构建使用的 Go 编译器")
     parser.add_argument("--icon", type=Path, required=True)

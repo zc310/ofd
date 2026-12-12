@@ -44,7 +44,7 @@ def verify_zip(archive, arch, version):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zip", required=True, type=Path)
-    parser.add_argument("--arch", required=True, choices=("amd64", "arm64"))
+    parser.add_argument("--arch", required=True, choices=("amd64", "arm64", "universal"))
     parser.add_argument("--version", required=True)
     args = parser.parse_args()
     if sys.platform != "darwin":
