@@ -7,6 +7,10 @@
 
 ## 未发布
 
+- **`ofd-creator merge` 按输出格式合并**：默认 `--format auto` 遇到 `.pdf` 输出路径
+  现在生成 PDF。此前若把 OFD 内容写入 `.pdf` 路径，请改用 `.ofd` 后缀或显式
+  指定 `--format ofd`；纯 OFD 输入并输出 OFD 的默认打包方式不变。
+
 ## 已发布
 
 ### v0.2.5

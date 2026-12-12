@@ -268,7 +268,7 @@ func parseArgs(args []string, output io.Writer) (*options, error) {
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "用法：ofd-creator -i document.yaml -o result.ofd [选项]")
 		_, _ = fmt.Fprintln(cmd.OutOrStdout())
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "子命令：")
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "  merge                           合并多个 OFD 为多文档 OFD")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "  merge                           合并 OFD/PDF，输出 OFD 或 PDF")
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "  split                           按页范围、每 N 页或文档体拆分 OFD")
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "  replace                         替换、新增或删除 OFD 包内条目")
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "  sign                            签署 OFD 或追加普通数字签名")

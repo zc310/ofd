@@ -12,10 +12,15 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/zc310/ofd/internal/fileutil"
+	"github.com/zc310/ofd/pkg/converter"
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/merge"
+	documentmerge "github.com/zc310/ofd/pkg/merge"
 	"github.com/zc310/ofd/pkg/sign"
 	"github.com/zc310/ofd/pkg/validator"
 )
@@ -29,10 +34,15 @@ var (
 	errModelOrphanFlags    = errors.New("模型级合并不支持 --orphans")
 	errModelLimitFlags     = errors.New("模型级合并不支持 --max-entries/--max-entry-mb/--max-total-mb")
 	errModelOptionsOnly    = errors.New("--document-id/--title/--author/--workers 仅在设置 --pages 或 --compose 时可用")
+	errMergeNoInput        = errors.New("至少需要一个 OFD/PDF 输入文件")
+	errMergeNoOutput       = errors.New("缺少合并后的 OFD/PDF 输出文件")
+	errMergeOverwrite      = errors.New("输出文件不能覆盖输入文件")
+	errMergeFormat         = errors.New("合并输出格式必须是 auto、ofd 或 pdf")
+	errUnifiedMergeOption  = errors.New("选页、叠页、压缩及包级策略仅用于纯 OFD 合并，签名仅用于 OFD 输出")
 )
 
 func runMerge(args []string, stdout, stderr io.Writer) int {
-	opts, err := parseMergeArgs(args, stderr)
+	opts, err := parseMergeArgs(args, stdout)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "ofd-creator merge:", err)
 		return exitUsage
@@ -43,6 +53,16 @@ func runMerge(args []string, stdout, stderr io.Writer) int {
 	if err := validateMergeOptions(opts); err != nil {
 		_, _ = fmt.Fprintln(stderr, "ofd-creator merge:", err)
 		return exitUsage
+	}
+	if err := detectUnifiedMerge(opts); err != nil {
+		_, _ = fmt.Fprintln(stderr, "ofd-creator merge:", err)
+		return exitResource
+	}
+	if opts.unified {
+		if err := validateUnifiedMergeOptions(opts); err != nil {
+			_, _ = fmt.Fprintln(stderr, "ofd-creator merge:", err)
+			return exitUsage
+		}
 	}
 	collector := &signatureCollector{}
 	mergeOptions := merge.Options{
@@ -62,6 +82,17 @@ func runMerge(args []string, stdout, stderr io.Writer) int {
 		OnSignature: collector.add,
 	}
 	run := func(w io.Writer) error {
+		if opts.unified {
+			return documentmerge.Files(context.Background(), opts.inputs, w, documentmerge.Options{
+				Format:      opts.format,
+				OnSignature: collector.add,
+				PDFImport: converter.PDFImportOptions{
+					OnDiagnostic: func(d converter.PDFImportDiagnostic) {
+						_, _ = fmt.Fprintf(stderr, "ofd-creator merge: PDF 转换提示 [%s] 第 %d 页: %s\n", d.Code, d.Page, d.Message)
+					},
+				},
+			})
+		}
 		if strings.TrimSpace(opts.pages) == "" && strings.TrimSpace(opts.compose) == "" {
 			return merge.Files(opts.inputs, w, mergeOptions)
 		}
@@ -120,7 +151,7 @@ func runMerge(args []string, stdout, stderr io.Writer) int {
 			reportSignatureVerification(stderr, "ofd-creator merge", statuses)
 		}
 		if opts.validate {
-			if err := validateMerged(bytes.NewReader(data), "merged.ofd", stderr); err != nil {
+			if err := validateMergeResult(bytes.NewReader(data), opts.format, stderr); err != nil {
 				return exitValidate
 			}
 		}
@@ -146,7 +177,7 @@ func runMerge(args []string, stdout, stderr io.Writer) int {
 			reportSignatureVerification(stderr, "ofd-creator merge", statuses)
 		}
 		if opts.validate {
-			if err := validateMerged(bytes.NewReader(buffer.Bytes()), "merged.ofd", stderr); err != nil {
+			if err := validateMergeResult(bytes.NewReader(buffer.Bytes()), opts.format, stderr); err != nil {
 				return exitValidate
 			}
 		}
@@ -192,7 +223,7 @@ func runMerge(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stderr, "ofd-creator merge:", openErr)
 			return exitOutput
 		}
-		validateErr := validateMerged(file, "merged.ofd", stderr)
+		validateErr := validateMergeResult(file, opts.format, stderr)
 		_ = file.Close()
 		if validateErr != nil {
 			return exitValidate
@@ -203,6 +234,17 @@ func runMerge(args []string, stdout, stderr io.Writer) int {
 		return exitOutput
 	}
 	return exitOK
+}
+
+func validateMergeResult(reader io.ReadSeeker, format string, stderr io.Writer) error {
+	if format == "pdf" {
+		if err := api.Validate(context.Background(), reader, model.NewStatelessConfiguration(), nil); err != nil {
+			_, _ = fmt.Fprintln(stderr, "ofd-creator merge: PDF 校验失败:", err)
+			return err
+		}
+		return nil
+	}
+	return validateMerged(reader, "merged.ofd", stderr)
 }
 
 func validateMerged(reader io.Reader, name string, stderr io.Writer) error {
@@ -224,6 +266,9 @@ type mergeOptions struct {
 
 	inputs           []string
 	output           string
+	format           string
+	unified          bool
+	changed          []string
 	compression      string
 	compressionLevel int
 	signatures       string
@@ -244,10 +289,10 @@ type mergeOptions struct {
 }
 
 func parseMergeArgs(args []string, output io.Writer) (*mergeOptions, error) {
-	opts := &mergeOptions{compression: string(creator.CompressionAuto), signatures: string(creator.SignaturePreserve), orphans: string(merge.OrphanError)}
+	opts := &mergeOptions{format: "auto", compression: string(creator.CompressionAuto), signatures: string(creator.SignaturePreserve), orphans: string(merge.OrphanError)}
 	root := &cobra.Command{
 		Use:           "ofd-creator merge",
-		Short:         "合并多个 OFD 为多文档 OFD",
+		Short:         "合并 OFD/PDF，输出 OFD 或 PDF",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Args:          cobra.ArbitraryArgs,
@@ -264,16 +309,17 @@ func parseMergeArgs(args []string, output io.Writer) (*mergeOptions, error) {
 	root.SetErr(output)
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
 		opts.help = true
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "ofd-creator merge - 合并多个 OFD")
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "用法：ofd-creator merge -o merged.ofd input1.ofd input2.ofd")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "ofd-creator merge - 合并 OFD/PDF")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "用法：ofd-creator merge -o merged.pdf input1.ofd input2.pdf")
 		_, _ = fmt.Fprintln(cmd.OutOrStdout())
 		flags := cmd.Flags()
 		flags.SetOutput(cmd.OutOrStdout())
 		flags.PrintDefaults()
 	})
 	flags := root.Flags()
-	flags.StringArrayVarP(&opts.inputs, "input", "i", nil, "OFD 输入文件，可重复指定；也可作为位置参数")
-	flags.StringVarP(&opts.output, "output", "o", "", "合并后的 OFD 输出路径；使用 - 写入标准输出")
+	flags.StringArrayVarP(&opts.inputs, "input", "i", nil, "OFD/PDF 输入文件，可重复指定；也可作为位置参数")
+	flags.StringVarP(&opts.output, "output", "o", "", "合并后的 OFD/PDF 路径；使用 - 写入标准输出")
+	flags.StringVar(&opts.format, "format", "auto", "输出格式：auto、ofd 或 pdf；auto 按 .pdf 后缀输出 PDF，其他路径及标准输出默认 OFD")
 	flags.StringVar(&opts.compression, "compression", opts.compression, "ZIP 压缩策略：auto、deflate 或 store")
 	flags.IntVar(&opts.compressionLevel, "compression-level", 0, "DEFLATE 压缩级别：0 使用默认级别 5，1（最快）到 9（最紧凑）")
 	flags.StringVar(&opts.signatures, "signatures", opts.signatures, "签名处理方式：preserve、rewrite 或 drop")
@@ -288,12 +334,15 @@ func parseMergeArgs(args []string, output io.Writer) (*mergeOptions, error) {
 	flags.IntVar(&opts.maxEntryMB, "max-entry-mb", 0, "单个条目解压后的最大 MB，0 表示使用默认值 64")
 	flags.IntVar(&opts.maxTotalMB, "max-total-mb", 0, "所有条目解压后的总 MB 上限，0 表示使用默认值 512")
 	flags.BoolVar(&opts.deterministic, "deterministic", false, "使用固定 ZIP 时间，生成可复现的 OFD")
-	flags.BoolVar(&opts.validate, "validate", false, "合并后执行严格 OFD 校验")
+	flags.BoolVar(&opts.validate, "validate", false, "合并后校验目标格式：严格 OFD 校验或 PDF 结构校验")
 	flags.BoolVar(&opts.verifySignatures, "verify-signatures", false, "合并后校验输出文档的签名摘要与密码学签名")
 	registerSignFlags(flags, &opts.signFlags)
 	if err := root.Execute(); err != nil {
 		return nil, err
 	}
+	flags.Visit(func(flag *pflag.Flag) {
+		opts.changed = append(opts.changed, flag.Name)
+	})
 	if opts.help {
 		return opts, nil
 	}
@@ -305,10 +354,10 @@ func validateMergeOptions(opts *mergeOptions) error {
 		return err
 	}
 	if len(opts.inputs) == 0 {
-		return errors.New("至少需要一个 OFD 输入文件")
+		return errMergeNoInput
 	}
 	if strings.TrimSpace(opts.output) == "" {
-		return errors.New("缺少合并后的 OFD 输出文件")
+		return errMergeNoOutput
 	}
 	if slices.Contains(opts.inputs, "-") {
 		return errors.New("merge 不支持从标准输入读取")
@@ -316,9 +365,24 @@ func validateMergeOptions(opts *mergeOptions) error {
 	if opts.output != "-" {
 		for _, input := range opts.inputs {
 			if fileutil.SamePath(input, opts.output) {
-				return errors.New("输出文件不能覆盖输入 OFD 文件")
+				return errMergeOverwrite
 			}
 		}
+	}
+	opts.format = strings.ToLower(strings.TrimSpace(opts.format))
+	switch opts.format {
+	case "", "auto":
+		opts.format = "ofd"
+		if strings.EqualFold(filepath.Ext(opts.output), ".pdf") {
+			opts.format = "pdf"
+		}
+	case "ofd", "pdf":
+	default:
+		return fmt.Errorf("%q: %w", opts.format, errMergeFormat)
+	}
+	if opts.format == "pdf" {
+		opts.unified = true
+		return validateUnifiedMergeOptions(opts)
 	}
 	switch creator.CompressionMode(strings.ToLower(strings.TrimSpace(opts.compression))) {
 	case creator.CompressionAuto, creator.CompressionDeflate, creator.CompressionStore:
@@ -372,6 +436,49 @@ func validateMergeOptions(opts *mergeOptions) error {
 		}
 	} else if opts.documentID != "" || opts.title != "" || opts.author != "" || opts.workers != defaultMergeWorkers {
 		return errModelOptionsOnly
+	}
+	return nil
+}
+
+// detectUnifiedMerge 仅探测 PDF 文件头，OFD 的完整格式校验由实际合并入口完成。
+func detectUnifiedMerge(opts *mergeOptions) error {
+	if opts.unified {
+		return nil
+	}
+	for _, path := range opts.inputs {
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		var header [5]byte
+		_, err = io.ReadFull(file, header[:])
+		_ = file.Close()
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return fmt.Errorf("读取输入 %s: %w", path, err)
+		}
+		if string(header[:]) == "%PDF-" {
+			opts.unified = true
+			return nil
+		}
+	}
+	return nil
+}
+
+func validateUnifiedMergeOptions(opts *mergeOptions) error {
+	for _, name := range opts.changed {
+		switch name {
+		case "input", "output", "format", "validate":
+			continue
+		case "verify-signatures":
+			if opts.format == "ofd" {
+				continue
+			}
+		default:
+			if opts.format == "ofd" && strings.HasPrefix(name, "sign-") {
+				continue
+			}
+		}
+		return fmt.Errorf("PDF 输出或含 PDF 输入的合并不支持 --%s: %w", name, errUnifiedMergeOption)
 	}
 	return nil
 }

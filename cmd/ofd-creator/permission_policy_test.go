@@ -21,9 +21,13 @@ func TestMergeAndSplitCLIDenyExportWithoutPublishingContent(t *testing.T) {
 	if err := os.WriteFile(input, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	_, pdf := mergeCLIInputs(t)
 	for _, args := range [][]string{
 		{"merge", "-i", input, "-o", "-"},
 		{"merge", "-i", input, "--pages", "1", "-o", "-"},
+		{"merge", "-i", input, "--format", "pdf", "-o", "-"},
+		{"merge", input, pdf, "--format", "pdf", "-o", "-"},
+		{"merge", input, pdf, "--format", "ofd", "-o", "-"},
 		{"export", "-i", input, "-o", filepath.Join(dir, "manifest.yaml"), "--asset-root", "assets"},
 		{"export-all", "-i", input, "-o", filepath.Join(dir, "bundle")},
 		{"split", input, "--by-document", "--output-dir", filepath.Join(dir, "parts")},

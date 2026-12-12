@@ -12,6 +12,7 @@
 | 导入 PDF、Markdown、Office 等格式 | [`converter` 导入器](#导入其他格式) | [导入示例](../pkg/converter/examples_test.go) |
 | 按页渲染、文字、搜索和导航 | [`reader`](#接入按页阅读接口) | [阅读器示例](../pkg/reader/example_test.go) |
 | 创建、合并、拆分和编辑 | [`creator` 及其子包](#创建合并与签章) | [创建示例](../pkg/creator/example_test.go) |
+| OFD / PDF 混合合并 | [`merge`，输出 PDF 或单文档 OFD](../pkg/merge/README.md) | [混合合并示例](../pkg/merge/merge_test.go) |
 | 签名、加密和完整性保护 | [安全能力指南](SECURITY.md)、[OFD 加解密](#ofd-加解密) | [加解密示例](../pkg/crypt/examples_test.go) |
 | 解码标准 XML 声明 | [`spec`](#标准数据模型) | [模型示例](../pkg/spec/examples_test.go) |
 | 评估文档权限声明 | [`permission`](#阅读器权限策略) | [权限示例](../pkg/permission/examples_test.go) |

@@ -50,7 +50,7 @@ ofd-creator -i document.yaml -o result.ofd --asset-root ./assets
 以缩短 ZIP 条目和 XML 引用路径。字体名称、附件显示名称及显式指定的包内文件名会保留；
 具体规则见 [图片与资源](../../pkg/creator/README.md#图片与资源)。
 
-除创建外，`ofd-creator` 还提供 `export`、`export-all`、`template render`、`merge`、`split`、`replace`、`watermark`、`sign`、`remove-signatures` 和 `schema` 子命令，分别用于导出 manifest、批量导出、数据模板生成、合并 OFD、拆分 OFD、编辑条目、处理水印、独立签署、清理已有签名以及输出字段参考。详见下文各节。
+除创建外，`ofd-creator` 还提供 `export`、`export-all`、`template render`、`merge`、`split`、`replace`、`watermark`、`sign`、`remove-signatures` 和 `schema` 子命令，分别用于导出 manifest、批量导出、数据模板生成、合并 OFD/PDF、拆分 OFD、编辑条目、处理水印、独立签署、清理已有签名以及输出字段参考。详见下文各节。
 
 ## 流式创作
 
@@ -853,7 +853,43 @@ go run ./cmd/ofd-creator template render -i cmd/ofd-creator/examples/template-in
 
 ## 合并多个 OFD
 
-`merge` 子命令把多个 OFD 的文档体（DocBody）打包成一个多文档 OFD：
+`merge` 支持 OFD、PDF 混合输入，按输入顺序合并，保留来源内部页序。
+默认 `--format auto`：输出路径以 `.pdf` 结尾时生成 PDF（不区分大小写），
+其余路径以及 `-o -` 默认生成 OFD；`--format pdf|ofd` 可显式覆盖推断。
+
+```bash
+# OFD 与 PDF 混选，保存为 PDF
+ofd-creator merge -o merged.pdf first.ofd second.pdf
+# 同一批输入保存为单文档 OFD
+ofd-creator merge -o merged.ofd first.ofd second.pdf --validate
+# 显式指定标准输出中的二进制格式
+ofd-creator merge --format pdf -o - first.ofd second.pdf > merged.pdf
+```
+
+| 输入与目标 | 实际处理 |
+|---|---|
+| PDF 输出 | 仅将 OFD 转为 PDF，然后由 pdfcpu 按顺序合并；原 PDF 不经过 OFD。 |
+| 含 PDF 输入，输出 OFD | 仅将 PDF 转为 OFD，再把所有来源页面展平为一个单文档 OFD。 |
+| 纯 OFD 输入，输出 OFD | 默认按下文 ZIP 级方式打包；`--pages` / `--compose` 仍使用原有模型级合并。 |
+
+输入内容用于识别 PDF，不依赖输入文件后缀。`--validate` 对 OFD 执行严格结构校验，
+对 PDF 调用 pdfcpu 执行 PDF 结构校验。文件输出在成功及校验完成后原子替换；
+标准输出在合并、校验成功后才交付二进制内容。输入文件不能被输出覆盖。
+
+PDF 输出或包含 PDF 输入时，仅支持整份文件拼接；显式指定 `--pages`、
+`--compose`、`--compression`、`--compression-level`、`--deterministic`、
+`--signatures`、`--orphans`、`--max-entries`、`--max-entry-mb`、`--max-total-mb`
+或模型元数据/并发选项会返回参数错误，即使所填数值等于默认值。
+`--sign-*` 和 `--verify-signatures` 仅用于 OFD 输出，混合输入的 OFD 结果仍可重签。
+原数字签名效力不保证保留，PDF→OFD 的近似转换提示写入标准错误。
+转换支持范围见 [PDF 支持清单](../../docs/PDF-SUPPORT.md)。
+
+此模式使用 [`pkg/merge`](../../pkg/merge/README.md) 的默认预算：单输入及单转换结果
+512 MiB，原始输入总量与转换后总量各 1 GiB，输出最多 100000 页；
+PDF→OFD 单次导入另有默认 10000 页预算。中间转换文件自动清理。
+当前命令行不提供这些预算的覆盖选项，也不提供 PDF 口令参数。
+
+下面介绍纯 OFD 输入、OFD 输出的原有能力。默认把文档体（DocBody）打包成一个多文档 OFD：
 
 ```bash
 ofd-creator merge \
@@ -868,7 +904,7 @@ ofd-creator merge \
 ofd-creator merge -i input1.ofd -i input2.ofd -o merged.ofd
 ```
 
-合并采用 ZIP 级方式：每个输入文档体的目录树原样复制到新的 `Doc_0`、`Doc_1` … 目录，只重写 `OFD.xml` 中的 `DocRoot`、`Signatures`、版本 `BaseLoc`；页面、资源等内部 XML 不被解析或重写。因此：
+纯 OFD 的默认合并采用 ZIP 级方式：每个输入文档体的目录树原样复制到新的 `Doc_0`、`Doc_1` … 目录，只重写 `OFD.xml` 中的 `DocRoot`、`Signatures`、版本 `BaseLoc`；页面、资源等内部 XML 不被解析或重写。因此：
 
 - 各文档体的字体、图片等资源 ID 保持独立作用域，不需要重映射。
 - 若合并后出现重复的 `DocID`，会为重复项自动生成新的 ID。
@@ -1424,19 +1460,24 @@ split在每次写出时检查当前分卷来源文档体的Export及有效期；
 流式处理中到期需丢弃失败产物。模型级merge --pages/--compose也检查Export与有效期；它仍保留
 全部输入的文档级资源、附件和动作，因此选页也检查全部输入文档体。export按目标文档体检查
 Export及有效期，export-all预检全部文档体并在目录发布前复查；拒绝退出4，未开放CLI豁免。
+OFD/PDF混合合并及PDF输出也检查全部OFD来源的Export与有效期，并在最终写出时复查。
 
 | 退出码 | 含义                                                                                                      |
 |--------|-----------------------------------------------------------------------------------------------------------|
 | `0`    | 创建、导出、合并、拆分、替换、签名清理或校验成功；`--version` 输出版本号也算成功                                |
 | `2`    | 参数错误：未知选项、缺少必填项、`-i`/`-o` 组合非法、`--format` 取值不支持、`--shape` 非法、输出会覆盖输入 |
 | `3`    | 构建失败：manifest 已加载但无法生成 OFD（例如路径图元或资源不合法）                                       |
-| `4`    | 资源错误：输入资源读取、解析失败，模板绑定/文字容量检查失败，或签名移除的依赖与保护范围检查失败           |
-| `5`    | 输出失败：输出目录不可写、写出 OFD 或报告失败                                                             |
+| `4`    | 资源错误：输入资源读取、解析、合并或格式转换失败，预算超限，模板绑定/文字容量检查失败，或签名移除的依赖与保护范围检查失败 |
+| `5`    | 输出失败：输出目录不可写、输出文件创建/关闭/替换或标准输出交付失败 |
 | `6`    | 校验失败：`--validate` 发现生成的文档不合法                                                               |
 
 `2` 与其余各档的界线是「命令要不要改」：`2` 是命令行写错了，其余是文档本身或环境
 的问题。`3`～`6` 分离出来是为了让 CI 能区分「manifest 有 bug」「文件没找到」
 「磁盘/权限问题」「产物不合格」——这四类的处理方式完全不同。
+
+`merge` 在合并引擎内部遇到写入错误时沿用处理失败退出 `4`；
+输出文件的创建、关闭、替换及标准输出最终交付失败退出 `5`。
+`--validate` 的 OFD/PDF 校验失败均退出 `6`。
 
 `--version`（及 `-v`）对根命令和所有子命令一致生效，输出发行版本号后立即返回。
 

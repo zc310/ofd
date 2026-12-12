@@ -121,7 +121,7 @@ GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内�
 | 场景 | 能力与工具 |
 |---|---|
 | 文档转换 | [ofd-converter](cmd/ofd-converter/README.md)：OFD 导出 PDF、PS、TeX（PGF）、DOCX、HTML、文本、Markdown、PNG/JPG/WebP、TIFF、SVG；PDF、Markdown、Office、HTML/MHTML、图片、XPS、EML、SVG、CSV/TSV 导入 OFD。 |
-| 创建与编辑 | [ofd-creator](cmd/ofd-creator/README.md)：JSON/YAML 清单、数据模板、自动排版与配置导出；合并、拆分、选页重排、页面叠加、水印与条目替换。 |
+| 创建与编辑 | [ofd-creator](cmd/ofd-creator/README.md)：JSON/YAML 清单、数据模板、自动排版与配置导出；OFD/PDF 混合合并、拆分、选页重排、页面叠加、水印与条目替换。 |
 | 规范校验 | [ofd-validator](cmd/ofd-validator/README.md)：ZIP、XML、XSD、引用、语义与摘要检查，提供分阶段状态和问题定位。 |
 | 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md)：分析文档结构、资源与签名，展示包目录树，生成多种格式的分析报告。 |
 | 文档对比 | [ofd-compare](cmd/ofd-compare/README.md)：OFD 目录、XML、文字与画面对比；[pdf-compare](cmd/pdf-compare/README.md)：PDF 审阅与回归、页面配对、文字位置及视觉区域。均支持 HTML、JSON、文本和 Markdown。 |
@@ -204,6 +204,7 @@ func main() {
 | 自动排版、主题与提示框 | [`pkg/creator/flow` 流式创作](pkg/creator/flow/README.md) |
 | 通用业务报告与 OFD/PDF 输出 | [`pkg/report` 库指南](pkg/report/README.md)、[Go 示例](pkg/report/examples_test.go) |
 | 分析与校验报告 | `analyzer.RenderOFD/RenderPDF`、[`pkg/validator/report`](pkg/validator/report/README.md) |
+| OFD / PDF 混合合并 | [`pkg/merge`](pkg/merge/README.md)：按目标格式转换并拼接，输出 PDF 或单文档 OFD |
 | 合并、拼页、重排与拆分 | [`pkg/creator/merge`](https://pkg.go.dev/github.com/zc310/ofd/pkg/creator/merge)、[`pkg/creator/split`](pkg/creator/split/README.md)、[合并与选页说明](cmd/ofd-creator/README.md#合并多个-ofd) |
 | 条目编辑与水印 | [`pkg/creator/replace`](https://pkg.go.dev/github.com/zc310/ofd/pkg/creator/replace)、[`pkg/creator/watermark`](https://pkg.go.dev/github.com/zc310/ofd/pkg/creator/watermark) |
 | 签署、生成印章和验证 | [`pkg/sign` 库指南](pkg/sign/README.md) |
