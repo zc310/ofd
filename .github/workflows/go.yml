@@ -16,6 +16,9 @@ jobs:
       - name: Test CI runner
         run: python3 -B .github/ci/test_run.py
 
+      - name: Test release checksums
+        run: python3 -B .github/ci/test_release_checksums.py
+
       - name: Test crate publisher
         run: python3 -B .github/ci/test_crates.py
 

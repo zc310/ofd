@@ -3,6 +3,24 @@
 在本次 Release 页面的 **Assets** 中下载文件。先按用途选工具，再按操作系统和处理器架构选包。
 只想打开、阅读 OFD 文件，选择 `ofd-viewer`；需要批量转换，选择 `ofd-converter`。
 
+## 下载校验
+
+`SHA256SUMS` 包含本次 Release 上传附件的 SHA-256，覆盖各平台安装包、压缩包和已有
+`.sha256` 文件；不包含清单自身及 GitHub 自动生成的源码压缩包。将需要的附件和
+`SHA256SUMS` 下载到同一目录后，Linux 可在该目录运行：
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Windows 可在下载目录打开 PowerShell，计算文件哈希并与 `SHA256SUMS` 中对应行比较：
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\pagediff-windows-universal.zip
+```
+
+macOS 可用 `shasum -a 256 文件名` 计算后比较。哈希用于检查文件完整性，不是数字签名。
+
 ## 阅读器选哪个文件
 
 | 你的设备 | 下载文件 | 使用方式 |

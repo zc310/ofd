@@ -439,6 +439,32 @@ jobs:
             echo "当前发布标签尚不支持 PageDiff Windows 通用包"
           fi
 
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          export LC_ALL=C
+          shopt -s nullglob
+          files=( * )
+          artifacts=()
+          for file in "${files[@]}"; do
+            if [[ "$file" == SHA256SUMS ]]; then
+              continue
+            fi
+            if [[ ! -f "$file" ]]; then
+              echo "发布附件不是文件：$file" >&2
+              exit 1
+            fi
+            artifacts+=( "$file" )
+          done
+          if (( ${#artifacts[@]} == 0 )); then
+            echo "没有可生成校验和的发布附件" >&2
+            exit 1
+          fi
+          sha256sum -- "${artifacts[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
       - name: Publish release and build assets
         env:
           GH_TOKEN: ${{ github.token }}
