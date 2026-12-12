@@ -85,7 +85,7 @@ Linux 可运行 `uname -m`，`x86_64` 选 `amd64`，`aarch64` 选 `arm64`。
 
 Office、HTML、OCR 等部分转换功能需要额外程序，见[运行依赖](https://github.com/zc310/ofd/blob/main/docs/BUILDING.md#运行依赖)。
 
-PageDiff 的 Linux 免安装包为 `pagediff-linux-<架构>.zip`，解压后运行 `./PageDiff/pagediff`。Windows 安装器名为 `pagediff-windows-<架构>-setup.exe`，免安装包为 `pagediff-windows-<架构>.zip`；macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`，要求 macOS 13 或以上，应用采用 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证。窗口和报告使用 MyGo 原生绘制，不需要 WebView2 Runtime；PDF 对比还需安装 Poppler。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
+PageDiff 的 Linux 通用免安装包为 `pagediff-linux-universal.zip`，解压后根据 `uname -m` 选择运行 `./PageDiff/pagediff-amd64`（`x86_64`）或 `./PageDiff/pagediff-arm64`（`aarch64`）；单架构包 `pagediff-linux-<架构>.zip` 解压后运行 `./PageDiff/pagediff`。Windows 可下载 `pagediff-windows-universal.zip`，解压后在 `PageDiff` 目录选择运行 `pagediff-amd64.exe`（Intel / AMD 电脑）或 `pagediff-arm64.exe`（Windows ARM64 电脑）。也可下载单架构免安装包 `pagediff-windows-<架构>.zip` 或安装器 `pagediff-windows-<架构>-setup.exe`。macOS 提供 `pagediff-darwin-<架构>.zip` 和 `pagediff-darwin-<架构>.dmg`，要求 macOS 13 或以上，应用采用 ad-hoc 签名，未进行 Developer ID 签名或 Apple 公证。窗口和报告使用 MyGo 原生绘制，不需要 WebView2 Runtime；PDF 对比可使用已安装的 Poppler 或内嵌 PDFium。详细安装说明见 [PageDiff 使用说明](../cmd/pagediff/README.md)。
 
 ## Rust/Python/Node.js/C 原生共享库
 

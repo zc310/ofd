@@ -54,6 +54,38 @@ def read_manifest(binary):
 
 class WindowsManifestTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("make") and shutil.which("go"), "交叉打包需要 make 和 Go")
+    def test_windows_universal_zip_contains_both_native_programs(self):
+        root = Path(__file__).resolve().parents[3]
+        expected_manifest = Path(__file__).with_name("app.manifest").read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            result = subprocess.run(
+                ["make", "windows-universal", f"BUILD_DIR={work / 'build'}",
+                 f"DIST_DIR={work / 'dist'}"],
+                cwd=root, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            with zipfile.ZipFile(work / "dist/pagediff-windows-universal.zip") as archive:
+                executable_names = {
+                    name for name in archive.namelist() if name.lower().endswith(".exe")
+                }
+                self.assertEqual(executable_names, {
+                    "PageDiff/pagediff-amd64.exe", "PageDiff/pagediff-arm64.exe",
+                })
+                for arch, expected_machine in (("amd64", 0x8664), ("arm64", 0xaa64)):
+                    binary = work / f"{arch}.exe"
+                    binary.write_bytes(archive.read(f"PageDiff/pagediff-{arch}.exe"))
+                    self.assertEqual(
+                        binary.read_bytes(),
+                        (work / f"build/bin/windows-{arch}/pagediff.exe").read_bytes(),
+                    )
+                    machine, subsystem, manifest = read_manifest(binary)
+                    self.assertEqual((machine, subsystem), (expected_machine, 2))
+                    self.assertEqual(manifest, expected_manifest)
+                self.assertIn("PageDiff/README.md", archive.namelist())
+                self.assertIn("PageDiff/LICENSE", archive.namelist())
+
+    @unittest.skipUnless(shutil.which("make") and shutil.which("go"), "交叉打包需要 make 和 Go")
     def test_windows_package_includes_pagediff_zip_for_both_architectures(self):
         root = Path(__file__).resolve().parents[3]
         with tempfile.TemporaryDirectory() as directory:

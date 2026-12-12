@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import platform
 import plistlib
 import shutil
 import struct
@@ -12,8 +13,31 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
+from linux_universal import package_linux_universal
 from package import DOCUMENTS, ROOT, package
 from verify_macos import verify_zip
+from windows_universal import package_windows_universal
+
+
+def windows_executable(machine, subsystem=2):
+    """生成含最小 PE 文件头的测试输入。"""
+    data = bytearray(256)
+    data[:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3c, 128)
+    data[128:132] = b"PE\0\0"
+    struct.pack_into("<H", data, 132, machine)
+    struct.pack_into("<H", data, 148, 70)
+    struct.pack_into("<H", data, 152, 0x20b)
+    struct.pack_into("<H", data, 220, subsystem)
+    return bytes(data)
+
+
+def linux_executable(machine):
+    """生成含最小 64 位 ELF 文件头的测试输入。"""
+    data = bytearray(64)
+    data[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<H", data, 18, machine)
+    return bytes(data)
 
 
 class PackageTest(unittest.TestCase):
@@ -75,6 +99,39 @@ class PackageTest(unittest.TestCase):
                         binary = archive.read("PageDiff/pagediff")
                         self.assertEqual(binary[:4], b"\x7fELF")
                         self.assertEqual(struct.unpack_from("<H", binary, 18)[0], machine)
+
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("make") and shutil.which("go"),
+                         "Linux 通用包检查需要 Linux、make 和 Go")
+    def test_linux_universal_make_target_contains_both_native_programs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            result = subprocess.run(
+                ["make", "linux-universal", f"BUILD_DIR={work / 'build'}",
+                 f"DIST_DIR={work / 'dist'}"],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            with zipfile.ZipFile(work / "dist/pagediff-linux-universal.zip") as archive:
+                self.assertEqual(
+                    set(archive.namelist()),
+                    {"PageDiff/pagediff-amd64", "PageDiff/pagediff-arm64"}
+                    | {"PageDiff/" + name for _, name in DOCUMENTS},
+                )
+                for arch, machine in (("amd64", 62), ("arm64", 183)):
+                    name = f"PageDiff/pagediff-{arch}"
+                    binary = archive.read(name)
+                    self.assertEqual(binary, (work / f"build/bin/linux-{arch}/pagediff").read_bytes())
+                    self.assertEqual(binary[:6], b"\x7fELF\x02\x01")
+                    self.assertEqual(struct.unpack_from("<H", binary, 18)[0], machine)
+                    self.assertEqual(archive.getinfo(name).external_attr >> 16 & 0o777, 0o755)
+            native = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+            if native:
+                result = subprocess.run(
+                    [str(work / f"build/bin/linux-{native}/pagediff"), "--version"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("PageDiff v", result.stdout)
 
     @unittest.skipUnless(sys.platform == "linux" and shutil.which("make") and shutil.which("go"),
                          "macOS 交叉打包检查需要 Linux、make 和 Go")
@@ -208,15 +265,15 @@ class PackageTest(unittest.TestCase):
         self.assertIn("/tmp/ofd/test-dist/pagediff-darwin-universal.zip", result.stdout)
 
     @unittest.skipUnless(shutil.which("make") and shutil.which("go"), "需要 make 和 Go")
-    def test_pagediff_make_target_selects_all_five_platform_archives(self):
+    def test_pagediff_make_target_selects_all_platform_archives(self):
         result = subprocess.run(
             ["make", "-n", "pagediff", "BUILD_DIR=/tmp/ofd/test-build",
              "DIST_DIR=/tmp/ofd/test-dist"],
             cwd=ROOT, capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for platform in ("linux-amd64", "linux-arm64", "windows-amd64",
-                         "windows-arm64", "darwin-universal"):
+        for platform in ("linux-amd64", "linux-arm64", "linux-universal", "windows-amd64",
+                         "windows-arm64", "windows-universal", "darwin-universal"):
             self.assertIn(f"/tmp/ofd/test-dist/pagediff-{platform}.zip", result.stdout)
 
     def test_macos_mygo_build_failure_preserves_existing_archives(self):
@@ -305,6 +362,75 @@ class PackageTest(unittest.TestCase):
                             self.assertEqual(archive.read("PageDiff/" + name), source.read_bytes())
                         mode = archive.getinfo("PageDiff/" + executable).external_attr >> 16
                         self.assertEqual(mode & 0o777, 0o755)
+
+    def test_windows_universal_zip_includes_both_architectures_and_documents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binaries = {
+                "amd64": windows_executable(0x8664),
+                "arm64": windows_executable(0xaa64),
+            }
+            for arch, data in binaries.items():
+                with zipfile.ZipFile(work / f"{arch}.zip", "w") as archive:
+                    archive.writestr("PageDiff/pagediff.exe", data)
+            output = work / "universal.zip"
+            package_windows_universal(work / "amd64.zip", work / "arm64.zip", output)
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(
+                    set(archive.namelist()),
+                    {f"PageDiff/pagediff-{arch}.exe" for arch in binaries}
+                    | {"PageDiff/" + name for _, name in DOCUMENTS},
+                )
+                for arch, data in binaries.items():
+                    self.assertEqual(archive.read(f"PageDiff/pagediff-{arch}.exe"), data)
+                for source, name in DOCUMENTS:
+                    self.assertEqual(archive.read("PageDiff/" + name), (ROOT / source).read_bytes())
+
+    def test_windows_universal_rejects_wrong_architecture_and_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            for arch, machine in (("amd64", 0xaa64), ("arm64", 0x8664)):
+                with zipfile.ZipFile(work / f"{arch}.zip", "w") as archive:
+                    archive.writestr("PageDiff/pagediff.exe", windows_executable(machine))
+            output = work / "universal.zip"
+            output.write_bytes(b"previous archive")
+            with self.assertRaisesRegex(ValueError, "不是 Windows amd64 程序"):
+                package_windows_universal(work / "amd64.zip", work / "arm64.zip", output)
+            self.assertEqual(output.read_bytes(), b"previous archive")
+
+    def test_linux_universal_zip_includes_both_architectures_and_documents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binaries = {"amd64": linux_executable(62), "arm64": linux_executable(183)}
+            for arch, data in binaries.items():
+                with zipfile.ZipFile(work / f"{arch}.zip", "w") as archive:
+                    archive.writestr("PageDiff/pagediff", data)
+            output = work / "universal.zip"
+            package_linux_universal(work / "amd64.zip", work / "arm64.zip", output)
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(
+                    set(archive.namelist()),
+                    {f"PageDiff/pagediff-{arch}" for arch in binaries}
+                    | {"PageDiff/" + name for _, name in DOCUMENTS},
+                )
+                for arch, data in binaries.items():
+                    name = f"PageDiff/pagediff-{arch}"
+                    self.assertEqual(archive.read(name), data)
+                    self.assertEqual(archive.getinfo(name).external_attr >> 16 & 0o777, 0o755)
+                for source, name in DOCUMENTS:
+                    self.assertEqual(archive.read("PageDiff/" + name), (ROOT / source).read_bytes())
+
+    def test_linux_universal_rejects_wrong_architecture_and_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            for arch, machine in (("amd64", 183), ("arm64", 62)):
+                with zipfile.ZipFile(work / f"{arch}.zip", "w") as archive:
+                    archive.writestr("PageDiff/pagediff", linux_executable(machine))
+            output = work / "universal.zip"
+            output.write_bytes(b"previous archive")
+            with self.assertRaisesRegex(ValueError, "不是 Linux amd64 64 位程序"):
+                package_linux_universal(work / "amd64.zip", work / "arm64.zip", output)
+            self.assertEqual(output.read_bytes(), b"previous archive")
 
 
 if __name__ == "__main__":

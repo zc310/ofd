@@ -415,6 +415,30 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Assemble PageDiff Linux universal ZIP
+        run: |
+          # 手动重发旧标签时，检出的源码可能尚未提供通用包。
+          if [ -f cmd/pagediff/packaging/linux_universal.py ]; then
+            python3 -B cmd/pagediff/packaging/linux_universal.py \
+              --amd64-zip release-assets/pagediff-linux-amd64.zip \
+              --arm64-zip release-assets/pagediff-linux-arm64.zip \
+              --output release-assets/pagediff-linux-universal.zip
+          else
+            echo "当前发布标签尚不支持 PageDiff Linux 通用包"
+          fi
+
+      - name: Assemble PageDiff Windows universal ZIP
+        run: |
+          # 手动重发旧标签时，检出的源码可能尚未提供通用包。
+          if [ -f cmd/pagediff/packaging/windows_universal.py ]; then
+            python3 -B cmd/pagediff/packaging/windows_universal.py \
+              --amd64-zip release-assets/pagediff-windows-amd64.zip \
+              --arm64-zip release-assets/pagediff-windows-arm64.zip \
+              --output release-assets/pagediff-windows-universal.zip
+          else
+            echo "当前发布标签尚不支持 PageDiff Windows 通用包"
+          fi
+
       - name: Publish release and build assets
         env:
           GH_TOKEN: ${{ github.token }}

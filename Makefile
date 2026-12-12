@@ -167,7 +167,7 @@ DARWIN_PACKAGE_TARGET := $(if $(filter linux,$(GOHOSTOS)),package-tools,package)
 .PHONY: all build build-tools build-wasm build-viewer-web test-wasm-web fixtures build-arm64 build-darwin-arm64 build-darwin-amd64 build-windows-amd64 build-windows-arm64 package package-desktop package-tools package-arm64 package-darwin-arm64 package-darwin-amd64 package-windows-amd64 package-windows-arm64 package-wasm-web package-viewer package-viewer-android package-viewer-android-zip package-converter package-thumbnailer package-thumbnailer-deb package-thumbnailer-rpm package-thumbnailer-linux check-thumbnailer-packaging install-nfpm package-validator package-analyzer package-compare package-archive package-creator package-signer-demo package-crypt package-invoice package-server clean help FORCE
 .PHONY: package-viewer-deb package-viewer-rpm package-viewer-linux check-viewer-packaging
 .PHONY: package-pdf-compare
-.PHONY: pagediff build-pagediff package-pagediff-zip macos-universal package-pagediff-dmg package-pagediff-installer package-pagediff-icon package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging
+.PHONY: pagediff build-pagediff package-pagediff-zip linux-universal windows-universal macos-universal package-pagediff-dmg package-pagediff-installer package-pagediff-icon package-pagediff-deb package-pagediff-rpm package-pagediff-linux check-pagediff-packaging
 .PHONY: build-shared package-shared test-rust test-python package-python test-nodejs package-nodejs check-shared-packaging
 
 all: package $(DEFAULT_THUMBNAILER_PACKAGE_TARGETS)
@@ -223,11 +223,25 @@ package-nodejs: build-shared
 		--library "$(SHARED_DIR)/libofd.$(SHARED_SUFFIX)" --output-dir "$(DIST_DIR)"
 
 pagediff:
+	$(MAKE) linux-universal
+	$(MAKE) windows-universal
+	$(MAKE) macos-universal
+
+linux-universal:
 	$(MAKE) GOOS=linux GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip
 	$(MAKE) GOOS=linux GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip
+	python3 -B cmd/pagediff/packaging/linux_universal.py \
+		--amd64-zip "$(abspath $(DIST_DIR)/pagediff-linux-amd64.zip)" \
+		--arm64-zip "$(abspath $(DIST_DIR)/pagediff-linux-arm64.zip)" \
+		--output "$(abspath $(DIST_DIR)/pagediff-linux-universal.zip)"
+
+windows-universal:
 	$(MAKE) GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-zip
 	$(MAKE) GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-zip
-	$(MAKE) macos-universal
+	python3 -B cmd/pagediff/packaging/windows_universal.py \
+		--amd64-zip "$(abspath $(DIST_DIR)/pagediff-windows-amd64.zip)" \
+		--arm64-zip "$(abspath $(DIST_DIR)/pagediff-windows-arm64.zip)" \
+		--output "$(abspath $(DIST_DIR)/pagediff-windows-universal.zip)"
 
 build-pagediff:
 	@case "$(GOOS)" in linux|windows|darwin) ;; *) echo "PageDiff 不支持 $(GOOS)" >&2; exit 1;; esac
@@ -279,6 +293,8 @@ help:
 		'make pagediff                 Build PageDiff ZIPs for Linux, Windows and macOS' \
 		'make build-pagediff           Build the desktop OFD/PDF comparison tool' \
 		'make package-pagediff-zip     Build the Linux, Windows or macOS ZIP package' \
+		'make linux-universal          Build the Linux amd64 and arm64 PageDiff ZIP' \
+		'make windows-universal        Build the Windows amd64 and arm64 PageDiff ZIP' \
 		'make macos-universal          Build the universal macOS PageDiff ZIP' \
 		'make package-pagediff-dmg     Build the macOS DMG and ZIP packages' \
 		'make package-pagediff-installer Build the Windows installer (requires NSIS)' \
