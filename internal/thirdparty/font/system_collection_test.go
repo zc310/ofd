@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/gob"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -208,5 +209,43 @@ func TestCollectionDiscoveryKeepsStandalonePriorityButAddsNativeStyles(t *testin
 	}
 	if got, ok := fonts.Match("Demo", Bold); !ok || got.Filename != "multi.ttc" || got.Index != 3 {
 		t.Fatal("独立字体缺少粗体时没有使用集合内的原生粗体面")
+	}
+}
+
+func TestSystemFontScanKeepsPriorityAcrossBatchesAndCollections(t *testing.T) {
+	first := filepath.Join(t.TempDir(), "first")
+	second := filepath.Join(t.TempDir(), "second")
+	for _, dir := range []string{first, second} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	regular := metadataTestFont(t, goregular.TTF, "Demo", "示例", "Demo Regular", "Demo-Regular")
+	bold := metadataTestFont(t, gobold.TTF, "Demo", "示例", "Demo Bold", "Demo-Bold")
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(first, "000.ttf"), regular)
+	// 无效字体跨越批次边界，也不能遮蔽后面的有效字体。
+	for i := range systemFontScanBatchSize {
+		write(filepath.Join(first, fmt.Sprintf("invalid-%03d.otf", i)), nil)
+	}
+	collection := filepath.Join(second, "000-mixed.ttc")
+	write(collection, metadataTestCollection(regular, bold))
+	last := filepath.Join(second, "zzz-renamed.ttf")
+	write(last, regular)
+
+	fonts, err := FindSystemFonts([]string{first, first, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := fonts.Match("示例", Regular); !ok || got.Filename != last || got.Index != 0 {
+		t.Fatalf("同名字体的优先级改变：%+v，匹配成功 %v", got, ok)
+	}
+	if got, ok := fonts.Match("Demo-Bold", Bold); !ok || got.Filename != collection || got.Index != 1 {
+		t.Fatalf("字体集合中的粗体面丢失：%+v，匹配成功 %v", got, ok)
 	}
 }

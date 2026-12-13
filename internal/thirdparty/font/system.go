@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 func DefaultFontDirs() []string {
@@ -473,15 +474,68 @@ func (s *SystemFonts) String() string {
 	return sb.String()
 }
 
+const systemFontScanBatchSize = 64
+
+// addSystemFontBatch 并行读取字体元数据，再按遍历顺序合并同名字体。
+// 这样不会因读取完成顺序不同而改变独立字体、集合字体和字体面的选择。
+func addSystemFontBatch(fonts *SystemFonts, paths []string) {
+	results := make([][]FontMetadata, len(paths))
+	readFont := func(i int) {
+		f, err := os.Open(paths[i])
+		if err != nil {
+			return
+		}
+		metadata, err := ReadFontMetadata(f)
+		_ = f.Close()
+		if err == nil {
+			results[i] = metadata
+		}
+	}
+
+	workers := min(4, runtime.GOMAXPROCS(0), len(paths))
+	if workers <= 1 {
+		for i := range paths {
+			readFont(i)
+		}
+	} else {
+		var group sync.WaitGroup
+		jobs := make(chan int)
+		for range workers {
+			group.Go(func() {
+				for i := range jobs {
+					readFont(i)
+				}
+			})
+		}
+		for i := range paths {
+			jobs <- i
+		}
+		close(jobs)
+		group.Wait()
+	}
+	for i, metadatas := range results {
+		for _, metadata := range metadatas {
+			metadata.Filename = paths[i]
+			fonts.Add(metadata)
+		}
+	}
+}
+
 func FindSystemFonts(dirs []string) (*SystemFonts, error) {
-	// TODO: use concurrency
 	fonts := &SystemFonts{
 		Version: SystemFontIndexVersion,
 		Fonts:   map[string]map[Style]*FontMetadata{},
 	}
 	walkedDirs := map[string]bool{}
 	walkDir := func(dir string) error {
-		return fs.WalkDir(os.DirFS(dir), ".", func(path string, d fs.DirEntry, err error) error {
+		paths := make([]string, 0, systemFontScanBatchSize)
+		flush := func() {
+			if len(paths) != 0 {
+				addSystemFontBatch(fonts, paths)
+				paths = paths[:0]
+			}
+		}
+		err := fs.WalkDir(os.DirFS(dir), ".", func(path string, d fs.DirEntry, err error) error {
 			path = filepath.Join(dir, path)
 			if err != nil {
 				return err
@@ -497,22 +551,15 @@ func FindSystemFonts(dirs []string) (*SystemFonts, error) {
 
 			switch strings.ToLower(filepath.Ext(path)) {
 			case ".ttf", ".otf", ".ttc", ".otc":
-				f, err := os.Open(path)
-				if err != nil {
-					return nil
-				}
-				metadatas, err := ReadFontMetadata(f)
-				_ = f.Close()
-				if err != nil {
-					return nil
-				}
-				for _, metadata := range metadatas {
-					metadata.Filename = path
-					fonts.Add(metadata)
+				paths = append(paths, path)
+				if len(paths) == cap(paths) {
+					flush()
 				}
 			}
 			return nil
 		})
+		flush()
+		return err
 	}
 
 	var Err error
