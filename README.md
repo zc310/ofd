@@ -13,6 +13,7 @@
   <a href="https://coveralls.io/github/zc310/ofd?branch=main"><img src="https://img.shields.io/coverallsCoverage/github/zc310/ofd?branch=main&amp;style=for-the-badge" alt="Coverage Status"></a>
   <a href="https://github.com/zc310/ofd/stargazers"><img src="https://img.shields.io/github/stars/zc310/ofd?style=for-the-badge" alt="GitHub Stars"></a>
   <a href="https://qm.qq.com/q/g0WWsAjvuo"><img src="https://img.shields.io/badge/QQ%20Group-978767911-3b8cff?logo=qq&amp;style=for-the-badge" alt="QQ 交流群：978767911"></a>
+  <a href="https://zc310.github.io/contact.html"><img src="https://img.shields.io/badge/WeChat-93672020-07C160?logo=wechat&amp;style=for-the-badge" alt="微信号：93672020"></a>
 </p>
 
 用 Go 解析、创建、转换、渲染、校验和分析 OFD 文档。提供 Go API、命令行工具、
