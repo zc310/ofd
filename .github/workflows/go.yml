@@ -22,6 +22,13 @@ jobs:
       - name: Test crate publisher
         run: python3 -B .github/ci/test_crates.py
 
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install packaging tools
+        run: python3 -m pip install build wheel "setuptools>=77"
+
       - name: Test PyPI publisher
         run: python3 -B .github/ci/test_pypi.py
 
