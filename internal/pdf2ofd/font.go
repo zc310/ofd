@@ -502,6 +502,13 @@ func (p *pdfInterpreter) pdfFontCodeToGID(font pdfFontInfo, dict types.Dict) map
 			}
 		}
 		if glyph := sfnt.GlyphIndex(value); glyph != 0 {
+			// 非标准单字节子集可能用原始代码索引 cmap；ToUnicode 命中
+			// 的另一个字形不一定是源 PDF 绘制的字形。仅在字宽能明确
+			// 区分两个候选时采用原始代码，其他情况保留原有选择。
+			if raw := sfnt.GlyphIndex(rune(code)); raw != 0 && raw != glyph &&
+				pdfRawGlyphWidthMatches(font, code, glyph, raw) {
+				glyph = raw
+			}
 			result[uint32(code)] = glyph
 			continue
 		}
@@ -514,6 +521,23 @@ func (p *pdfInterpreter) pdfFontCodeToGID(font pdfFontInfo, dict types.Dict) map
 		}
 	}
 	return result
+}
+
+// pdfRawGlyphWidthMatches 用 PDF 声明的推进宽度区分两个 cmap 候选。
+// 字宽只是兼容性线索，并不能证明两个等宽字形的身份。
+func pdfRawGlyphWidthMatches(font pdfFontInfo, code int, unicodeGlyph, rawGlyph uint16) bool {
+	if font.sfnt == nil || font.sfnt.Head == nil || font.sfnt.Hmtx == nil || font.sfnt.Head.UnitsPerEm == 0 {
+		return false
+	}
+	declared, ok := font.widths[code]
+	if !ok || declared <= 0 {
+		return false
+	}
+	scale := 1000 / float64(font.sfnt.Head.UnitsPerEm)
+	const tolerance = 50.0
+	rawDiff := math.Abs(float64(font.sfnt.GlyphAdvance(rawGlyph))*scale - declared)
+	unicodeDiff := math.Abs(float64(font.sfnt.GlyphAdvance(unicodeGlyph))*scale - declared)
+	return rawDiff <= tolerance && unicodeDiff > tolerance
 }
 
 // pdfFontGlyphWidths 返回字体自身 cmap 给出的逐字符宽度，换算到与 PDF
