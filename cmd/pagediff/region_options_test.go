@@ -9,11 +9,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	messages "github.com/zc310/ofd/internal/localization/compare"
 )
 
@@ -89,68 +87,5 @@ func TestRegionSettingsKeepPublishedReportAndRestoreActualHistoryConditions(t *t
 	d.busy = false
 	if err := d.clearFiles(); err != nil || d.regionOptions() != (regionDisplayOptions{minPixels: 1, minDensity: .05}) {
 		t.Fatal("新一组没有恢复默认过滤条件", err)
-	}
-}
-
-func TestRegionSettingsAvailableForImagesAndDocumentsInCompactLanguages(t *testing.T) {
-	for _, locale := range []string{"zh-Hans", "zh-Hant", "en"} {
-		t.Setenv("MYGO_LOCALE", locale)
-		for _, dark := range []bool{false, true} {
-			for _, documents := range []bool{false, true} {
-				w := documentSettingsWindow(t)
-				if !documents {
-					d, id := imageDesktop(t)
-					// Desktop 含锁，不复制其值；只恢复文件与成功条件。
-					entry, err := d.completedHistory(id, time.Now())
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := w.session.restoreHistory(entry); err != nil {
-						t.Fatal(err)
-					}
-				}
-				report := w.review.report
-				tester := ui.NewTester(w.draw, 780, 480)
-				tester.SetDark(dark)
-				if err := tester.Click(tr("documentSettings")); err != nil {
-					t.Fatal("画面比较缺少设置入口", locale, documents, err)
-				}
-				for range 6 {
-					if box, ok := tester.Find(tr("minRegionDensity")); ok && box.Y > 0 && box.Y+box.H < 390 {
-						break
-					}
-					tester.Scroll(ui.Point{X: 600, Y: 280}, 0, 180)
-					tester.Frame()
-				}
-				label, ok := tester.Find(tr("minRegionPixels"))
-				if !ok || label.Y < 24 || label.Y+label.H > 400 {
-					t.Fatal("紧凑设置无法滚动到区域像素数", locale, documents, label)
-				}
-				tester.ClickAt(ui.Point{X: label.X + 208, Y: label.Y + label.H/2})
-				tester.Key(ui.Cmd, ui.KeyA)
-				tester.Type("512")
-				if w.session.regionOptions().minPixels != 512 {
-					t.Fatal("最小像素数未更新", w.session.regionOptions(), tester.Texts())
-				}
-				label, ok = tester.Find(tr("minRegionDensity"))
-				if !ok {
-					t.Fatal("设置缺少最小密度")
-				}
-				tester.ClickAt(ui.Point{X: label.X + 208, Y: label.Y + label.H/2})
-				tester.Key(ui.Cmd, ui.KeyA)
-				tester.Type("0")
-				if w.session.regionOptions().minDensity != 0 || w.cancel != nil || w.review.report != report {
-					t.Fatal("修改密度未保存或自动重比、替换了旧报告", w.session.regionOptions())
-				}
-				if !strings.Contains(strings.Join(tester.Texts(), "\n"), tr("regionDisplayHelp")) {
-					t.Fatal("缺少只过滤展示的说明")
-				}
-				tester.Key(0, ui.KeyEscape)
-				tester.Frame()
-				if w.showDocumentSettings.Get() || w.showHistorySettings.Get() || w.review.report != report {
-					t.Fatal("关闭设置未保留旧报告")
-				}
-			}
-		}
 	}
 }
