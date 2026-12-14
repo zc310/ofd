@@ -29,7 +29,8 @@ func (e *pdfEncoder) Encode(input any, output io.Writer, conv *Converter) error 
 func pdfRenderOptions(conv *Converter) render.PDFOptions {
 	return render.PDFOptions{
 		Compress: true, SubsetFonts: true, LossyImages: conv.pdfLossyImages,
-		Producer: "zc310/ofd v" + version.Version,
+		EmbedExternalFonts: conv.pdfEmbedExternalFonts,
+		Producer:           "zc310/ofd v" + version.Version,
 	}
 }
 

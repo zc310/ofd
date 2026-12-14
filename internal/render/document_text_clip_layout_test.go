@@ -200,7 +200,11 @@ func TestTextClipLayoutMatchesBodyInRasterAndPDF(t *testing.T) {
 				}
 			}
 			compare(t, body.Rasterize(geom.DPMM(10), nil), clipped.Rasterize(geom.DPMM(10), nil))
-			t.Run("PDF", func(t *testing.T) { compare(t, clipPDFImage(t, body, 254), clipPDFImage(t, clipped, 254)) })
+			t.Run("PDF", func(t *testing.T) {
+				// 精确比较裁剪与正文轮廓时固定字体；未嵌入字体由阅读器替换。
+				opts := PDFOptions{EmbedExternalFonts: true}
+				compare(t, clipPDFImage(t, body, 254, opts), clipPDFImage(t, clipped, 254, opts))
+			})
 		})
 	}
 }

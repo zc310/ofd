@@ -7,6 +7,11 @@
 
 ## 未发布
 
+- **OFD 转 PDF 默认不再嵌入外部回退字体**：OFD 内嵌字体仍会嵌入，系统或注册的
+  回退字体改为引用 OFD 声明的字体，阅读器可查找或替换。需要沿用原字体嵌入方式时，CLI 设置
+  `--pdf-embed-external-fonts`，Go 转换接口传入 `converter.PDFEmbedExternalFonts(true)`；
+  `reader.RenderPDF` 使用 `RenderOptions{PDFEmbedExternalFonts: true}`。
+
 ## 已发布
 
 ### v0.2.8

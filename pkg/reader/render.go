@@ -36,6 +36,9 @@ type RenderOptions struct {
 	Background          color.Color
 	Format              RenderFormat
 	PNGCompressionLevel int
+	// PDFEmbedExternalFonts 使 PDF 输出嵌入系统或注册的回退字体。
+	// 默认关闭，阅读器根据 OFD 的字体名查找字体或选择替代字体。
+	PDFEmbedExternalFonts bool
 }
 
 // RenderReport 是单次绘制的用量与诊断快照，最多保存128种问题。

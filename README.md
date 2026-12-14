@@ -59,7 +59,10 @@ ofd-converter input.pdf output.ofd
 ```
 
 图片输出默认使用 150 DPI 和白色背景，`--page` 使用多文档体合并后的全局页码。
-OFD 转 PDF 默认不新增有损图片压缩。批量转换、压缩选项和退出码见
+OFD 转 PDF 默认保留 OFD 内嵌字体，不嵌入系统或注册的回退字体；可使用
+`--pdf-embed-external-fonts` 将回退字体也嵌入。默认不新增有损图片压缩。
+未嵌入的字体由阅读器在目标机器查找或替换，字形和布局可能因字体度量不同而变化。
+批量转换、压缩选项和退出码见
 [转换工具说明](cmd/ofd-converter/README.md)。
 
 常规 OFD 转 PDF、图片及 PDF、CSV/TSV 导入使用 Go 实现。Office、HTML、EML、SVG、XPS 和 OCR 的

@@ -247,7 +247,9 @@ func TestRasterGradientTextMatchesSolidPositionsAndClipping(t *testing.T) {
 		before := gradient.Rasterize(geom.DPMM(10), nil)
 		check(t, solid.Rasterize(geom.DPMM(10), nil), before)
 		t.Run(map[int]string{0: "水平PDF", 90: "旋转PDF"}[direction], func(t *testing.T) {
-			check(t, clipPDFImage(t, solid, 254), clipPDFImage(t, gradient, 254))
+			// 渐变的光栅化轮廓使用转换端字体；像素对比须固定相同字体。
+			opts := PDFOptions{EmbedExternalFonts: true}
+			check(t, clipPDFImage(t, solid, 254, opts), clipPDFImage(t, gradient, 254, opts))
 		})
 		if !bytes.Equal(before.Pix, gradient.Rasterize(geom.DPMM(10), nil).Pix) {
 			t.Fatal("PDF 输出改写了共享字形或渐变")

@@ -27,29 +27,35 @@ type pdfWriter struct {
 	objectStreamOffsets []int
 	compressedObjects   map[pdfRef]objectStreamLocation
 
-	page       *pdfPageWriter
-	fontSubset map[*canvas.Font]*pdfFontSubsetter
-	fontsH     map[*canvas.Font]pdfRef
-	fontsV     map[*canvas.Font]pdfRef
-	fontsStd   map[*canvas.Font]pdfRef
-	images     map[image.Image]pdfRef
-	forms      map[*canvas.Canvas]pdfRef
-	formBytes  int64
+	page            *pdfPageWriter
+	fontSubset      map[*canvas.Font]*pdfFontSubsetter
+	fontsH          map[*canvas.Font]pdfRef
+	fontsV          map[*canvas.Font]pdfRef
+	fontsStd        map[*canvas.Font]pdfRef
+	fontsOtherH     map[*canvas.Font]map[int]pdfRef
+	fontsOtherV     map[*canvas.Font]map[int]pdfRef
+	fontOtherSubset map[*canvas.Font]*pdfFontSubsetter
+	externalFonts   map[pdfExternalFontKey]*canvas.Font
+	externalNames   map[*canvas.Font]pdfExternalReference
+	images          map[image.Image]pdfRef
+	forms           map[*canvas.Canvas]pdfRef
+	formBytes       int64
 	// flateWriter 使用项目已有的优化 zlib 编码器；复用状态，输出仍是标准 FlateDecode。
-	flateWriter *zlib.Writer
-	flateLevel  int
-	pngAlpha    *pngAlphaDecoder
-	anchors     []pdfAnchor
-	outlines    []pdfOutline
-	compress    bool
-	subset      bool
-	title       string
-	subject     string
-	keywords    string
-	author      string
-	creator     string
-	producer    string
-	lang        string
+	flateWriter       *zlib.Writer
+	flateLevel        int
+	pngAlpha          *pngAlphaDecoder
+	anchors           []pdfAnchor
+	outlines          []pdfOutline
+	compress          bool
+	subset            bool
+	omitExternalFonts bool
+	title             string
+	subject           string
+	keywords          string
+	author            string
+	creator           string
+	producer          string
+	lang              string
 
 	// Gradient functions depend only on the function dictionary, not geometry or
 	// transforms, and can be shared across pages and Forms in this document.
@@ -57,20 +63,28 @@ type pdfWriter struct {
 	gradientFunctionBytes int
 
 	// textBuf 复用文字编码缓冲区；WriteText 同步执行，不跨文档共享。
-	textBuf []byte
+	textBuf       []byte
+	externalCache *[256]externalGlyphEntry
+	cjkFont       *canvas.Font
+	isCJK         bool
 }
 
 func newPDFWriter(writer io.Writer) *pdfWriter {
 	w := &pdfWriter{
-		w:          writer,
-		objOffsets: []int{0, 0, 0}, // catalog, metadata, page tree
-		fontSubset: map[*canvas.Font]*pdfFontSubsetter{},
-		fontsH:     map[*canvas.Font]pdfRef{},
-		fontsV:     map[*canvas.Font]pdfRef{},
-		fontsStd:   map[*canvas.Font]pdfRef{},
-		images:     map[image.Image]pdfRef{},
-		compress:   true,
-		subset:     true,
+		w:               writer,
+		objOffsets:      []int{0, 0, 0}, // catalog, metadata, page tree
+		fontSubset:      map[*canvas.Font]*pdfFontSubsetter{},
+		fontsH:          map[*canvas.Font]pdfRef{},
+		fontsV:          map[*canvas.Font]pdfRef{},
+		fontsStd:        map[*canvas.Font]pdfRef{},
+		fontsOtherH:     map[*canvas.Font]map[int]pdfRef{},
+		fontsOtherV:     map[*canvas.Font]map[int]pdfRef{},
+		fontOtherSubset: map[*canvas.Font]*pdfFontSubsetter{},
+		externalFonts:   map[pdfExternalFontKey]*canvas.Font{},
+		externalNames:   map[*canvas.Font]pdfExternalReference{},
+		images:          map[image.Image]pdfRef{},
+		compress:        true,
+		subset:          true,
 	}
 
 	w.write("%%PDF-1.7\n%%Ŧǟċơ\n")
@@ -135,6 +149,10 @@ func (w *pdfWriter) Close() error {
 		w.flateWriter = nil
 		w.pngAlpha = nil
 		w.textBuf = nil
+		w.externalCache = nil
+		w.cjkFont = nil
+		w.externalFonts = nil
+		w.externalNames = nil
 	}()
 	if w.page != nil {
 		w.pages = append(w.pages, w.page.writePage(pdfRef(3)))
@@ -148,7 +166,9 @@ func (w *pdfWriter) Close() error {
 
 	// write fonts
 	w.writeFonts(w.fontsH, false)
-	w.writeFonts(w.fontsV, false)
+	w.writeFonts(w.fontsV, true)
+	w.writeOtherFonts(w.fontsOtherH)
+	w.writeOtherFonts(w.fontsOtherV)
 
 	// document catalog
 	catalog := pdfDict{

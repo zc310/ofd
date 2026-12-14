@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -328,12 +329,25 @@ func TestPDFMultiFDCFFWebFallbackKeepsOtherFontSubset(t *testing.T) {
 	if err := reader.UseFallbackFont(family); err != nil {
 		t.Fatal(err)
 	}
-	var output bytes.Buffer
-	if err := reader.RenderPDF(t.Context(), &output, []int{0, 1}, ofdreader.RenderOptions{DPI: 72, Background: color.White}); err != nil {
-		t.Fatal(err)
+	for _, embed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("嵌入回退字体=%t", embed), func(t *testing.T) {
+			var output bytes.Buffer
+			if err := reader.RenderPDF(t.Context(), &output, []int{0, 1}, ofdreader.RenderOptions{DPI: 72, Background: color.White, PDFEmbedExternalFonts: embed}); err != nil {
+				t.Fatal(err)
+			}
+			if embed {
+				checkCFFPDFPrograms(t, output.Bytes())
+				compareCFFPDFToOFD(t, cffOFDTestDocument(t, data, value, nil), output.Bytes(), value)
+			} else if tool, err := exec.LookPath("pdftotext"); err == nil {
+				cmd := exec.CommandContext(t.Context(), tool, "-", "-")
+				cmd.Stdin = bytes.NewReader(output.Bytes())
+				text, err := cmd.Output()
+				if err != nil || !strings.Contains(string(text), value) {
+					t.Fatalf("未嵌入 CFF 回退字体时文字提取失败: %v, %q", err, text)
+				}
+			}
+		})
 	}
-	checkCFFPDFPrograms(t, output.Bytes())
-	compareCFFPDFToOFD(t, cffOFDTestDocument(t, data, value, nil), output.Bytes(), value)
 }
 
 func TestPDFMultiFDCFFNonidentityCIDKeepsExplicitGlyphs(t *testing.T) {

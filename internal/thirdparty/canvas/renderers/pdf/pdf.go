@@ -12,9 +12,10 @@ import (
 type Options struct {
 	cimage.ImageEncoding
 
-	Compress    bool
-	SubsetFonts bool
-	Producer    string
+	Compress          bool
+	SubsetFonts       bool
+	OmitExternalFonts bool
+	Producer          string
 }
 
 var DefaultOptions = Options{
@@ -43,6 +44,7 @@ func New(w io.Writer, width, height float64, opts *Options) *PDF {
 	page := newPDFWriter(w).NewPage(width, height)
 	page.pdf.SetCompression(opts.Compress)
 	page.pdf.SetFontSubsetting(opts.SubsetFonts)
+	page.pdf.omitExternalFonts = opts.OmitExternalFonts
 	page.pdf.SetProducer(opts.Producer)
 	return &PDF{
 		w:      page,

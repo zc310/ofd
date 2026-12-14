@@ -61,7 +61,9 @@ func (r *Reader) RenderPDF(ctx context.Context, output io.Writer, indices []int,
 	}
 	// PDF 写出器逐字体选择子集化；多 FD CFF 保留该字体面的完整程序。
 	writer := &renderWriter{ctx: ctx, out: output}
-	pdfDoc, err := render.NewPDFDocument(writer, render.PDFOptions{Compress: true, SubsetFonts: true})
+	pdfDoc, err := render.NewPDFDocument(writer, render.PDFOptions{
+		Compress: true, SubsetFonts: true, EmbedExternalFonts: options.PDFEmbedExternalFonts,
+	})
 	if err != nil {
 		return err
 	}

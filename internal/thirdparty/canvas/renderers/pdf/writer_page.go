@@ -37,6 +37,7 @@ type pdfGraphicsState struct {
 	dashes         []float64
 	dashPhase      float64
 	font           *canvas.Font
+	fontRef        pdfRef
 	fontSize       float64
 	fontDirection  ctext.Direction
 	inTextObject   bool

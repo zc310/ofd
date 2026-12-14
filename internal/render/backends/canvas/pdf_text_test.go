@@ -5,12 +5,14 @@ import (
 	"image/color"
 	"math"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/internal/testutil"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	"github.com/zc310/ofd/internal/thirdparty/canvas/renderers/pdf"
@@ -24,6 +26,45 @@ func pdfTextTestFamily(t *testing.T) *canvas.FontFamily {
 		t.Fatal(err)
 	}
 	return family
+}
+
+// SVG 中解析出的系统字体也属于外部字体，不能绕过 PDF 的嵌入选项。
+func TestPDFSVGSystemFontRespectsExternalFontOption(t *testing.T) {
+	const family = "DejaVu Sans"
+	if _, ok := canvas.FindSystemFontFace(family, canvas.FontRegular); !ok {
+		t.Skip("缺少 SVG 测试系统字体")
+	}
+	scene, err := canvas.ParseSVG(strings.NewReader(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><text x="10" y="40" font-family="DejaVu Sans" font-size="16">SVG text</text></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, embed := range []bool{false, true} {
+		t.Run(strconv.FormatBool(embed), func(t *testing.T) {
+			var output bytes.Buffer
+			writer, err := newCanvasPDFDocument(&output, drawing.PDFOptions{SubsetFonts: true, EmbedExternalFonts: embed})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.AddPage(canvasVectorSurface{c: scene}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(output.Bytes(), []byte("/FontFile")) != embed {
+				t.Fatalf("SVG 系统字体内嵌状态不符合选项: embed=%t", embed)
+			}
+			if tool, err := exec.LookPath("pdftotext"); err == nil {
+				cmd := exec.CommandContext(t.Context(), tool, "-", "-")
+				cmd.Stdin = bytes.NewReader(output.Bytes())
+				text, err := cmd.Output()
+				if err != nil || !strings.Contains(string(text), "SVG text") {
+					t.Fatalf("SVG 文字无法提取: %v, %q", err, text)
+				}
+			}
+		})
+	}
 }
 
 func renderPDFText(t *testing.T, width, height float64, draw func(pdfTextRenderer)) []byte {

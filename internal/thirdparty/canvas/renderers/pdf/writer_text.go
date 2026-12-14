@@ -17,30 +17,37 @@ func (w *pdfPageWriter) SetFont(font *canvas.Font, size float64, direction ctext
 	if !w.inTextObject {
 		panic("must be in text object")
 	}
-	if font != w.font || w.fontSize != size || w.fontDirection != direction {
-		w.font = font
-		w.fontSize = size
-		w.fontDirection = direction
-
-		vertical := direction == ctext.TopToBottom || direction == ctext.BottomToTop
-		ref := w.pdf.getFont(font, vertical)
-		// 资源名属于页面或 Form，文字裁剪的 q/Q 只恢复图形状态。
-		name, ok := w.fontNames[ref]
-		if !ok {
-			fonts, _ := w.resources["Font"].(pdfDict)
-			if fonts == nil {
-				fonts = pdfDict{}
-				w.resources["Font"] = fonts
-				w.fontNames = make(map[pdfRef]pdfName)
-			}
-			name = pdfName("F" + strconv.Itoa(len(w.fontNames)))
-			w.fontNames[ref] = name
-			fonts[name] = ref
-		}
-		_, _ = w.WriteString(" /")
-		_, _ = w.WriteString(string(name))
-		w.writeTextOperator("Tf", size)
+	vertical := direction == ctext.TopToBottom || direction == ctext.BottomToTop
+	var ref pdfRef
+	if w.pdf.externalFont(font) && !w.pdf.fontIsCJK(font) && !vertical {
+		ref = w.pdf.getOtherFont(font, false, 0)
+	} else {
+		ref = w.pdf.getFont(font, vertical)
 	}
+	if font != w.font || w.fontSize != size || w.fontDirection != direction || ref != w.fontRef {
+		w.font, w.fontSize, w.fontDirection = font, size, direction
+		w.setFontRef(ref)
+	}
+}
+
+func (w *pdfPageWriter) setFontRef(ref pdfRef) {
+	w.fontRef = ref
+	// 资源名属于页面或 Form，文字裁剪的 q/Q 只恢复图形状态。
+	name, ok := w.fontNames[ref]
+	if !ok {
+		fonts, _ := w.resources["Font"].(pdfDict)
+		if fonts == nil {
+			fonts = pdfDict{}
+			w.resources["Font"] = fonts
+			w.fontNames = make(map[pdfRef]pdfName)
+		}
+		name = pdfName("F" + strconv.Itoa(len(w.fontNames)))
+		w.fontNames[ref] = name
+		fonts[name] = ref
+	}
+	_, _ = w.WriteString(" /")
+	_, _ = w.WriteString(string(name))
+	w.writeTextOperator("Tf", w.fontSize)
 }
 
 // writeTextOperator 直接写入十进制操作数，逐项复用格式化缓冲区。
@@ -150,6 +157,45 @@ func (w *pdfPageWriter) WriteText(mode canvas.WritingMode, TJ ...interface{}) {
 
 	first := true
 	write := func(glyphs []ctext.Glyph) {
+		if w.pdf.externalFont(w.font) {
+			vertical := w.fontDirection == ctext.TopToBottom || w.fontDirection == ctext.BottomToTop
+			buf := w.pdf.textBuf[:0]
+			flush := func() {
+				if len(buf) == 0 {
+					return
+				}
+				if first {
+					w.WriteByte('(')
+					first = false
+				} else {
+					w.WriteString(" (")
+				}
+				_, _ = w.Write(buf)
+				w.WriteByte(')')
+				buf = buf[:0]
+			}
+			for _, glyph := range glyphs {
+				ref, code, _, simple := w.pdf.externalGlyph(w.font, vertical, glyph.ID, glyph.Text)
+				if ref != w.fontRef {
+					flush()
+					w.WriteString("]TJ")
+					w.setFontRef(ref)
+					w.WriteByte('[')
+					first = true
+				}
+				if !simple {
+					buf = appendPDFTextByte(buf, byte(code>>8))
+				}
+				buf = appendPDFTextByte(buf, byte(code))
+			}
+			flush()
+			if cap(buf) <= 64<<10 {
+				w.pdf.textBuf = buf
+			} else {
+				w.pdf.textBuf = nil
+			}
+			return
+		}
 		if first {
 			w.WriteByte('(')
 			first = false
@@ -212,7 +258,14 @@ func (w *pdfPageWriter) WriteText(mode canvas.WritingMode, TJ ...interface{}) {
 			i := 0
 			for j, glyph := range val {
 				if mode == canvas.HorizontalTB || !glyph.Vertical {
-					origXAdvance := int32(w.font.SFNT.GlyphAdvance(glyph.ID))
+					var origXAdvance int32
+					if w.pdf.externalFont(w.font) {
+						vertical := w.fontDirection == ctext.TopToBottom || w.fontDirection == ctext.BottomToTop
+						_, _, advance, _ := w.pdf.externalGlyph(w.font, vertical, glyph.ID, glyph.Text)
+						origXAdvance = int32(advance)
+					} else {
+						origXAdvance = int32(w.font.GlyphAdvance(glyph.ID))
+					}
 					if glyph.XAdvance != origXAdvance {
 						write(val[i : j+1])
 						w.WriteByte(' ')

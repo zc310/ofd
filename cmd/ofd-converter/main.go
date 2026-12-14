@@ -96,6 +96,7 @@ type options struct {
 	dpi                     int
 	pngCompressionLevel     int
 	pdfLossyImages          bool
+	pdfEmbedExternalFonts   bool
 	rasterBackend           string
 	page                    int
 	bg                      string
@@ -243,6 +244,7 @@ func parseArgs(args []string) (*options, error) {
 	flags.IntVar(&opts.dpi, "dpi", opts.dpi, "输出分辨率 (1-1200)")
 	flags.IntVar(&opts.pngCompressionLevel, "png-compression-level", 0, "PNG 无损压缩级别 (1-9；1 优先速度，9 优先压缩率；0 使用编码器默认级别)")
 	flags.BoolVar(&opts.pdfLossyImages, "pdf-lossy-images", false, "OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 75），透明蒙版仍无损保存；默认关闭")
+	flags.BoolVar(&opts.pdfEmbedExternalFonts, "pdf-embed-external-fonts", false, "OFD 转 PDF 时嵌入系统或注册的回退字体；默认仅嵌入 OFD 内嵌字体")
 	flags.StringVar(&opts.rasterBackend, "raster-backend", "", "PNG/JPG/WebP 栅格后端: canvas；缺省 canvas(矢量表面光栅化)")
 	flags.IntVar(&opts.page, "page", opts.page, "指定全局页码 (从 1 开始)，0 表示全部文档体页面")
 	flags.StringVar(&opts.bg, "bg", opts.bg, "背景颜色: transparent, white, black")
@@ -350,10 +352,11 @@ func normalizeConverterArgs(args []string) []string {
 		"format": true, "from": true, "html-format": true, "no-html-text-layer": true, "input-dir": true, "output-dir": true,
 		"output": true,
 		"dpi":    true, "page": true, "bg": true, "dir": true, "workers": true,
-		"raster-backend":        true,
-		"png-compression-level": true,
-		"pdf-lossy-images":      true,
-		"external-workers":      true, "soffice": true, "xpstopdf": true, "office-timeout": true,
+		"raster-backend":           true,
+		"png-compression-level":    true,
+		"pdf-lossy-images":         true,
+		"pdf-embed-external-fonts": true,
+		"external-workers":         true, "soffice": true, "xpstopdf": true, "office-timeout": true,
 		"chrome": true, "paper": true, "landscape": true, "no-print-background": true, "temp-dir": true,
 		"allow-remote": true, "chrome-no-sandbox": true, "md-tables": true,
 		"no-docx-tables": true, "no-docx-images": true, "docx-annotations": true,
@@ -1058,7 +1061,7 @@ func convertToPagedDocument(opts *options, format string) error {
 	if format == "ps" || format == "tex" {
 		option = append(option, converter.DPI(float64(opts.dpi)), converter.BgColor(parseBgColor(opts.bg)))
 	} else {
-		option = append(option, converter.PDFLossyImages(opts.pdfLossyImages))
+		option = append(option, converter.PDFLossyImages(opts.pdfLossyImages), converter.PDFEmbedExternalFonts(opts.pdfEmbedExternalFonts))
 	}
 	if opts.page > 0 {
 		option = append(option, converter.Page(opts.page))

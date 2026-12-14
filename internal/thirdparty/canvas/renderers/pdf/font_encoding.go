@@ -26,6 +26,11 @@ type pdfFontSubsetter struct {
 	known  []bool
 	err    error
 
+	// 外部 CJK 字体的字符码映射到标准 GB1 CID；同一 CID 共享字宽和文字。
+	cids      []uint16
+	cidGlyphs map[uint16]uint16
+	cidTexts  map[uint16]string
+
 	cache [256]pdfGlyphCacheEntry
 }
 

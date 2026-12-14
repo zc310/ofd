@@ -143,17 +143,19 @@ func (p *Fonts) shapedTextLine(face *canvas.FontFace, value string) *canvas.Text
 		return canvas.NewTextLine(face, value, canvas.Left)
 	}
 	key := textLineKey{
-		font:      face.Font,
-		size:      face.Size,
-		style:     drawing.FontStyle(face.Style),
-		variant:   face.Variant,
-		direction: face.Direction,
-		script:    face.Script,
-		language:  face.Language,
-		fill:      face.Fill.Color,
-		hinting:   face.Hinting,
-		value:     value,
-		fauxBold:  face.FauxBold, fauxItalic: face.FauxItalic,
+		font:               face.Font,
+		pdfReferenceName:   face.PDFReferenceName,
+		pdfReferenceFamily: face.PDFReferenceFamily,
+		size:               face.Size,
+		style:              drawing.FontStyle(face.Style),
+		variant:            face.Variant,
+		direction:          face.Direction,
+		script:             face.Script,
+		language:           face.Language,
+		fill:               face.Fill.Color,
+		hinting:            face.Hinting,
+		value:              value,
+		fauxBold:           face.FauxBold, fauxItalic: face.FauxItalic,
 		xOffset: face.XOffset, yOffset: face.YOffset, mmPerEm: face.MmPerEm,
 	}
 	p.textLineMu.Lock()
@@ -182,7 +184,7 @@ func (p *Fonts) shapedTextLine(face *canvas.FontFace, value string) *canvas.Text
 
 // shapedTextLineWeight 计入文本键、span 和字形数组；字体数据由引擎另行持有。
 func shapedTextLineWeight(key textLineKey, line *canvas.Text) int64 {
-	weight := int64(unsafe.Sizeof(key)) + int64(unsafe.Sizeof(*line)) + int64(len(key.value)+len(line.Text)) + 128
+	weight := int64(unsafe.Sizeof(key)) + int64(unsafe.Sizeof(*line)) + int64(len(key.value)+len(key.pdfReferenceName)+len(key.pdfReferenceFamily)+len(line.Text)) + 128
 	line.WalkLines(func(_ float64, spans []canvas.TextSpan) {
 		weight += 32 + int64(cap(spans))*int64(unsafe.Sizeof(canvas.TextSpan{}))
 		for _, span := range spans {
@@ -388,6 +390,15 @@ func (p *Fonts) FaceObject(family drawing.FontFamily, object spec.TextObject, fi
 	face := buildTextFaceStyle(cf, object, fill, style)
 	if face == nil {
 		return nil, nil
+	}
+	if face.Font.Source == canvas.FontSourceExternal && p.Document != nil {
+		if resource := p.GetFont(spec.StID(object.Font)); resource != nil {
+			face.PDFReferenceName = p.referenceName(face, object.Font, resource.FontName)
+			face.PDFReferenceFamily = strings.TrimSpace(resource.FamilyName)
+			if face.PDFReferenceName == "" {
+				face.PDFReferenceName = face.PDFReferenceFamily
+			}
+		}
 	}
 	var actual drawing.FontFamily = cf
 	if style != requestedStyle {

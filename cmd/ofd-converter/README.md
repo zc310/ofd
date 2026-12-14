@@ -44,6 +44,7 @@ ofd-converter --help
 | `-output-dir`          | 批量转换的输出目录；保留输入目录的相对路径结构                                                                                                        |
 | `-format`              | 输出格式: `ofd`, `pdf`, `ps`, `tex`, `docx`, `txt`, `md`, `markdown`, `html`, `png`, `jpg`, `webp`, `tiff`, `svg` |
 | `--pdf-lossy-images`   | OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 `75`），透明蒙版仍无损保存；默认关闭，不改变文字和矢量图形 |
+| `--pdf-embed-external-fonts` | OFD 转 PDF 时嵌入系统或注册的回退字体；默认关闭，OFD 内嵌字体仍会嵌入 |
 | `-from`                | 输入格式（可选）: `eml`, `svg`, `csv`, `tsv`, `png`, `jpg`, `tiff`, `pdf`, `xps`, `md`, `docx`, `doc`, `odt`, `rtf`, `wps`, `pptx`, `xlsx`, `mhtml`, `html` 等；缺省按输入文件扩展名推断 |
 | `-html-format`         | HTML 页面格式: `png`, `jpg`, `webp` 或 `svg`，默认 `png` |
 | `-dpi`                 | 输出分辨率 (1-1200)，默认 150                                                                                                                         |
@@ -377,9 +378,22 @@ ofd-converter --chrome-no-sandbox --allow-remote page.html page.pdf
 
 ### OFD 转 PDF
 
+默认只嵌入 OFD 中实际加载的内嵌字体。没有内嵌的字体，以及内嵌字体无法加载时
+使用的系统或注册回退字体，不会作为字体程序写入 PDF。PDF 引用 OFD 声明的字体名，
+阅读器可在目标机器查找字体；找不到时由阅读器替换。转换机使用回退字体计算的字宽
+可能与目标字体不同，某些字形或布局因此可能变化。普通文字仍可搜索和复制。
+阅读器对字体名和字符映射的支持也会影响查找结果；特殊字形的显示需在目标阅读器验证。
+文字裁剪及部分渐变使用转换机的字形轮廓，目标字体不同也可能影响这些效果。
+需要同时嵌入回退字体时：
+
 ```bash
 ofd-converter input.ofd output.pdf
+ofd-converter --pdf-embed-external-fonts input.ofd output.pdf
 ```
+
+Go 调用方可使用 `converter.PDFEmbedExternalFonts(true)`；`reader.RenderPDF`
+使用 `reader.RenderOptions{PDFEmbedExternalFonts: true}`。外部工具直接生成 PDF
+时不使用此选项。
 
 ### OFD 转纯文本
 

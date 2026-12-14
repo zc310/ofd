@@ -68,7 +68,7 @@ func (w *pdfWriter) getFont(font *canvas.Font, vertical bool) pdfRef {
 	if ref, ok := w.fontsStd[font]; ok {
 		return ref
 	}
-	if standardFont := standardFontName(font); standardFont != "" {
+	if standardFont := standardFontName(font); standardFont != "" && font.Source == canvas.FontSourceUnknown {
 		// handle 14 embedded standard fonts in PDF if name and style match
 		dict := pdfDict{
 			"Type":     pdfName("Font"),
@@ -121,12 +121,14 @@ func (w *pdfWriter) writeFont(ref pdfRef, font *canvas.Font, vertical bool) {
 	// CFF 子集保留数值 CID 并按新 GID 重建 FDSelect（Adobe 5176 §13、§18）。
 	// 页内字符码经 Encoding 映射到 CID，不能把子集 GID 当成原始 CID。
 	sfnt := font.SFNT
-	glyphIDs := w.fontSubset[font].List() // also when not subsetting, to minimize cmap table
-	if err := w.fontSubset[font].err; err != nil {
+	fontSubset := w.fontSubset[font]
+	glyphIDs := fontSubset.List() // also when not subsetting, to minimize cmap table
+	if err := fontSubset.err; err != nil {
 		w.err = err
 		return
 	}
-	subset := w.subset
+	embed := !w.omitExternalFonts || font.Source != canvas.FontSourceExternal
+	subset := w.subset && embed
 	if subset {
 		sfntSubset, err := sfnt.Subset(glyphIDs, cfont.SubsetOptions{Tables: cfont.KeepPDFTables})
 		if err == nil {
@@ -136,11 +138,18 @@ func (w *pdfWriter) writeFont(ref pdfRef, font *canvas.Font, vertical bool) {
 			return
 		}
 	}
-	fontProgram := sfnt.Write()
+	var fontProgram []byte
+	if embed {
+		fontProgram = sfnt.Write()
+	}
 	var cffCIDs []uint16
 	cffCIDKeyed := false
 	cidSystemInfo := pdfDict{"Registry": "Adobe", "Ordering": "Identity", "Supplement": 0}
-	if sfnt.IsCFF && sfnt.CFF != nil {
+	if !embed && w.externalFont(font) {
+		cidSystemInfo = pdfDict{"Registry": "Adobe", "Ordering": "GB1", "Supplement": 5}
+		cffCIDs = make([]uint16, len(glyphIDs))
+		copy(cffCIDs, fontSubset.cids)
+	} else if embed && sfnt.IsCFF && sfnt.CFF != nil {
 		registry, ordering, supplement, cidKeyed := sfnt.CFF.CIDSystemInfo()
 		cffCIDKeyed = cidKeyed
 		if cidKeyed {
@@ -148,7 +157,9 @@ func (w *pdfWriter) writeFont(ref pdfRef, font *canvas.Font, vertical bool) {
 			// Embed the original CFF directly as CIDFontType0C. OpenType streams
 			// make some readers derive a GID map from ToUnicode instead of the
 			// CFF charset when the Encoding CMap is nonidentity.
-			fontProgram = sfnt.Tables["CFF "]
+			if embed {
+				fontProgram = sfnt.Tables["CFF "]
+			}
 		}
 		cffCIDs = make([]uint16, len(glyphIDs))
 		for i, glyphID := range glyphIDs {
@@ -168,10 +179,10 @@ func (w *pdfWriter) writeFont(ref pdfRef, font *canvas.Font, vertical bool) {
 	}
 
 	// calculate the character widths for the W array and shorten it
-	f := 1000.0 / float64(font.SFNT.Head.UnitsPerEm)
+	f := 1000.0 / float64(font.Head.UnitsPerEm)
 	widths := make([]int, len(glyphIDs)+1)
 	for subsetGlyphID, glyphID := range glyphIDs {
-		widths[subsetGlyphID] = int(f*float64(font.SFNT.GlyphAdvance(glyphID)) + 0.5)
+		widths[subsetGlyphID] = int(f*float64(font.GlyphAdvance(glyphID)) + 0.5)
 	}
 	DW := widths[0]
 	W := pdfArray{}
@@ -206,7 +217,9 @@ func (w *pdfWriter) writeFont(ref pdfRef, font *canvas.Font, vertical bool) {
 		// character codes. CIDToGIDMap is defined only for CIDFontType2.
 		byCID := make(map[uint16]int, len(cffCIDs))
 		for i, cid := range cffCIDs {
-			byCID[cid] = widths[i]
+			if _, exists := byCID[cid]; !exists {
+				byCID[cid] = widths[i]
+			}
 		}
 		ids := make([]int, 0, len(byCID))
 		for cid := range byCID {
@@ -235,10 +248,10 @@ begincmap
 		end := min(start+100, len(glyphIDs))
 		_, _ = fmt.Fprintf(&toUnicode, "\n%d beginbfchar", end-start)
 		for code := start; code < end; code++ {
-			value, known := w.fontSubset[font].Text(code)
+			value, known := fontSubset.Text(code)
 			if !known {
 				value = "\uFFFD"
-				if runes := font.SFNT.GlyphToUnicode(glyphIDs[code]); len(runes) > 0 {
+				if runes := font.GlyphToUnicode(glyphIDs[code]); len(runes) > 0 {
 					value = string(runes[0])
 				}
 			}
@@ -277,11 +290,15 @@ end`)
 	var cidSubtype string
 	var fontfileKey pdfName
 	var fontfileRef pdfRef
-	if font.SFNT.IsTrueType {
+	switch {
+	case !embed:
+		// 无字体程序时由阅读器选择替代字体，不写原字体的字形编号。
+		cidSubtype = "CIDFontType2"
+	case font.IsTrueType:
 		cidSubtype = "CIDFontType2"
 		fontfileKey = "FontFile2"
 		fontfileRef = w.writeObject(fontProgramStream)
-	} else if font.SFNT.IsCFF {
+	case font.IsCFF:
 		cidSubtype = "CIDFontType0"
 		fontfileKey = "FontFile3"
 		fontProgramStream.dict["Subtype"] = pdfName("OpenType")
@@ -297,6 +314,9 @@ end`)
 		name = records[0].String()
 	}
 	baseFont := strings.ReplaceAll(name, " ", "")
+	if !embed {
+		baseFont = w.externalBaseFont(font)
+	}
 	if subset {
 		baseFont = subsetTag(fontProgram) + "+" + baseFont
 	}
@@ -331,41 +351,44 @@ end`)
 	// Type0 fonts support two-byte page codes. Their descendant metrics and
 	// CFF charset are indexed by CID; ToUnicode remains indexed by page code.
 	ascent, descent := fontDescriptorMetrics(font)
+	descriptor := pdfDict{
+		"Type":     pdfName("FontDescriptor"),
+		"FontName": pdfName(baseFont),
+		"Flags":    4, // Symbolic
+		"FontBBox": pdfArray{
+			int(f * float64(font.Head.XMin)),
+			int(f * float64(font.Head.YMin)),
+			int(f * float64(font.Head.XMax)),
+			int(f * float64(font.Head.YMax)),
+		},
+		"ItalicAngle": float64(font.Post.ItalicAngle),
+		"Ascent":      ascent,
+		"Descent":     descent,
+		"CapHeight":   int(f * float64(font.OS2.SCapHeight)),
+		"StemV":       80, // taken from Inkscape, should be calculated somehow, maybe use: 10+220*(usWeightClass-50)/900
+	}
+	descendant := pdfDict{
+		"Type":           pdfName("Font"),
+		"Subtype":        pdfName(cidSubtype),
+		"BaseFont":       pdfName(baseFont),
+		"DW":             DW,
+		"W":              W,
+		"CIDSystemInfo":  cidSystemInfo,
+		"FontDescriptor": descriptor,
+	}
 	dict := pdfDict{
-		"Type":      pdfName("Font"),
-		"Subtype":   pdfName("Type0"),
-		"BaseFont":  pdfName(baseFont),
-		"Encoding":  encoding,
-		"ToUnicode": toUnicodeRef,
-		"DescendantFonts": pdfArray{pdfDict{
-			"Type":     pdfName("Font"),
-			"Subtype":  pdfName(cidSubtype),
-			"BaseFont": pdfName(baseFont),
-			"DW":       DW,
-			"W":        W,
-			//"CIDToGIDMap": pdfName("Identity"),
-			"CIDSystemInfo": cidSystemInfo,
-			"FontDescriptor": pdfDict{
-				"Type":     pdfName("FontDescriptor"),
-				"FontName": pdfName(baseFont),
-				"Flags":    4, // Symbolic
-				"FontBBox": pdfArray{
-					int(f * float64(font.SFNT.Head.XMin)),
-					int(f * float64(font.SFNT.Head.YMin)),
-					int(f * float64(font.SFNT.Head.XMax)),
-					int(f * float64(font.SFNT.Head.YMax)),
-				},
-				"ItalicAngle": float64(font.SFNT.Post.ItalicAngle),
-				"Ascent":      ascent,
-				"Descent":     descent,
-				"CapHeight":   int(f * float64(font.SFNT.OS2.SCapHeight)),
-				"StemV":       80, // taken from Inkscape, should be calculated somehow, maybe use: 10+220*(usWeightClass-50)/900
-				fontfileKey:   fontfileRef,
-			},
-		}},
+		"Type":            pdfName("Font"),
+		"Subtype":         pdfName("Type0"),
+		"BaseFont":        pdfName(baseFont),
+		"Encoding":        encoding,
+		"ToUnicode":       toUnicodeRef,
+		"DescendantFonts": pdfArray{descendant},
+	}
+	if embed && fontfileKey != "" {
+		descriptor[fontfileKey] = fontfileRef
 	}
 
-	if !subset && font.SFNT.IsTrueType {
+	if embed && !subset && font.IsTrueType {
 		cidToGIDMap := make([]byte, 2*len(glyphIDs))
 		for subsetGlyphID, glyphID := range glyphIDs {
 			j := int(subsetGlyphID) * 2
@@ -380,12 +403,12 @@ end`)
 			cidToGIDMapStream.dict["Filter"] = pdfFilterFlate
 		}
 		cidToGIDMapRef := w.writeObject(cidToGIDMapStream)
-		dict["DescendantFonts"].(pdfArray)[0].(pdfDict)["CIDToGIDMap"] = cidToGIDMapRef
-	} else if font.SFNT.IsTrueType {
+		descendant["CIDToGIDMap"] = cidToGIDMapRef
+	} else if embed && font.IsTrueType {
 		// CIDs equal the new (subset) glyph IDs; Identity is the spec default
 		// when CIDToGIDMap is absent, but strict RIPs are happier with it
 		// spelled out (matches Acrobat/Affinity output).
-		dict["DescendantFonts"].(pdfArray)[0].(pdfDict)["CIDToGIDMap"] = pdfName("Identity")
+		descendant["CIDToGIDMap"] = pdfName("Identity")
 	}
 
 	w.objOffsets[ref-1] = w.pos

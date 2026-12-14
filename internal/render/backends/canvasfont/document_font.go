@@ -155,6 +155,8 @@ type Fonts struct {
 	// closed 在关闭开始时置位。各缓存持有自己的锁时也可检查，
 	// 避免为了拒绝关闭后的发布而反向获取实例锁。
 	closed         atomic.Bool
+	referenceMu    sync.Mutex
+	references     [16]fontReference
 	textLineMu     sync.Mutex
 	textLineCache  shapingCache[textLineKey, *canvas.Text]
 	textWidthMu    sync.Mutex
@@ -192,20 +194,22 @@ type fontPathKey struct {
 // FauxBold/FauxItalic 也可能由 FontFamily.Face 根据实际可用样式自动生成。
 // Deco 可含无法比较的自定义状态，带装饰的文字行直接绕过缓存。
 type textLineKey struct {
-	font             *canvas.Font
-	size             float64
-	style            drawing.FontStyle
-	variant          canvas.FontVariant
-	direction        text.Direction
-	script           text.Script
-	language         string
-	fill             color.RGBA
-	value            string
-	hinting          font.Hinting
-	fauxBold         float64
-	fauxItalic       float64
-	xOffset, yOffset int32
-	mmPerEm          float64
+	font               *canvas.Font
+	pdfReferenceName   string
+	pdfReferenceFamily string
+	size               float64
+	style              drawing.FontStyle
+	variant            canvas.FontVariant
+	direction          text.Direction
+	script             text.Script
+	language           string
+	fill               color.RGBA
+	value              string
+	hinting            font.Hinting
+	fauxBold           float64
+	fauxItalic         float64
+	xOffset, yOffset   int32
+	mmPerEm            float64
 }
 
 // textWidthKey 标识一次确定的文本排版宽度。宽度只由字体数据、字号、样式、
@@ -494,6 +498,9 @@ func (p *Fonts) Close() {
 		return
 	}
 	p.closed.Store(true)
+	p.referenceMu.Lock()
+	clear(p.references[:])
+	p.referenceMu.Unlock()
 	// 逐族放手，否则注册表的引用计数只增不减，字体字节永远等不到释放。
 	// 调用方没声明删除时 releaseFallbackFamily 只减计数不删表，行为不变。
 	fontCacheMu.Lock()
@@ -1657,6 +1664,7 @@ func loadEmbeddedFont(p *Fonts, family *canvas.FontFamily, source *embeddedFontS
 			} else if !fontFamilyUsable(family) {
 				failures = append(failures, fmt.Errorf("映射字体缺少必要字形表"))
 			} else {
+				family.Face(1, canvasStyle(style)).Font.Source = canvas.FontSourceDocument
 				return nil
 			}
 		}
@@ -1670,6 +1678,7 @@ func loadEmbeddedFont(p *Fonts, family *canvas.FontFamily, source *embeddedFontS
 		} else if !fontFamilyUsable(family) {
 			failures = append(failures, fmt.Errorf("修复字体缺少必要字形表"))
 		} else {
+			family.Face(1, canvasStyle(style)).Font.Source = canvas.FontSourceDocument
 			return nil
 		}
 	}
@@ -1679,6 +1688,7 @@ func loadEmbeddedFont(p *Fonts, family *canvas.FontFamily, source *embeddedFontS
 	} else if !fontFamilyUsable(family) {
 		failures = append(failures, fmt.Errorf("原始字体缺少必要字形表"))
 	} else {
+		family.Face(1, canvasStyle(style)).Font.Source = canvas.FontSourceDocument
 		return nil
 	}
 	if len(failures) > 0 {

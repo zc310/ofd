@@ -25,7 +25,9 @@ func loadExternalFont(family *canvas.FontFamily, data []byte, index int, style d
 	if err := family.LoadFont(data, index, canvasStyle(style)); err != nil {
 		return err
 	}
-	selectUnicodeCmap(family.Face(1, canvasStyle(style)).Font)
+	loaded := family.Face(1, canvasStyle(style)).Font
+	loaded.Source = canvas.FontSourceExternal
+	selectUnicodeCmap(loaded)
 	if !fontFamilyUsable(family) {
 		return errExternalFontUnusable
 	}

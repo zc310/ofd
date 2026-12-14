@@ -65,7 +65,8 @@ func (r *PDF) renderText(text *canvas.Text, matrix canvas.Matrix, paint *canvas.
 
 			r.w.StartTextObject()
 			r.w.SetFill(fill, paintMatrix)
-			r.w.SetFont(span.Face.Font, span.Face.Size, span.Direction)
+			font := r.w.pdf.externalFontView(span.Face.Font, span.Face.PDFReferenceName, span.Face.PDFReferenceFamily)
+			r.w.SetFont(font, span.Face.Size, span.Direction)
 			r.w.SetTextPosition(textMatrix)
 
 			if 0.0 < span.Face.FauxBold {

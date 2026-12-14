@@ -252,6 +252,9 @@ type Font struct {
 	variations string
 	features   string
 
+	// Source 在字体发布前设置，供 PDF 区分文档内嵌字体和外部回退字体。
+	Source FontSource
+
 	// glyphCache memoizes toPath outlines for this font. It lives on the font
 	// rather than in a package-level cache: a shared cache keyed by *Font would
 	// keep every font (and its parsed glyph tables, tens of MB for CJK) alive
@@ -260,13 +263,27 @@ type Font struct {
 	glyphCache glyphPathCacheStore
 }
 
+// FontSource 标识渲染字体的来源；未知来源保持写入器原有行为。
+type FontSource uint8
+
+const (
+	FontSourceUnknown FontSource = iota
+	FontSourceDocument
+	FontSourceExternal
+)
+
 // LoadSystemFont 加载系统匹配的字体面，Style 保留实际原生样式而非请求样式。
 func LoadSystemFont(name string, style FontStyle) (*Font, error) {
 	metadata, ok := FindSystemFontFace(name, style)
 	if !ok {
 		return nil, fmt.Errorf("failed to find font '%s'", name)
 	}
-	return LoadFontCollection(metadata.Filename, metadata.Index, nativeFontStyle(metadata.Style))
+	loaded, err := LoadFontCollection(metadata.Filename, metadata.Index, nativeFontStyle(metadata.Style))
+	if err != nil {
+		return nil, err
+	}
+	loaded.Source = FontSourceExternal
+	return loaded, nil
 }
 
 func nativeFontStyle(style font.Style) FontStyle {
@@ -623,6 +640,11 @@ func (family *FontFamily) Face(size float64, args ...any) *FontFace {
 // FontFace defines a font face from a given font. It specifies the font size, color, faux styles and font decorations.
 type FontFace struct {
 	Font *Font
+
+	// PDFReferenceName 是 OFD 声明的字体名，只用于未嵌入字体的 PDF 引用。
+	PDFReferenceName string
+	// PDFReferenceFamily 是 OFD 的字体族名，供阅读器匹配未嵌入字体。
+	PDFReferenceFamily string
 
 	Size    float64 // in mm
 	Style   FontStyle

@@ -173,10 +173,11 @@ func newCanvasPDFDocument(w io.Writer, options drawing.PDFOptions) (drawing.PDFD
 	return &canvasPDFDocument{
 		w: w,
 		options: pdf.Options{
-			Compress:      options.Compress,
-			SubsetFonts:   options.SubsetFonts,
-			ImageEncoding: imageEncoding,
-			Producer:      options.Producer,
+			Compress:          options.Compress,
+			SubsetFonts:       options.SubsetFonts,
+			OmitExternalFonts: !options.EmbedExternalFonts,
+			ImageEncoding:     imageEncoding,
+			Producer:          options.Producer,
 		},
 	}, nil
 }

@@ -32,6 +32,28 @@ var gb1Values = sync.OnceValue(func() []uint16 {
 	return values
 })
 
+// gb1Reverse 优先选择与 Adobe-GB1-UCS2 提取文字一致的 CID。
+//
+//nolint:gochecknoglobals // 不可变的反向表惰性加载并在所有文档间共享。
+var gb1Reverse = sync.OnceValue(func() map[string]uint16 {
+	reverse := make(map[string]uint16, gb1Count)
+	for cid := 1; cid < gb1Count; cid++ {
+		text, ok := GB1Text(cid)
+		if ok && text != "" && text != "\uFFFD" {
+			if _, exists := reverse[text]; !exists {
+				reverse[text] = uint16(cid)
+			}
+		}
+	}
+	return reverse
+})
+
+// GB1CID 查询可供 PDF 字体替代使用的 Adobe-GB1 字符标识。
+func GB1CID(text string) (uint16, bool) {
+	cid, ok := gb1Reverse()[text]
+	return cid, ok
+}
+
 // GB1GlyphUnicode 返回字体修复使用的单个 Unicode 码位，
 // 保留 cidToUnicode/Adobe-GB1 中的竖排字符、私用字符和兼容字符。
 func GB1GlyphUnicode(cid int) (rune, bool) {

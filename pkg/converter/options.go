@@ -140,6 +140,14 @@ func PDFParallel(enabled bool) Option {
 	}
 }
 
+// PDFEmbedExternalFonts 控制 OFD 转 PDF 时是否嵌入系统或注册的回退字体。
+// 默认关闭：外部字体由 PDF 阅读器查找或替换；OFD 内嵌字体仍会嵌入。
+func PDFEmbedExternalFonts(enabled bool) Option {
+	return func(c *Converter) {
+		c.pdfEmbedExternalFonts = enabled
+	}
+}
+
 // PDFLossyImages 允许 OFD 转 PDF 时将图片颜色数据编码为 JPEG，默认关闭。
 // 已有 JPEG 尽量保留原始编码；透明蒙版仍无损保存，不影响文字和矢量图形。
 // 新编码 JPEG 使用 Go 标准库默认质量 75；本选项不控制 PDF 导入或 PNG/JPG 输出。

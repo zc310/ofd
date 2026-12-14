@@ -97,7 +97,15 @@ func (w *pdfWriter) writeVal(i interface{}) {
 	case pdfRef:
 		w.write("%v 0 R", v)
 	case pdfName:
-		w.writeString("/" + string(v))
+		w.writeString("/")
+		for i := 0; i < len(v); i++ {
+			b := v[i]
+			if b < 33 || b > 126 || strings.ContainsRune("#%()/<>[]{}", rune(b)) {
+				w.write("#%02X", b)
+			} else {
+				w.writeString(string(b))
+			}
+		}
 	case pdfFilter:
 		w.writeString("/" + string(v))
 	case pdfArray:

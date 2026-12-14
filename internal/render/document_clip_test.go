@@ -124,10 +124,14 @@ func TestPathBoundaryClipsOverflowInRasterAndPDF(t *testing.T) {
 	t.Run("PDF", func(t *testing.T) { check(t, clipPDFImage(t, surface, 254)) })
 }
 
-func clipPDFBytes(t *testing.T, surface VectorSurface) []byte {
+func clipPDFBytes(t *testing.T, surface VectorSurface, options ...PDFOptions) []byte {
 	t.Helper()
 	var output bytes.Buffer
-	pdf, err := NewPDFDocument(&output, PDFOptions{})
+	var opts PDFOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	pdf, err := NewPDFDocument(&output, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,13 +144,13 @@ func clipPDFBytes(t *testing.T, surface VectorSurface) []byte {
 	return output.Bytes()
 }
 
-func clipPDFImage(t *testing.T, surface VectorSurface, dpi int) image.Image {
+func clipPDFImage(t *testing.T, surface VectorSurface, dpi int, options ...PDFOptions) image.Image {
 	t.Helper()
 	tool, err := exec.LookPath("pdftoppm")
 	if err != nil {
 		t.Skip("缺少pdftoppm，跳过PDF像素检查")
 	}
-	pages, err := testutil.RasterizePDFPages(t.Context(), tool, clipPDFBytes(t, surface), dpi)
+	pages, err := testutil.RasterizePDFPages(t.Context(), tool, clipPDFBytes(t, surface, options...), dpi)
 	if err != nil {
 		t.Fatal(err)
 	}

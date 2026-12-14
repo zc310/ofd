@@ -73,6 +73,7 @@ err := converter.PDF(ctx, input, output, converter.Page(1))
 | `PNGCompressionLevel(level)` | PNG 无损压缩级别：1 优先速度，9 优先压缩率，默认 0 使用编码器的默认级别。 |
 | `WEBP()` / `HTMLWEBP()` | 导出 WebP 页面或将其内嵌到 HTML；使用固定质量 90 的有损编码并保留透明通道。 |
 | `PDFLossyImages(true)` | 允许 OFD 转 PDF 时将图片颜色数据编码为 JPEG；默认关闭。 |
+| `PDFEmbedExternalFonts(true)` | 将系统或注册的回退字体嵌入 PDF；默认关闭，PDF 引用 OFD 声明的字体，由阅读器查找或替换。OFD 内嵌字体仍会嵌入。 |
 | `Writer` / `ImageWriter` | `Image` 必须配置的输出回调，分别提供编码流或解码后的图像。 |
 
 PDF 有损图片选项不影响文字和矢量内容，透明蒙版仍无损保存，已有 JPEG 尽量不重复压缩；
@@ -195,6 +196,9 @@ fmt.Println(len(png.Bytes()), report.Stats.ObjectsVisited)
 - `RenderPage` 和 `RenderPDF` 将编码结果写入 `io.Writer`。
   `RenderPages` 按页同步回调 `consume(ctx, position, pageIndex, data)`。
   `data` 在回调返回后会复用，需要保留时必须复制；回调内不要重入同一 Reader。
+- `RenderPDF` 默认不嵌入系统或注册的回退字体；设置
+  `reader.RenderOptions{PDFEmbedExternalFonts: true}` 可将其嵌入。OFD 内嵌字体仍会嵌入。
+  未嵌入字体由阅读器在目标机器查找或替换，字形和布局可能因字体度量不同而变化。
 - 渲染 DPI 范围为 1–600，默认 96；单页还受像素预算限制。
   图像和复合单元的替代资源按放置变换及输出分辨率选择，文字和链接仍从矢量描述提取。
 - `Versions` / `SelectVersion` 提供版本清单与切换；切换成功后需重新读取页面、

@@ -66,6 +66,46 @@ func matchesDeclaredFont(face *canvas.FontFace, resource *spec.Font) bool {
 	return false
 }
 
+type fontReference struct {
+	face           *canvas.Font
+	declared, name string
+}
+
+// 同一资源可能选用不同回退面，命中时同时核对实际字体和声明名。
+func (p *Fonts) referenceName(face *canvas.FontFace, id spec.StRefID, declared string) string {
+	p.referenceMu.Lock()
+	defer p.referenceMu.Unlock()
+	entry := &p.references[id&15]
+	if entry.face == face.Font && entry.declared == declared {
+		return entry.name
+	}
+	name := strings.TrimSpace(declared)
+	if matchesDeclaredFaceName(face, name) {
+		if records := face.Font.SFNT.Name.Get(font.NamePostScript); len(records) > 0 {
+			name = records[0].String()
+		}
+	}
+	if !p.isClosed() {
+		*entry = fontReference{face.Font, declared, name}
+	}
+	return name
+}
+
+// matchesDeclaredFaceName 不把同族的其他字体面误认成所声明的字体。
+func matchesDeclaredFaceName(face *canvas.FontFace, name string) bool {
+	if face == nil || face.Font == nil || face.Font.SFNT == nil || face.Font.SFNT.Name == nil || strings.TrimSpace(name) == "" {
+		return false
+	}
+	for _, id := range []font.NameID{font.NameFull, font.NamePostScript} {
+		for _, record := range face.Font.SFNT.Name.Get(id) {
+			if strings.EqualFold(strings.TrimSpace(record.String()), strings.TrimSpace(name)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (f canvasFontFace) nativeGlyphPath(value string) *canvas.Path {
 	path := &canvas.Path{}
 	advance := 0.0
