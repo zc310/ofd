@@ -6,7 +6,9 @@ import (
 	"image/png"
 	"testing"
 
+	"github.com/zc310/ofd/internal/render/drawing"
 	"github.com/zc310/ofd/internal/render/imageasset"
+	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
@@ -26,6 +28,50 @@ func TestCanvasImageReusesEncodedBytes(t *testing.T) {
 			}
 			if again := canvasImage(lazy); again != converted {
 				t.Fatal("canvas 图片转换结果应被缓存复用")
+			}
+		})
+	}
+}
+
+func TestPDFJPEGDrawAndClipDoNotDecodePixels(t *testing.T) {
+	data := encodeJPEG(t)
+	for _, clipped := range []bool{false, true} {
+		t.Run(map[bool]string{false: "绘制", true: "裁剪"}[clipped], func(t *testing.T) {
+			lazy := imageasset.NewEncodedImage("jpeg", data)
+			converted, ok := canvasImage(lazy).(*cimage.Image)
+			if !ok {
+				t.Fatal("JPEG 未保留编码包装")
+			}
+			scene := canvas.New(10, 10)
+			backend := newCanvasBackend(canvas.NewContext(scene))
+			if clipped {
+				clip := canvas.Rectangle(2, 2).Translate(1, 1)
+				clipping, ok := backend.(*canvasBackend)
+				if !ok {
+					t.Fatal("canvas 后端不支持图片裁剪")
+				}
+				clipping.ImageClipper()(lazy, canvas.Identity, clip)
+			} else {
+				backend.RenderImage(lazy, canvas.Identity)
+			}
+			var output bytes.Buffer
+			writer, err := newCanvasPDFDocument(&output, drawing.PDFOptions{Compress: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.AddPage(canvasVectorSurface{c: scene}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(output.Bytes(), data) {
+				t.Fatal("PDF 未保留原始 JPEG 字节")
+			}
+			// 输出完成后截断数据；若此前已解码，缓存会让这次读取错误地成功。
+			converted.Bytes = data[:len(data)-10]
+			if _, err := converted.Image(); err == nil {
+				t.Fatal("截断 JPEG 完整解码应失败")
 			}
 		})
 	}
