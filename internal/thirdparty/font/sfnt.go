@@ -1,6 +1,7 @@
 package font
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -917,8 +918,25 @@ type nameRecord struct {
 func (record nameRecord) String() string {
 	var decoder *encoding.Decoder
 	if record.Platform == PlatformUnicode || record.Platform == PlatformWindows {
+		// 系统字体索引中常见的短英文名称可直接从 UTF-16BE 取低字节。
+		// 非 ASCII、奇数长度和长名称仍交给原解码器。
+		var ascii [64]byte
+		if len(record.Value)%2 == 0 && len(record.Value) <= 2*len(ascii) {
+			n := len(record.Value) / 2
+			i := 0
+			for i < n && record.Value[2*i] == 0 && record.Value[2*i+1] < 128 {
+				ascii[i] = record.Value[2*i+1]
+				i++
+			}
+			if i == n {
+				return string(ascii[:n])
+			}
+		}
 		decoder = unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM).NewDecoder()
 	} else if record.Platform == PlatformMacintosh && record.Encoding == EncodingMacintoshRoman {
+		if !bytes.ContainsFunc(record.Value, func(r rune) bool { return r >= 128 }) {
+			return string(record.Value)
+		}
 		decoder = charmap.Macintosh.NewDecoder()
 	}
 	if decoder == nil {

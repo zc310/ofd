@@ -30,6 +30,9 @@ func TestNameRecordStringStillDecodesSupportedEncodings(t *testing.T) {
 		record nameRecord
 		want   string
 	}{
+		{"英文族名", nameRecord{Platform: PlatformWindows, Value: []byte{0, 'A', 0, 'B'}}, "AB"},
+		{"奇数字节", nameRecord{Platform: PlatformUnicode, Value: []byte{0, 'A', 0}}, "A�"},
+		{"Mac 英文", nameRecord{Platform: PlatformMacintosh, Encoding: EncodingMacintoshRoman, Value: []byte("ABC")}, "ABC"},
 		{"Unicode", nameRecord{Platform: PlatformUnicode, Encoding: EncodingUnicode2BMP, Value: []byte{0, 'G', 0x4e, 0x2d}}, "G中"},
 		{"Windows", nameRecord{Platform: PlatformWindows, Encoding: EncodingWindowsUnicodeBMP, Value: []byte{0, 'G', 0x4e, 0x2d}}, "G中"},
 		{"Macintosh Roman", nameRecord{Platform: PlatformMacintosh, Encoding: EncodingMacintoshRoman, Value: []byte{'C', 'a', 'f', 0x8e}}, "Café"},
