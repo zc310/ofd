@@ -85,22 +85,9 @@ pdf-compare -o /tmp/ofd/pdf-compare/review.html original.pdf revised.pdf
 pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.html baseline.pdf actual.pdf
 ```
 
-PageDiff 是支持 Linux、Windows 和 macOS 的桌面对比工具，可比较 TXT 文字、OFD/PDF 文档、
-PNG/JPEG/WebP 图片，也支持 TXT 与文档的文字核对、图片与文档指定页的画面对比。
-提供差异导航、可调透明度叠加和离线 HTML 导出，使用 MyGo 原生界面，支持简体中文、繁体中文和英文。
-文档之间支持独立页范围、指定页对和渲染 DPI；局部比较只处理所选页的文字和画面，适合分段核对大文档。
-画面比较设置支持最小区域变化像素数和密度（默认 1 像素、5%），仅过滤差异框，保留原始变化统计与相同判定。
-「重新比较」保存成功任务的文件及比较条件，可按原条件重比最新文件，也可调整范围后再开始。
-页头显示应用图标，Windows 和 Linux 可单击打开窗口操作菜单。
-比较规则、参数和示例见 [PageDiff 使用说明](cmd/pagediff/README.md)。
-
-再次选择输入文件时，选择框默认打开当前侧文件所在目录；当前侧尚未选文件时使用另一侧目录。
-
-在 Linux 或 macOS 上运行 `make pagediff` 可一次生成 Linux、Windows 的 amd64 和 arm64 ZIP，以及 Linux、Windows、macOS 通用架构 ZIP。Linux 和 Windows 通用包内各含两个程序，解压后按系统架构选择。`make package-pagediff-zip` 可单独生成当前目标平台的 ZIP；Linux 单架构包解压后运行 `./PageDiff/pagediff`。`make linux-universal`、`make windows-universal` 和 `make macos-universal` 分别生成对应通用包，Linux 交叉构建的 macOS 应用需在 macOS 上签名。`package-tools` 统一包含 PageDiff ZIP，桌面及跨架构入口复用它；Linux 交叉打包 macOS 命令行工具时跳过 PageDiff 应用包。`make package-pagediff-linux` 生成带启动菜单、任务栏图标和运行依赖声明的 DEB / RPM，支持 Linux amd64 和 arm64。[PageDiff 安装与打包](cmd/pagediff/README.md)
-
-OFD 与 PDF 比较均先复制输入快照；文字、结构和画面读取同一份副本，复制完成后的源文件更新不影响已复制的输入，结束后清理快照。
-
-各类报告均记录渲染器与工具版本、平台、可获取的构建信息，以及可用的 Fontconfig 字体清单和摘要，便于复现比较环境。HTML 中可展开“渲染环境”查看。
+[PageDiff](cmd/pagediff/README.md) 是支持 Linux、Windows 和 macOS 的桌面对比工具，
+可比较 TXT、OFD/PDF 和图片，支持跨格式核对、差异导航与离线 HTML 导出。
+比较规则、使用方法及安装打包说明见其文档。
 
 创建清单见 [creator 示例](cmd/ofd-creator/examples)，对比报告选项见
 [OFD 对比说明](cmd/ofd-compare/README.md)和 [PDF 对比说明](cmd/pdf-compare/README.md)。
