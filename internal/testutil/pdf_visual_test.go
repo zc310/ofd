@@ -65,6 +65,15 @@ func TestRasterizePDFPagesRejectsInvalidArguments(t *testing.T) {
 	}
 }
 
+func TestRasterizePDFPageRangeRejectsInvalidPageRange(t *testing.T) {
+	if _, err := RasterizePDFPageRange(context.Background(), "pdftoppm", []byte("pdf"), 36, -1, 3); err == nil {
+		t.Fatal("负页码应返回错误")
+	}
+	if _, err := RasterizePDFPageRange(context.Background(), "pdftoppm", []byte("pdf"), 36, 3, 1); err == nil {
+		t.Fatal("倒置页码区间应返回错误")
+	}
+}
+
 func TestRasterizePDFPagesPreservesContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

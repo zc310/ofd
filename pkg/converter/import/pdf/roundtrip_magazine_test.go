@@ -20,8 +20,8 @@ import (
 const (
 	roundTripSimilarityThreshold = 0.90
 	roundTripMatchRateThreshold  = 0.75
-	// 只比前几页：magazine 有 60 页，全量栅格化在这个测试里太慢，而前 3 页已经
-	// 覆盖标题、导航、多栏排版与图文混排。
+	// 只栅格化并比较前几页：magazine 有 60 页，全量栅格化在这个测试里太慢，
+	// 而前 3 页已经覆盖标题、导航、多栏排版与图文混排。
 	roundTripComparePages = 3
 )
 
@@ -60,18 +60,17 @@ func TestMagazinePDFRoundTripSimilarity(t *testing.T) {
 		t.Fatalf("OFD 转 PDF 失败: %v", err)
 	}
 
-	originalImages, err := testutil.RasterizePDFPages(t.Context(), pdftoppm, original, 96)
+	originalImages, err := testutil.RasterizePDFPageRange(t.Context(), pdftoppm, original, 96, 1, roundTripComparePages)
 	if err != nil {
 		t.Fatalf("栅格化原 PDF 失败: %v", err)
 	}
-	roundTripImages, err := testutil.RasterizePDFPages(t.Context(), pdftoppm, roundTrip.Bytes(), 96)
+	roundTripImages, err := testutil.RasterizePDFPageRange(t.Context(), pdftoppm, roundTrip.Bytes(), 96, 1, roundTripComparePages)
 	if err != nil {
 		t.Fatalf("栅格化往返 PDF 失败: %v", err)
 	}
 
-	// 只取前几页比较。RasterizePDFPages 会栅格化全部页面，但比较前先截断，
-	// 省掉后面几十页的逐像素计算。
-	compared := min(len(roundTripImages), min(len(originalImages), roundTripComparePages))
+	// 页数不足 3 时比较共同的前几页。
+	compared := min(len(roundTripImages), len(originalImages))
 	if compared == 0 {
 		t.Fatal("没有可比较的页面")
 	}

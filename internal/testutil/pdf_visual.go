@@ -27,8 +27,26 @@ type VisualComparison struct {
 	WorstPageMatchRate  float64
 }
 
+// PDF 栅格化页码参数错误。
+var (
+	errPDFPageNegative = errors.New("PDF 栅格化页码不能为负")
+	errPDFPageRange    = errors.New("PDF 栅格化页码区间无效")
+)
+
 // RasterizePDFPages 使用 pdftoppm 将 PDF 的所有页面栅格化为 RGBA 图像。
 func RasterizePDFPages(ctx context.Context, pdftoppm string, pdf []byte, dpi int) ([]*image.RGBA, error) {
+	return RasterizePDFPageRange(ctx, pdftoppm, pdf, dpi, 0, 0)
+}
+
+// RasterizePDFPageRange 使用 pdftoppm 将 PDF 指定页码区间栅格化为 RGBA 图像。
+// first、last 为 1 起始的闭区间；任一为 0 表示该端不限。只生成区间内的页面。
+func RasterizePDFPageRange(ctx context.Context, pdftoppm string, pdf []byte, dpi, first, last int) ([]*image.RGBA, error) {
+	if first < 0 || last < 0 {
+		return nil, fmt.Errorf("%w: first=%d last=%d", errPDFPageNegative, first, last)
+	}
+	if first > 0 && last > 0 && first > last {
+		return nil, fmt.Errorf("%w: first=%d last=%d", errPDFPageRange, first, last)
+	}
 	if strings.TrimSpace(pdftoppm) == "" {
 		return nil, errors.New("pdftoppm 路径为空")
 	}
@@ -49,7 +67,15 @@ func RasterizePDFPages(ctx context.Context, pdftoppm string, pdf []byte, dpi int
 		return nil, fmt.Errorf("写入待栅格化 PDF 失败: %w", err)
 	}
 	prefix := filepath.Join(dir, "page")
-	command := exec.CommandContext(ctx, pdftoppm, "-png", "-r", strconv.Itoa(dpi), input, prefix)
+	args := []string{"-png", "-r", strconv.Itoa(dpi)}
+	if first > 0 {
+		args = append(args, "-f", strconv.Itoa(first))
+	}
+	if last > 0 {
+		args = append(args, "-l", strconv.Itoa(last))
+	}
+	args = append(args, input, prefix)
+	command := exec.CommandContext(ctx, pdftoppm, args...)
 	if output, err := command.CombinedOutput(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
