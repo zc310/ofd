@@ -92,10 +92,13 @@ test('多页图片、ZIP 和选页输出保持页数与页序', { skip }, async 
 });
 
 test('文件转换支持中文路径、单页 ZIP 并拒绝覆盖', { skip }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gofd-node-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gofd-node-'));
+  const directory = path.join(root, '中文目录');
   try {
-    const input = path.join(directory, '中文.csv');
-    const ofd = path.join(directory, '中文.ofd');
+    await fs.mkdir(directory);
+    // CSV 文件名会成为文档标题；保持 basename 为 ASCII，避免此路径测试依赖系统字体。
+    const input = path.join(directory, 'input.csv');
+    const ofd = path.join(directory, 'output.ofd');
     const zip = path.join(directory, 'pages.zip');
     await fs.writeFile(input, csv);
     assert.equal(await convertFile(input, ofd, { from: 'csv', to: 'ofd' }), undefined);
@@ -112,7 +115,7 @@ test('文件转换支持中文路径、单页 ZIP 并拒绝覆盖', { skip }, as
       { code: 'IO_ERROR' });
     await assert.rejects(fs.stat(failed), { code: 'ENOENT' });
   } finally {
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true });
   }
 });
 
