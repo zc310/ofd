@@ -71,6 +71,7 @@ err := converter.PDF(ctx, input, output, converter.Page(1))
 | `Page(n)` | 从 **1** 开始，按多文档体合并后的全局页码选页。 |
 | `DPI(dpi)` | 控制栅格输出分辨率。库默认 96 DPI、透明背景；CLI 默认 150 DPI、白色背景。 |
 | `PNGCompressionLevel(level)` | PNG 无损压缩级别：1 优先速度，9 优先压缩率，默认 0 使用编码器的默认级别。 |
+| `ParallelRendering(true)` | 启用 PDF 或多页 PNG 并行渲染，默认关闭。PNG 使用默认后端且仅配置 `Writer` 时最多并行处理 4 页，按页序写出，峰值内存会增加。超过约 839 万像素的页面仍串行处理。 |
 | `WEBP()` / `HTMLWEBP()` | 导出 WebP 页面或将其内嵌到 HTML；使用固定质量 90 的有损编码并保留透明通道。 |
 | `PDFLossyImages(true)` | 允许 OFD 转 PDF 时将图片颜色数据编码为 JPEG；默认关闭。 |
 | `PDFEmbedExternalFonts(true)` | 将系统或注册的回退字体嵌入 PDF；默认关闭，PDF 引用 OFD 声明的字体，由阅读器查找或替换。OFD 内嵌字体仍会嵌入。 |

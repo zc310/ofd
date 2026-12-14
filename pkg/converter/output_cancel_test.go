@@ -68,7 +68,7 @@ func TestConversionsReportCancellationDuringFinalOutput(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				output := &cancelOutput{cancel: cancel}
-				err := Encode(ctx, format, input, output, DPI(24), PDFParallel(parallel))
+				err := Encode(ctx, format, input, output, DPI(24), ParallelRendering(parallel))
 				if err != context.Canceled || output.writes == 0 {
 					t.Fatalf("最后一页写出中取消 = %v writes=%d", err, output.writes)
 				}
@@ -142,7 +142,7 @@ func TestPDFFailedOutputStopsFurtherRendering(t *testing.T) {
 		for _, short := range []bool{false, true} {
 			output := &failedPDFOutput{short: short}
 			background := &failureObservedBackground{writer: output}
-			err := PDF(t.Context(), input, output, PDFParallel(parallel), BgColor(background))
+			err := PDF(t.Context(), input, output, ParallelRendering(parallel), BgColor(background))
 			want := pdfOutputFailure
 			if short {
 				want = io.ErrShortWrite

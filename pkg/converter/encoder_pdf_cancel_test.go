@@ -49,7 +49,7 @@ func TestPDFExportFinalizesDocumentWhenCancelledMidway(t *testing.T) {
 			writer := &cancelOnFirstWrite{w: &output, cancel: cancel}
 			opts := []Option{}
 			if parallel {
-				opts = append(opts, PDFParallel(true))
+				opts = append(opts, ParallelRendering(true))
 			}
 			err := PDF(ctx, "../../testdata/ofd-creator/links.ofd", writer, opts...)
 			if err == nil {

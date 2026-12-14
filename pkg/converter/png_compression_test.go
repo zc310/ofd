@@ -2,6 +2,8 @@ package converter
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -12,6 +14,57 @@ import (
 
 	wpng "github.com/woozymasta/png"
 )
+
+func TestPNGParallelPreservesPageOrderAndBytes(t *testing.T) {
+	const count = 9
+	input := conversionOutputFixture(t, count)
+	var want bytes.Buffer
+	if err := Image(t.Context(), input, PNG(), Page(1), PNGCompressionLevel(1),
+		Writer(func(int) (io.WriteCloser, error) { return &nopWriteCloser{&want}, nil })); err != nil {
+		t.Fatal(err)
+	}
+	// 样本各页内容相同，跨多轮缓冲复用后仍应逐页匹配单页输出。
+	var outputs []*bytes.Buffer
+	err := Image(t.Context(), input, PNG(), ParallelRendering(true), PNGCompressionLevel(1), Writer(func(page int) (io.WriteCloser, error) {
+		if page != len(outputs)+1 {
+			t.Fatalf("第 %d 次回调收到页码 %d", len(outputs)+1, page)
+		}
+		buf := new(bytes.Buffer)
+		outputs = append(outputs, buf)
+		return &nopWriteCloser{buf}, nil
+	}))
+	if err != nil || len(outputs) != count {
+		t.Fatalf("输出 %d 页，错误 %v", len(outputs), err)
+	}
+	for i, buf := range outputs {
+		if !bytes.Equal(buf.Bytes(), want.Bytes()) {
+			t.Fatalf("第 %d 页与单页编码结果不同", i+1)
+		}
+	}
+}
+
+func TestPNGParallelStopsOpeningWritersAfterCancelOrFailure(t *testing.T) {
+	input := conversionOutputFixture(t, 6)
+	for _, want := range []error{context.Canceled, io.ErrClosedPipe} {
+		ctx, cancel := context.WithCancel(t.Context())
+		var calls int
+		out := &cancelOutput{cancel: cancel, onClose: true}
+		err := Image(ctx, input, PNG(), ParallelRendering(true), Writer(func(int) (io.WriteCloser, error) {
+			calls++
+			if errors.Is(want, io.ErrClosedPipe) {
+				return nil, want
+			}
+			return out, nil
+		}))
+		cancel()
+		if calls != 1 || !errors.Is(err, want) {
+			t.Fatalf("回调 %d 次，错误 %v，期望一次并返回 %v", calls, err, want)
+		}
+		if errors.Is(want, context.Canceled) && err != ctx.Err() { //nolint:errorlint // 转换链约定原样返回取消错误。
+			t.Fatalf("取消错误被包装为 %v", err)
+		}
+	}
+}
 
 // 两条渲染路径与各公开入口都应传递压缩级别，默认使用编码器默认值，解码像素无损。
 func TestPNGCompressionLevelsPreservePixelsAcrossEntryPointsAndBackends(t *testing.T) {

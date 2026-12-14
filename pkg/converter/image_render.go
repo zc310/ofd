@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"runtime"
 
 	"github.com/kovidgoyal/imaging"
 	"github.com/zc310/ofd/internal/contextio"
@@ -214,6 +215,11 @@ func (c *Converter) renderDocuments(documents []*render.Document) error {
 		return err
 	}
 	pages = pages[pageStart:pageEnd]
+	if c.parallelRendering && c.format == "png" && c.fileWriter != nil && c.imageWriter == nil && !c.useRasterBackend() {
+		if workers := min(4, runtime.GOMAXPROCS(0), len(pages)); workers > 1 {
+			return c.renderPNGPages(pages, workers)
+		}
+	}
 
 	var reusable *image.RGBA
 	// 原尺寸图像可能被回调留存；缩略图有独立像素，因此可复用其原始页面缓冲。

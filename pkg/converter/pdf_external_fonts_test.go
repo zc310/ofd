@@ -186,7 +186,7 @@ func TestPDFEmbedsDocumentFontsButNotExternalFallbackByDefault(t *testing.T) {
 		for _, embed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("parallel=%t/embed=%t", parallel, embed), func(t *testing.T) {
 				var output bytes.Buffer
-				opts := []Option{PDFParallel(parallel)}
+				opts := []Option{ParallelRendering(parallel)}
 				if embed {
 					opts = append(opts, PDFEmbedExternalFonts(true))
 				}

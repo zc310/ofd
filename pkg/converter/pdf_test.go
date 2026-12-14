@@ -30,7 +30,7 @@ func TestPDFIntroParallel(t *testing.T) {
 	}
 
 	var output bytes.Buffer
-	if err := PDF(ctxTODO, documents, &output, PDFParallel(true)); err != nil {
+	if err := PDF(ctxTODO, documents, &output, ParallelRendering(true)); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(output.Bytes(), []byte("%PDF-")) {
@@ -63,10 +63,10 @@ func BenchmarkPDFDocumentsWorkers(b *testing.B) {
 
 func BenchmarkPDFDocumentsParallelOption(b *testing.B) {
 	b.Run("parallel=false", func(b *testing.B) {
-		benchmarkPDFDocumentsOption(b, PDFParallel(false))
+		benchmarkPDFDocumentsOption(b, ParallelRendering(false))
 	})
 	b.Run("parallel=true", func(b *testing.B) {
-		benchmarkPDFDocumentsOption(b, PDFParallel(true))
+		benchmarkPDFDocumentsOption(b, ParallelRendering(true))
 	})
 }
 

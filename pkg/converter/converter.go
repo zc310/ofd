@@ -34,7 +34,7 @@ type Converter struct {
 	thumbnail             int
 	pageCacheCapacity     int
 	pageCacheBytes        int64
-	pdfParallel           bool
+	parallelRendering     bool
 	pdfLossyImages        bool
 	pdfEmbedExternalFonts bool
 	imageWriter           func(page int, img image.Image) error
@@ -99,7 +99,7 @@ func newConverter(ctx context.Context, options ...Option) *Converter {
 		thumbnail:         defaultConverter.thumbnail,
 		pageCacheCapacity: defaultConverter.pageCacheCapacity,
 		pageCacheBytes:    defaultConverter.pageCacheBytes,
-		pdfParallel:       false,
+		parallelRendering: false,
 		paper:             DefaultPaper(),
 		printBackground:   true,
 	}

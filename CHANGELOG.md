@@ -7,6 +7,9 @@
 
 ## 未发布
 
+- **并行渲染选项更名**：Go 调用方请将 `converter.PDFParallel` 替换为
+  `converter.ParallelRendering`；参数及行为不变。
+
 - **OFD 转 PDF 默认不再嵌入外部回退字体**：OFD 内嵌字体仍会嵌入，系统或注册的
   回退字体改为引用 OFD 声明的字体，阅读器可查找或替换。需要沿用原字体嵌入方式时，CLI 设置
   `--pdf-embed-external-fonts`，Go 转换接口传入 `converter.PDFEmbedExternalFonts(true)`；

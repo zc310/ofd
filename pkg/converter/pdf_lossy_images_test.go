@@ -19,7 +19,7 @@ func TestPDFLossyImagesDefaultAndParallelEncodingPreserveMasks(t *testing.T) {
 		for _, lossy := range []bool{false, true} {
 			t.Run(fmt.Sprintf("parallel=%t/lossy=%t", parallel, lossy), func(t *testing.T) {
 				var output bytes.Buffer
-				opts := []Option{PDFParallel(parallel), Page(1)}
+				opts := []Option{ParallelRendering(parallel), Page(1)}
 				if lossy {
 					opts = append(opts, PDFLossyImages(true))
 				}

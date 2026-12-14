@@ -49,7 +49,7 @@ func PDF(ctx context.Context, input any, output io.Writer, opts ...Option) error
 }
 
 func pdfDocumentsWithConverter(documents []*render.Document, output io.Writer, conv *Converter) error {
-	if !conv.pdfParallel {
+	if !conv.parallelRendering {
 		return pdfDocumentsSerial(documents, output, conv)
 	}
 	workers := min(runtime.GOMAXPROCS(0), maxPDFRenderWorkers)

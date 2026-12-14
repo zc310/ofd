@@ -155,6 +155,7 @@ func ExamplePNG() {
 			}),
 			converter.BgColor(color.White),
 			converter.PNG(),
+			converter.ParallelRendering(true),
 		)
 	}
 	fmt.Println(err == nil)

@@ -36,6 +36,11 @@ func EncodePNGLevel(w io.Writer, img image.Image, level int) error {
 }
 
 func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel) error {
+	if rgba, ok := img.(*image.RGBA); ok && level >= 0 && level <= 9 {
+		if handled, err := tryOpaqueRGB(w, rgba, int(level)); handled {
+			return err
+		}
+	}
 	encoder := wpng.Encoder{
 		CompressionLevel: level,
 		BufferPool:       encoderBufferPool{pool: &pngEncoderBuffers},

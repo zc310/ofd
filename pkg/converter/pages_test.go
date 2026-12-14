@@ -87,15 +87,15 @@ func TestPageRange(t *testing.T) {
 	}
 }
 
-func TestPDFParallelOption(t *testing.T) {
-	if newConverter(ctxTODO).pdfParallel {
+func TestParallelRenderingOption(t *testing.T) {
+	if newConverter(ctxTODO).parallelRendering {
 		t.Fatal("PDF 默认应关闭并行渲染")
 	}
-	if newConverter(ctxTODO, PDFParallel(false)).pdfParallel {
-		t.Fatal("PDFParallel(false) 未关闭并行渲染")
+	if newConverter(ctxTODO, ParallelRendering(false)).parallelRendering {
+		t.Fatal("ParallelRendering(false) 未关闭并行渲染")
 	}
-	if !newConverter(ctxTODO, PDFParallel(false), PDFParallel(true)).pdfParallel {
-		t.Fatal("PDFParallel(true) 未重新启用并行渲染")
+	if !newConverter(ctxTODO, ParallelRendering(false), ParallelRendering(true)).parallelRendering {
+		t.Fatal("ParallelRendering(true) 未重新启用并行渲染")
 	}
 }
 

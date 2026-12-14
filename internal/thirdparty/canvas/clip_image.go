@@ -3,6 +3,7 @@ package canvas
 import (
 	"image"
 	"image/color"
+	"image/draw"
 
 	"github.com/srwiley/scanx"
 	canvasimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
@@ -21,6 +22,13 @@ func (s imageCoverageSpanner) GetSpanFunc() scanx.SpanFunc {
 			return
 		}
 		offset := y*s.mask.Stride + x0
+		if source == 255 {
+			span := s.mask.Pix[offset : offset+x1-x0]
+			for i := range span {
+				span[i] = 255
+			}
+			return
+		}
 		for x := x0; x < x1; x++ {
 			destination := uint32(s.mask.Pix[offset])
 			s.mask.Pix[offset] = uint8(uint32(source) + destination*(255-uint32(source))/255)
@@ -62,20 +70,12 @@ func ClipImage(img image.Image, clip *Path) image.Image {
 	}
 	switch source := sourceImage.(type) {
 	case *image.YCbCr:
-		// JPEG 源像素不透明，输出 Alpha 直接取裁剪覆盖率。COffset 使用
-		// 源图绝对坐标，以保留各子采样格式和非零原点子图的色度位置。
-		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-			luma := source.YOffset(bounds.Min.X, y)
-			dst := out.PixOffset(bounds.Min.X, y)
-			coverage := mask.PixOffset(0, y-bounds.Min.Y)
-			for x := bounds.Min.X; x < bounds.Max.X; x++ {
-				chroma := source.COffset(x, y)
-				r, g, b := color.YCbCrToRGB(source.Y[luma], source.Cb[chroma], source.Cr[chroma])
-				out.Pix[dst], out.Pix[dst+1], out.Pix[dst+2], out.Pix[dst+3] = r, g, b, mask.Pix[coverage]
-				luma++
-				coverage++
-				dst += 4
-			}
+		// JPEG 完全不透明，此时 RGBA 与 NRGBA 的像素相同。先用标准库按
+		// 子采样格式批量转换，再将裁剪覆盖率写入独立的透明度通道。
+		rgba := &image.RGBA{Pix: out.Pix, Stride: out.Stride, Rect: bounds}
+		draw.Draw(rgba, bounds, source, bounds.Min, draw.Src)
+		for i, a := range mask.Pix {
+			out.Pix[4*i+3] = a
 		}
 		return out
 	case *image.NRGBA:

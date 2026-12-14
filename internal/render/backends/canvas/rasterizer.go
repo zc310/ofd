@@ -181,6 +181,8 @@ func (r *adaptiveRasterizer) renderImageFast(dst *image.RGBA, img image.Image, m
 		target = cimage.MultiplyTarget(dst)
 	} else if darken {
 		target = cimage.DarkenTarget(dst)
+	} else if src, ok := img.(*image.NRGBA); ok && interp == draw.ApproxBiLinear && scaleNRGBAOver(dst, src, aff3) {
+		return
 	}
 	interp.Transform(target, aff3, img, img.Bounds(), draw.Over, nil)
 }

@@ -355,7 +355,7 @@ func TestPDFExportInternalJumpsMatchInParallelPath(t *testing.T) {
 		return len(readPDFLinkAnnotations(t, output.Bytes())), len(readPDFDestinations(t, output.Bytes()))
 	}
 	serialAnnots, serialDests := export()
-	parallelAnnots, parallelDests := export(PDFParallel(true))
+	parallelAnnots, parallelDests := export(ParallelRendering(true))
 	if serialAnnots != parallelAnnots || serialDests != parallelDests {
 		t.Fatalf("串行 (注解 %d, 目标 %d) 与并行 (注解 %d, 目标 %d) 不一致",
 			serialAnnots, serialDests, parallelAnnots, parallelDests)

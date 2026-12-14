@@ -133,10 +133,11 @@ func Page(page int) Option {
 	}
 }
 
-// PDFParallel 控制 PDF 页面是否并行渲染；默认关闭。
-func PDFParallel(enabled bool) Option {
+// ParallelRendering 控制 PDF 和多页 PNG 的并行渲染，默认关闭。
+// PNG 仅在默认渲染后端且只使用 Writer 时并行，仍按页序写出和关闭。
+func ParallelRendering(enabled bool) Option {
 	return func(c *Converter) {
-		c.pdfParallel = enabled
+		c.parallelRendering = enabled
 	}
 }
 
