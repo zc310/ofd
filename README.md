@@ -235,6 +235,12 @@ func main() {
 独立应用接入示例：[ofd-viewer](https://github.com/zc310/ofd-viewer)、
 [ofd-toolbox](https://github.com/zc310/ofd-toolbox)。
 
+### 系统字体缓存
+
+首次查找系统字体时，默认在 `os.UserCacheDir()` 下的 `zc310/ofd/fonts.gob` 保存字体元数据。
+后续进程按文件路径、大小和修改时间复用索引。安装或删除字体后，新进程会更新索引。
+如需强制重建，可删除该文件。缓存目录不可写时仍可正常转换。WASM 不使用磁盘索引。
+
 ## 阅读器
 
 | 阅读器 | 平台 | 定位与入口 |

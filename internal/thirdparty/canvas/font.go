@@ -223,7 +223,7 @@ func FindSystemFontFace(name string, style FontStyle) (font.FontMetadata, bool) 
 	systemFonts.Lock()
 	defer systemFonts.Unlock()
 	return findSystemFontFace(&systemFonts.SystemFonts, name, style, func() (*font.SystemFonts, error) {
-		return font.FindSystemFonts(font.DefaultFontDirs())
+		return font.DefaultSystemFonts()
 	})
 }
 

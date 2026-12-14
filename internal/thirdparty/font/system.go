@@ -478,9 +478,19 @@ const systemFontScanBatchSize = 64
 
 // addSystemFontBatch 并行读取字体元数据，再按遍历顺序合并同名字体。
 // 这样不会因读取完成顺序不同而改变独立字体、集合字体和字体面的选择。
-func addSystemFontBatch(fonts *SystemFonts, paths []string) {
-	results := make([][]FontMetadata, len(paths))
+func addSystemFontBatch(fonts *SystemFonts, paths []string, cache *fontScanCache) {
+	results := make([]fontFileRecord, len(paths))
 	readFont := func(i int) {
+		if cache != nil {
+			if info, err := os.Stat(paths[i]); err == nil {
+				record := fontFileRecord{Size: info.Size(), Modified: info.ModTime().UnixNano()}
+				if old, ok := cache.previous[paths[i]]; ok && old.Size == record.Size && old.Modified == record.Modified {
+					results[i] = old
+					return
+				}
+				results[i] = record
+			}
+		}
 		f, err := os.Open(paths[i])
 		if err != nil {
 			return
@@ -488,7 +498,7 @@ func addSystemFontBatch(fonts *SystemFonts, paths []string) {
 		metadata, err := ReadFontMetadata(f)
 		_ = f.Close()
 		if err == nil {
-			results[i] = metadata
+			results[i].Faces = metadata
 		}
 	}
 
@@ -499,7 +509,7 @@ func addSystemFontBatch(fonts *SystemFonts, paths []string) {
 		}
 	} else {
 		var group sync.WaitGroup
-		jobs := make(chan int)
+		jobs := make(chan int, len(paths))
 		for range workers {
 			group.Go(func() {
 				for i := range jobs {
@@ -513,8 +523,11 @@ func addSystemFontBatch(fonts *SystemFonts, paths []string) {
 		close(jobs)
 		group.Wait()
 	}
-	for i, metadatas := range results {
-		for _, metadata := range metadatas {
+	for i, record := range results {
+		if cache != nil && len(record.Faces) > 0 && record.Size > 0 {
+			cache.current[paths[i]] = record
+		}
+		for _, metadata := range record.Faces {
 			metadata.Filename = paths[i]
 			fonts.Add(metadata)
 		}
@@ -522,6 +535,10 @@ func addSystemFontBatch(fonts *SystemFonts, paths []string) {
 }
 
 func FindSystemFonts(dirs []string) (*SystemFonts, error) {
+	return scanSystemFonts(dirs, nil)
+}
+
+func scanSystemFonts(dirs []string, cache *fontScanCache) (*SystemFonts, error) {
 	fonts := &SystemFonts{
 		Version: SystemFontIndexVersion,
 		Fonts:   map[string]map[Style]*FontMetadata{},
@@ -531,7 +548,7 @@ func FindSystemFonts(dirs []string) (*SystemFonts, error) {
 		paths := make([]string, 0, systemFontScanBatchSize)
 		flush := func() {
 			if len(paths) != 0 {
-				addSystemFontBatch(fonts, paths)
+				addSystemFontBatch(fonts, paths, cache)
 				paths = paths[:0]
 			}
 		}
