@@ -32,7 +32,7 @@ func (c *Canvas) RenderClippedPath(path *Path, style Style, matrix Matrix, clip 
 	style.Dashes = slices.Clone(style.Dashes)
 	c.layers[c.zindex] = append(c.layers[c.zindex], layer{
 		path: path.Copy(), text: nil, img: nil, scene: nil, clip: clip.Copy(), textPaint: nil,
-		m: matrix, style: style,
+		m: matrix, style: &style,
 	})
 }
 

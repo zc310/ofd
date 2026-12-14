@@ -57,7 +57,7 @@ func (c *Canvas) RenderTextWithPaint(text *Text, matrix Matrix, clip *Path, pain
 
 	c.layers[c.zindex] = append(c.layers[c.zindex], layer{
 		path: nil, text: text, img: nil, scene: nil, clip: clip,
-		textPaint: &textPaint{paint: paint, matrix: paintMatrix}, m: matrix, style: DefaultStyle,
+		textPaint: &textPaint{paint: paint, matrix: paintMatrix}, m: matrix,
 	})
 
 	return true

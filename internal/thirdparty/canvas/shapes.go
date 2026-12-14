@@ -33,7 +33,8 @@ func Rectangle(w, h float64) *Path {
 		return &Path{}
 	}
 
-	p := &Path{}
+	// 起点、三条直线和闭合指令各占四个数值。
+	p := &Path{d: make([]float64, 0, 20)}
 	p.LineTo(w, 0.0)
 	p.LineTo(w, h)
 	p.LineTo(0.0, h)

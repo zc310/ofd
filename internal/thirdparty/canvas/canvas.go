@@ -768,7 +768,7 @@ type layer struct {
 	textPaint *textPaint // optional independent paint coordinates for text
 
 	m     Matrix
-	style Style // only for path
+	style *Style // 仅路径图层持有样式，减少文字图层扩容时的复制
 }
 
 // Canvas stores all drawing operations as layers that can be re-rendered to other renderers.
@@ -803,7 +803,7 @@ func (c *Canvas) RenderPath(path *Path, style Style, m Matrix) {
 		c.layers = map[int][]layer{}
 	}
 	path = path.Copy()
-	c.layers[c.zindex] = append(c.layers[c.zindex], layer{path: path, m: m, style: style})
+	c.layers[c.zindex] = append(c.layers[c.zindex], layer{path: path, m: m, style: &style})
 }
 
 // RenderText renders a text object to the canvas using a transformation matrix.
@@ -826,7 +826,7 @@ func (c *Canvas) RenderClippedText(text *Text, matrix Matrix, clip *Path) {
 	}
 
 	c.layers[c.zindex] = append(c.layers[c.zindex], layer{
-		path: nil, text: text, img: nil, scene: nil, clip: clip.Copy(), m: matrix, style: DefaultStyle,
+		text: text, clip: clip.Copy(), m: matrix,
 	})
 }
 
@@ -914,9 +914,10 @@ func (c *Canvas) memorySize(scenes map[*Canvas]bool, images map[image.Image]bool
 
 	var size int64 = 128
 	for _, layers := range c.layers {
-		size += int64(cap(layers)) * 256
+		size += int64(cap(layers)) * 128
 		for _, l := range layers {
 			if l.path != nil {
+				size += 256 // 独立的路径样式
 				size += int64(cap(l.path.d)) * coordinateBytes
 				if l.clip != nil {
 					size += int64(cap(l.clip.d)+cap(l.style.Dashes)) * coordinateBytes
@@ -1068,11 +1069,11 @@ func (c *Canvas) RenderViewTo(r Renderer, view Matrix) {
 			m := view.Mul(l.m)
 			if l.path != nil {
 				if l.clip == nil {
-					r.RenderPath(l.path, l.style, m)
+					r.RenderPath(l.path, *l.style, m)
 				} else if clipped, ok := r.(ClippedPathRenderer); ok {
-					clipped.RenderClippedPath(l.path, l.style, m, l.clip)
+					clipped.RenderClippedPath(l.path, *l.style, m, l.clip)
 				} else {
-					renderClippedPath(r, l.path, l.style, m, l.clip)
+					renderClippedPath(r, l.path, *l.style, m, l.clip)
 				}
 			} else if l.text != nil {
 				if l.textPaint != nil {
