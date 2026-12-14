@@ -123,7 +123,8 @@ func TestImageReportSupportsCompactThemesAndDifferenceNavigation(t *testing.T) {
 			t.Fatal("图片审阅显示了不适用的文字或结构标签")
 		}
 		canvas, ok := tester.Find(tr("pagePicture"))
-		if !ok || canvas.H < 160 || canvas.Y+canvas.H > 480 {
+		// 紧凑布局包含小数行高，容许最终边界舍入多出 1 DIP。
+		if !ok || canvas.H < 160 || canvas.Y+canvas.H > 481 {
 			t.Fatalf("紧凑窗口没有保留可用的图片画面：%+v", canvas)
 		}
 		for mode := range 3 {
@@ -180,7 +181,8 @@ func TestMixedImageSessionKeepsPendingConditionsSeparateFromReport(t *testing.T)
 			}
 		}
 		canvas, ok := tester.Find(tr("pagePicture"))
-		if !ok || canvas.H < 140 || canvas.Y+canvas.H > 480 {
+		// 紧凑布局包含小数行高，容许最终边界舍入多出 1 DIP。
+		if !ok || canvas.H < 140 || canvas.Y+canvas.H > 481 {
 			t.Fatalf("混合比较的紧凑画面不可完整审阅：%+v", canvas)
 		}
 	}

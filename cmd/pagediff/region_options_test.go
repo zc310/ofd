@@ -126,7 +126,7 @@ func TestRegionSettingsAvailableForImagesAndDocumentsInCompactLanguages(t *testi
 				if !ok || label.Y < 24 || label.Y+label.H > 400 {
 					t.Fatal("紧凑设置无法滚动到区域像素数", locale, documents, label)
 				}
-				tester.ClickAt(ui.Point{X: label.X + 195, Y: label.Y + label.H/2})
+				tester.ClickAt(ui.Point{X: label.X + 208, Y: label.Y + label.H/2})
 				tester.Key(ui.Cmd, ui.KeyA)
 				tester.Type("512")
 				if w.session.regionOptions().minPixels != 512 {
@@ -136,7 +136,7 @@ func TestRegionSettingsAvailableForImagesAndDocumentsInCompactLanguages(t *testi
 				if !ok {
 					t.Fatal("设置缺少最小密度")
 				}
-				tester.ClickAt(ui.Point{X: label.X + 195, Y: label.Y + label.H/2})
+				tester.ClickAt(ui.Point{X: label.X + 208, Y: label.Y + label.H/2})
 				tester.Key(ui.Cmd, ui.KeyA)
 				tester.Type("0")
 				if w.session.regionOptions().minDensity != 0 || w.cancel != nil || w.review.report != report {
