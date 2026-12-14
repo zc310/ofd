@@ -622,19 +622,6 @@ func TestTextAppearanceLocalCoordinates(t *testing.T) {
 	}
 }
 
-func codeDelta(t *testing.T, rotated, plain *etree.Element, name string) float64 {
-	t.Helper()
-	left, err := strconv.ParseFloat(attr(rotated, name), 64)
-	if err != nil {
-		t.Fatalf("解析旋转坐标失败: %v", err)
-	}
-	right, err := strconv.ParseFloat(attr(plain, name), 64)
-	if err != nil {
-		t.Fatalf("解析坐标失败: %v", err)
-	}
-	return left - right
-}
-
 func TestImageAppearanceLocalCoordinates(t *testing.T) {
 	data, err := ImageAppearance(ImageOptions{
 		ImageID:  7,
@@ -653,19 +640,6 @@ func TestImageAppearanceLocalCoordinates(t *testing.T) {
 	if got := attr(boxes[0], "Boundary"); got != "85 138.5 40 20" {
 		t.Fatalf("外观原点不应进入图片坐标, 得到 %s", got)
 	}
-}
-
-func coordDelta(t *testing.T, rotated, plain *etree.Element, name string) float64 {
-	t.Helper()
-	left, err := strconv.ParseFloat(attr(rotated, name), 64)
-	if err != nil {
-		t.Fatalf("解析旋转坐标失败: %v", err)
-	}
-	right, err := strconv.ParseFloat(attr(plain, name), 64)
-	if err != nil {
-		t.Fatalf("解析坐标失败: %v", err)
-	}
-	return left - right
 }
 
 func TestTextAppearanceRotationIgnoredWithCTM(t *testing.T) {

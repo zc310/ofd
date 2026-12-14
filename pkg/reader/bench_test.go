@@ -165,48 +165,22 @@ func BenchmarkTextCold(b *testing.B) {
 
 // BenchmarkSearch 重复全文搜索：首轮建立索引，后续复用缓存索引。
 func BenchmarkSearch(b *testing.B) {
-	r := benchReader(b, "ofd-creator/1000-pages.ofd")
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		if _, err := r.Search(b.Context(), "文", SearchOptions{}); err != nil {
-			b.Fatal(err)
-		}
-	}
+	benchmarkSearch(b, "文", false)
 }
 
 // BenchmarkSearchNoMatch 重复执行无命中搜索，首轮建立索引、后续命中索引缓存。
 func BenchmarkSearchNoMatch(b *testing.B) {
-	r := benchReader(b, "ofd-creator/1000-pages.ofd")
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		if _, err := r.Search(b.Context(), "不存在的查询内容", SearchOptions{}); err != nil {
-			b.Fatal(err)
-		}
-	}
+	benchmarkSearch(b, "不存在的查询内容", false)
 }
 
 // BenchmarkSearchNoMatchCold 每次清空搜索索引缓存，测量完整无命中扫描的成本。
 func BenchmarkSearchNoMatchCold(b *testing.B) {
-	r := benchReader(b, "ofd-creator/1000-pages.ofd")
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		r.search = newSearchCache(len(r.pages))
-		if _, err := r.Search(b.Context(), "不存在的查询内容", SearchOptions{}); err != nil {
-			b.Fatal(err)
-		}
-	}
+	benchmarkSearch(b, "不存在的查询内容", true)
 }
 
 // BenchmarkSearchCold 每次清空搜索索引缓存，测量全页搜索与命中布局的冷路径。
 func BenchmarkSearchCold(b *testing.B) {
-	r := benchReader(b, "ofd-creator/1000-pages.ofd")
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		r.search = newSearchCache(len(r.pages))
-		if _, err := r.Search(b.Context(), "文", SearchOptions{}); err != nil {
-			b.Fatal(err)
-		}
-	}
+	benchmarkSearch(b, "文", true)
 }
 
 // BenchmarkSearchCached 先预热搜索索引，再测连续搜索复用索引与命中 run 布局的成本。
@@ -219,6 +193,21 @@ func BenchmarkSearchCached(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := r.Search(b.Context(), "文", SearchOptions{}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// benchmarkSearch 反复执行同一搜索，resetIndex 为真时每轮清空索引缓存。
+func benchmarkSearch(b *testing.B, query string, resetIndex bool) {
+	b.Helper()
+	r := benchReader(b, "ofd-creator/1000-pages.ofd")
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if resetIndex {
+			r.search = newSearchCache(len(r.pages))
+		}
+		if _, err := r.Search(b.Context(), query, SearchOptions{}); err != nil {
 			b.Fatal(err)
 		}
 	}

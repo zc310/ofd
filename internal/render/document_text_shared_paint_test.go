@@ -45,13 +45,10 @@ func TestSharedTextPaintKeepsGlyphOffsetsAndBoundarySampling(t *testing.T) {
 				Size:          4,
 				HScale:        .7,
 				TextCode:      []spec.TextCode{{X: 1, Y: 5, DeltaX: spec.StArray[float64]{1.7, 2.3}, DeltaY: spec.StArray[float64]{.2, -.1}, Value: "ABC"}},
-				FillColor: &spec.CTColor{AxialShd: &spec.CTAxialShd{
-					StartPoint: spec.StPos{}, EndPoint: spec.StPos{X: 30, Y: 20}, Extend: 3,
-					Segment: []spec.Segment{
-						{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-						{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-					},
-				}},
+				FillColor: testAxialColor(
+					spec.StPos{}, spec.StPos{X: 30, Y: 20}, 3,
+					color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+				),
 			}}
 			outer := geom.Identity.Translate(2, 3).Rotate(10)
 			var capture *sharedPaintTextCapture

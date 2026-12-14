@@ -44,6 +44,21 @@ func (r *recordingRenderer) RenderImage(_ image.Image, _ canvas.Matrix) {
 	r.images++
 }
 
+// testYCbCrImage 生成带确定性渐变分量的 YCbCr 测试图。
+func testYCbCrImage(ratio image.YCbCrSubsampleRatio) image.Image {
+	img := image.NewYCbCr(image.Rect(0, 0, 8, 6), ratio)
+	for i := 0; i < len(img.Y); i++ {
+		img.Y[i] = uint8(i*17 + 7)
+	}
+	for i := 0; i < len(img.Cb); i++ {
+		img.Cb[i] = uint8(i*13 + 1)
+	}
+	for i := 0; i < len(img.Cr); i++ {
+		img.Cr[i] = uint8(i*11 + 9)
+	}
+	return img
+}
+
 func TestApplyImageMaskFastPathsMatchReference(t *testing.T) {
 	mask := image.NewAlpha(image.Rect(0, 0, 8, 6))
 	for i := range mask.Pix {
@@ -64,32 +79,8 @@ func TestApplyImageMaskFastPathsMatchReference(t *testing.T) {
 			}
 			return img
 		}(),
-		"ycbcr444": func() image.Image {
-			img := image.NewYCbCr(image.Rect(0, 0, 8, 6), image.YCbCrSubsampleRatio444)
-			for i := 0; i < len(img.Y); i++ {
-				img.Y[i] = uint8(i*17 + 7)
-			}
-			for i := 0; i < len(img.Cb); i++ {
-				img.Cb[i] = uint8(i*13 + 1)
-			}
-			for i := 0; i < len(img.Cr); i++ {
-				img.Cr[i] = uint8(i*11 + 9)
-			}
-			return img
-		}(),
-		"ycbcr420": func() image.Image {
-			img := image.NewYCbCr(image.Rect(0, 0, 8, 6), image.YCbCrSubsampleRatio420)
-			for i := 0; i < len(img.Y); i++ {
-				img.Y[i] = uint8(i*17 + 7)
-			}
-			for i := 0; i < len(img.Cb); i++ {
-				img.Cb[i] = uint8(i*13 + 1)
-			}
-			for i := 0; i < len(img.Cr); i++ {
-				img.Cr[i] = uint8(i*11 + 9)
-			}
-			return img
-		}(),
+		"ycbcr444": testYCbCrImage(image.YCbCrSubsampleRatio444),
+		"ycbcr420": testYCbCrImage(image.YCbCrSubsampleRatio420),
 	}
 	for name, img := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -437,12 +428,12 @@ func TestDocumentDecodeImageConcurrentByKey(t *testing.T) {
 	}
 }
 
-type benchmarkImageMedia struct {
+type benchmarkMedia struct {
 	file   spec.StLoc
 	format string
 }
 
-func benchmarkImageDocument(b *testing.B) (*Document, []benchmarkImageMedia) {
+func benchmarkImageDocument(b *testing.B) (*Document, []benchmarkMedia) {
 	b.Helper()
 	ofd, err := parser.NewOFD(filepath.Join("..", "..", "testdata", "ofdrw/ano.ofd"))
 	if err != nil {
@@ -454,9 +445,9 @@ func benchmarkImageDocument(b *testing.B) (*Document, []benchmarkImageMedia) {
 		}
 	})
 
-	medias := make([]benchmarkImageMedia, 0)
+	medias := make([]benchmarkMedia, 0)
 	ofd.Documents[0].ForEachMedia(func(_ spec.StID, media *spec.MultiMedia) bool {
-		medias = append(medias, benchmarkImageMedia{file: media.MediaFile.Clean(), format: media.Format})
+		medias = append(medias, benchmarkMedia{file: media.MediaFile.Clean(), format: media.Format})
 		return true
 	})
 	if len(medias) == 0 {
@@ -482,24 +473,68 @@ func BenchmarkDecodeRasterImage(b *testing.B) {
 	}
 }
 
+type benchmarkDecodeFunc func(spec.StLoc, string) error
+
+func imageDecoder(doc *Document) benchmarkDecodeFunc {
+	return func(file spec.StLoc, format string) error {
+		_, err := doc.decodeImage(file, format)
+		return err
+	}
+}
+
+func svgDecoder(doc *Document) benchmarkDecodeFunc {
+	return func(file spec.StLoc, format string) error {
+		_, err := doc.decodeSVGScene(file, format)
+		return err
+	}
+}
+
 func BenchmarkDocumentDecodeImageCached(b *testing.B) {
 	doc, medias := benchmarkImageDocument(b)
-	media := medias[0]
-	if _, err := doc.decodeImage(media.file, media.format); err != nil {
+	benchmarkCached(b, medias[0], imageDecoder(doc))
+}
+
+func BenchmarkDocumentDecodeImageCold(b *testing.B) {
+	doc, medias := benchmarkImageDocument(b)
+	benchmarkCold(b, doc, medias[0], imageDecoder(doc))
+}
+
+func BenchmarkDocumentDecodeImageSameKeyParallel(b *testing.B) {
+	doc, medias := benchmarkImageDocument(b)
+	benchmarkSameKeyParallel(b, medias[0], imageDecoder(doc), "图片")
+}
+
+func BenchmarkDocumentDecodeImageDifferentKeysParallel(b *testing.B) {
+	doc, medias := benchmarkImageDocument(b)
+	benchmarkDifferentKeysParallel(b, medias, imageDecoder(doc), "图片")
+}
+
+func BenchmarkDocumentDecodeImageColdSameKeyParallel(b *testing.B) {
+	doc, medias := benchmarkImageDocument(b)
+	benchmarkColdParallel(b, doc, medias, imageDecoder(doc), true)
+}
+
+func BenchmarkDocumentDecodeImageColdDifferentKeysParallel(b *testing.B) {
+	doc, medias := benchmarkImageDocument(b)
+	benchmarkColdParallel(b, doc, medias, imageDecoder(doc), false)
+}
+
+func benchmarkCached(b *testing.B, media benchmarkMedia, decode benchmarkDecodeFunc) {
+	b.Helper()
+	if err := decode(media.file, media.format); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for index := 0; index < b.N; index++ {
-		if _, err := doc.decodeImage(media.file, media.format); err != nil {
+		if err := decode(media.file, media.format); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
 
-func BenchmarkDocumentDecodeImageCold(b *testing.B) {
-	doc, medias := benchmarkImageDocument(b)
-	media := medias[0]
+func benchmarkCold(b *testing.B, doc *Document, media benchmarkMedia, decode benchmarkDecodeFunc) {
+	b.Helper()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for index := 0; index < b.N; index++ {
@@ -507,33 +542,32 @@ func BenchmarkDocumentDecodeImageCold(b *testing.B) {
 		doc.assets.Close()
 		doc.assets = imageasset.Store{}
 		b.StartTimer()
-		if _, err := doc.decodeImage(media.file, media.format); err != nil {
+		if err := decode(media.file, media.format); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
 
-func BenchmarkDocumentDecodeImageSameKeyParallel(b *testing.B) {
-	doc, medias := benchmarkImageDocument(b)
-	media := medias[0]
-	if _, err := doc.decodeImage(media.file, media.format); err != nil {
+func benchmarkSameKeyParallel(b *testing.B, media benchmarkMedia, decode benchmarkDecodeFunc, kind string) {
+	b.Helper()
+	if err := decode(media.file, media.format); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			if _, err := doc.decodeImage(media.file, media.format); err != nil {
-				b.Errorf("图片解码失败: %v", err)
+			if err := decode(media.file, media.format); err != nil {
+				b.Errorf("%s解码失败: %v", kind, err)
 			}
 		}
 	})
 }
 
-func BenchmarkDocumentDecodeImageDifferentKeysParallel(b *testing.B) {
-	doc, medias := benchmarkImageDocument(b)
+func benchmarkDifferentKeysParallel(b *testing.B, medias []benchmarkMedia, decode benchmarkDecodeFunc, kind string) {
+	b.Helper()
 	for _, media := range medias {
-		if _, err := doc.decodeImage(media.file, media.format); err != nil {
+		if err := decode(media.file, media.format); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -543,24 +577,14 @@ func BenchmarkDocumentDecodeImageDifferentKeysParallel(b *testing.B) {
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
 			media := medias[(next.Add(1)-1)%uint64(len(medias))]
-			if _, err := doc.decodeImage(media.file, media.format); err != nil {
-				b.Errorf("图片解码失败: %v", err)
+			if err := decode(media.file, media.format); err != nil {
+				b.Errorf("%s解码失败: %v", kind, err)
 			}
 		}
 	})
 }
 
-func BenchmarkDocumentDecodeImageColdSameKeyParallel(b *testing.B) {
-	doc, medias := benchmarkImageDocument(b)
-	benchmarkColdImageDecodeParallel(b, doc, medias, true)
-}
-
-func BenchmarkDocumentDecodeImageColdDifferentKeysParallel(b *testing.B) {
-	doc, medias := benchmarkImageDocument(b)
-	benchmarkColdImageDecodeParallel(b, doc, medias, false)
-}
-
-func benchmarkColdImageDecodeParallel(b *testing.B, doc *Document, medias []benchmarkImageMedia, sameKey bool) {
+func benchmarkColdParallel(b *testing.B, doc *Document, medias []benchmarkMedia, decode benchmarkDecodeFunc, sameKey bool) {
 	b.Helper()
 	workers := len(medias)
 	if sameKey {
@@ -587,7 +611,7 @@ func benchmarkColdImageDecodeParallel(b *testing.B, doc *Document, medias []benc
 				if sameKey {
 					media = medias[0]
 				}
-				if _, err := doc.decodeImage(media.file, media.format); err != nil {
+				if err := decode(media.file, media.format); err != nil {
 					errs <- err
 				}
 			}(index)
@@ -603,12 +627,7 @@ func benchmarkColdImageDecodeParallel(b *testing.B, doc *Document, medias []benc
 	}
 }
 
-type benchmarkSVGMedia struct {
-	file   spec.StLoc
-	format string
-}
-
-func benchmarkSVGDocument(b *testing.B) (*Document, []benchmarkSVGMedia) {
+func benchmarkSVGDocument(b *testing.B) (*Document, []benchmarkMedia) {
 	b.Helper()
 	media := make([]creator.Media, 4)
 	for index, fill := range []string{"red", "green", "blue", "gold"} {
@@ -637,9 +656,9 @@ func benchmarkSVGDocument(b *testing.B) (*Document, []benchmarkSVGMedia) {
 		}
 	})
 
-	medias := make([]benchmarkSVGMedia, 0, len(media))
+	medias := make([]benchmarkMedia, 0, len(media))
 	ofd.Documents[0].ForEachMedia(func(_ spec.StID, media *spec.MultiMedia) bool {
-		medias = append(medias, benchmarkSVGMedia{file: media.MediaFile.Clean(), format: media.Format})
+		medias = append(medias, benchmarkMedia{file: media.MediaFile.Clean(), format: media.Format})
 		return true
 	})
 	if len(medias) == 0 {
@@ -650,120 +669,32 @@ func benchmarkSVGDocument(b *testing.B) (*Document, []benchmarkSVGMedia) {
 
 func BenchmarkDocumentDecodeSVGCanvasCold(b *testing.B) {
 	doc, medias := benchmarkSVGDocument(b)
-	media := medias[0]
-	b.ReportAllocs()
-	b.ResetTimer()
-	for index := 0; index < b.N; index++ {
-		b.StopTimer()
-		doc.assets.Close()
-		doc.assets = imageasset.Store{}
-		b.StartTimer()
-		if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-			b.Fatal(err)
-		}
-	}
+	benchmarkCold(b, doc, medias[0], svgDecoder(doc))
 }
 
 func BenchmarkDocumentDecodeSVGCanvasCached(b *testing.B) {
 	doc, medias := benchmarkSVGDocument(b)
-	media := medias[0]
-	if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-		b.Fatal(err)
-	}
-	b.ReportAllocs()
-	b.ResetTimer()
-	for index := 0; index < b.N; index++ {
-		if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-			b.Fatal(err)
-		}
-	}
+	benchmarkCached(b, medias[0], svgDecoder(doc))
 }
 
 func BenchmarkDocumentDecodeSVGCanvasSameKeyParallel(b *testing.B) {
 	doc, medias := benchmarkSVGDocument(b)
-	media := medias[0]
-	if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-		b.Fatal(err)
-	}
-	b.ReportAllocs()
-	b.ResetTimer()
-	b.RunParallel(func(pb *testing.PB) {
-		for pb.Next() {
-			if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-				b.Errorf("SVG 解码失败: %v", err)
-			}
-		}
-	})
+	benchmarkSameKeyParallel(b, medias[0], svgDecoder(doc), "SVG ")
 }
 
 func BenchmarkDocumentDecodeSVGCanvasDifferentKeysParallel(b *testing.B) {
 	doc, medias := benchmarkSVGDocument(b)
-	for _, media := range medias {
-		if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-			b.Fatal(err)
-		}
-	}
-	var next atomic.Uint64
-	b.ReportAllocs()
-	b.ResetTimer()
-	b.RunParallel(func(pb *testing.PB) {
-		for pb.Next() {
-			media := medias[(next.Add(1)-1)%uint64(len(medias))]
-			if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-				b.Errorf("SVG 解码失败: %v", err)
-			}
-		}
-	})
+	benchmarkDifferentKeysParallel(b, medias, svgDecoder(doc), "SVG ")
 }
 
 func BenchmarkDocumentDecodeSVGCanvasColdSameKeyParallel(b *testing.B) {
 	doc, medias := benchmarkSVGDocument(b)
-	benchmarkColdSVGCanvasDecodeParallel(b, doc, medias, true)
+	benchmarkColdParallel(b, doc, medias, svgDecoder(doc), true)
 }
 
 func BenchmarkDocumentDecodeSVGCanvasColdDifferentKeysParallel(b *testing.B) {
 	doc, medias := benchmarkSVGDocument(b)
-	benchmarkColdSVGCanvasDecodeParallel(b, doc, medias, false)
-}
-
-func benchmarkColdSVGCanvasDecodeParallel(b *testing.B, doc *Document, medias []benchmarkSVGMedia, sameKey bool) {
-	b.Helper()
-	workers := len(medias)
-	if sameKey {
-		workers = 8
-	}
-	b.ReportAllocs()
-	b.ResetTimer()
-	for round := 0; round < b.N; round++ {
-		b.StopTimer()
-		doc.assets.Close()
-		doc.assets = imageasset.Store{}
-		start := make(chan struct{})
-		errs := make(chan error, workers)
-		var wg sync.WaitGroup
-		for index := 0; index < workers; index++ {
-			wg.Add(1)
-			go func(index int) {
-				defer wg.Done()
-				<-start
-				media := medias[index%len(medias)]
-				if sameKey {
-					media = medias[0]
-				}
-				if _, err := doc.decodeSVGScene(media.file, media.format); err != nil {
-					errs <- err
-				}
-			}(index)
-		}
-		b.StartTimer()
-		close(start)
-		wg.Wait()
-		b.StopTimer()
-		close(errs)
-		for err := range errs {
-			b.Fatal(err)
-		}
-	}
+	benchmarkColdParallel(b, doc, medias, svgDecoder(doc), false)
 }
 
 func TestImageEffectsRenderBorderMaskAndSubstitution(t *testing.T) {

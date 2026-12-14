@@ -13,53 +13,34 @@ import (
 )
 
 func TestTextDocumentExtractsPageTextInOrder(t *testing.T) {
-	page := parser.NewPage(models.PageContent{
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItem("1", true),
-				textItem("2", true),
-				{Kind: spec.PageItemBlock, Block: &spec.PageBlock{CTPageBlock: spec.CTPageBlock{
-					Items: []spec.PageItem{textItem("3", true)},
-				}}},
-			},
-		}}}}})
-	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
+	// 第三个对象位于嵌套页面块中，应与前两个对象合并在同一行。
+	nested := spec.CTPageBlock{Items: []spec.PageItem{textItem("3", true)}}
+	doc := textDocument(
+		textItem("1", true),
+		textItem("2", true),
+		spec.PageItem{Kind: spec.PageItemBlock, Block: &spec.PageBlock{CTPageBlock: nested}},
+	)
 	// 默认模式按行合并：同一 Y 的三个对象在一行，按 X 排序
-	if got, want := output.String(), "1 2 3\n"; got != want {
+	if got, want := textOutput(t, doc), "1 2 3\n"; got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
 }
 
 func TestTextDocumentSeparatesPagesAndSupportsPageSelection(t *testing.T) {
 	doc := &parser.Document{Pages: []*parser.Page{
-		parser.NewPage(models.PageContent{Content: textContent("p1")}),
-		parser.NewPage(models.PageContent{Content: textContent("p2")}),
+		textPage(textItem("p1", true)),
+		textPage(textItem("p2", true)),
 	}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := output.String(), "p1\n\fp2\n"; got != want {
+	if got, want := textOutput(t, doc), "p1\n\fp2\n"; got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
-
-	output.Reset()
-	if err := Text(ctxTODO, doc, &output, Page(2)); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := output.String(), "p2\n"; got != want {
+	if got, want := textOutput(t, doc, Page(2)), "p2\n"; got != want {
 		t.Fatalf("selected text = %q, want %q", got, want)
 	}
 }
 
 func TestTextDocumentsRejectInvalidGlobalPage(t *testing.T) {
-	documents := []*parser.Document{{Pages: []*parser.Page{parser.NewPage(models.PageContent{})}}}
+	documents := []*parser.Document{{Pages: []*parser.Page{textPage()}}}
 	for _, page := range []int{-1, 2} {
 		var output bytes.Buffer
 		err := Text(ctxTODO, documents, &output, Page(page))
@@ -74,22 +55,21 @@ func TestTextDocumentsRejectInvalidGlobalPage(t *testing.T) {
 
 func TestTextDocumentsUseGlobalPageNumbers(t *testing.T) {
 	documents := []*parser.Document{
-		{Pages: []*parser.Page{parser.NewPage(models.PageContent{Content: textContent("d1p1")})}},
+		{Pages: []*parser.Page{textPage(textItem("d1p1", true))}},
 		{Pages: []*parser.Page{
-			parser.NewPage(models.PageContent{Content: textContent("d2p1")}),
-			parser.NewPage(models.PageContent{Content: textContent("d2p2")}),
+			textPage(textItem("d2p1", true)),
+			textPage(textItem("d2p2", true)),
 		}},
 	}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, documents, &output); err != nil {
+	var all bytes.Buffer
+	if err := Text(ctxTODO, documents, &all); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := output.String(), "d1p1\n\fd2p1\n\fd2p2\n"; got != want {
+	if got, want := all.String(), "d1p1\n\fd2p1\n\fd2p2\n"; got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
-
-	output.Reset()
+	// 跨文档时页码按全局顺序编号，Page(2) 选中第二个文档的第一页。
+	var output bytes.Buffer
 	if err := Text(ctxTODO, documents, &output, Page(2)); err != nil {
 		t.Fatal(err)
 	}
@@ -99,49 +79,29 @@ func TestTextDocumentsUseGlobalPageNumbers(t *testing.T) {
 }
 
 func TestTextDocumentSkipsInvisibleText(t *testing.T) {
-	content := &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-		Items: []spec.PageItem{
-			textItem("vis", true),
-			textItem("invis", false),
-		},
-	}}}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, &parser.Document{Pages: []*parser.Page{parser.NewPage(models.PageContent{Content: content})}}, &output); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := output.String(), "vis\n"; got != want {
+	doc := textDocument(textItem("vis", true), textItem("invis", false))
+	if got, want := textOutput(t, doc), "vis\n"; got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
 }
 
 func TestMarkdownDocumentFormatsPagesAndEscapesMarkdown(t *testing.T) {
 	doc := &parser.Document{Pages: []*parser.Page{
-		parser.NewPage(models.PageContent{Content: textContent("# title")}),
-		parser.NewPage(models.PageContent{Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("*emph* [link]", true, 10, 10, 12),
-				textItemAt("1. list", true, 10, 20, 12),
-			},
-		}}}}})}}
-
-	var output bytes.Buffer
-	if err := Markdown(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
+		textPage(textItem("# title", true)),
+		textPage(
+			textItemAt("*emph* [link]", true, 10, 10, 12),
+			textItemAt("1. list", true, 10, 20, 12),
+		),
+	}}
 	// 新格式: 无页面标题，编号标题自动识别为 H3，章节标题识别为 H2
 	want := "# OFD 文档\n\n\\# title\n\n---\n\n\\*emph\\* \\[link\\]\n\n### 1\\. list\n"
-	if got := output.String(); got != want {
+	if got := markdownOutput(t, doc); got != want {
 		t.Fatalf("markdown = %q, want %q", got, want)
 	}
-
-	output.Reset()
-	if err := Markdown(ctxTODO, doc, &output, Page(2)); err != nil {
-		t.Fatal(err)
-	}
 	// Page(2) 只处理第2页，但输出时页面索引是基于过滤后的结果（即第1页）
-	if want := "# OFD 文档\n\n\\*emph\\* \\[link\\]\n\n### 1\\. list\n"; output.String() != want {
-		t.Fatalf("selected markdown = %q, want %q", output.String(), want)
+	got := markdownOutput(t, doc, Page(2))
+	if want := "# OFD 文档\n\n\\*emph\\* \\[link\\]\n\n### 1\\. list\n"; got != want {
+		t.Fatalf("selected markdown = %q, want %q", got, want)
 	}
 }
 
@@ -163,24 +123,50 @@ func textItemAt(value string, visible bool, x, y, size float64) spec.PageItem {
 }
 
 func textContent(value string) *spec.Content {
-	return &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{Items: []spec.PageItem{textItem(value, true)}}}}}
+	return textPageContent(textItem(value, true))
+}
+
+// textPageContent 构造只含一个文本内容层的 Content。
+func textPageContent(items ...spec.PageItem) *spec.Content {
+	block := spec.CTPageBlock{Items: items}
+	return &spec.Content{Layer: []*spec.Layer{{CTPageBlock: block}}}
+}
+
+// textPage 构造只含一个内容层的页面。
+func textPage(items ...spec.PageItem) *parser.Page {
+	return parser.NewPage(models.PageContent{Content: textPageContent(items...)})
+}
+
+// textDocument 构造只含一个内容层的单页文档。
+func textDocument(items ...spec.PageItem) *parser.Document {
+	return &parser.Document{Pages: []*parser.Page{textPage(items...)}}
+}
+
+// textOutput 提取文档文本，失败时终止测试。
+func textOutput(t *testing.T, doc *parser.Document, options ...Option) string {
+	t.Helper()
+	var output bytes.Buffer
+	if err := Text(ctxTODO, doc, &output, options...); err != nil {
+		t.Fatal(err)
+	}
+	return output.String()
+}
+
+// markdownOutput 渲染 Markdown，失败时终止测试。
+func markdownOutput(t *testing.T, doc *parser.Document, options ...Option) string {
+	t.Helper()
+	var output bytes.Buffer
+	if err := Markdown(ctxTODO, doc, &output, options...); err != nil {
+		t.Fatal(err)
+	}
+	return output.String()
 }
 
 func TestTextDocumentLayoutModeIndentByPosition(t *testing.T) {
-	page := parser.NewPage(models.PageContent{
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("L", true, 10, 10, 4),
-				textItemAt("R", true, 60, 10, 4),
-			},
-		}}}}})
-	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	got := textOutput(t, textDocument(
+		textItemAt("L", true, 10, 10, 4),
+		textItemAt("R", true, 60, 10, 4),
+	))
 	t.Logf("layout output: %q", got)
 	if !strings.Contains(got, "L") || !strings.Contains(got, "R") {
 		t.Fatalf("both texts present: %q", got)
@@ -191,20 +177,10 @@ func TestTextDocumentLayoutModeIndentByPosition(t *testing.T) {
 }
 
 func TestTextDocumentLayoutModeSeparatesRowsByY(t *testing.T) {
-	page := parser.NewPage(models.PageContent{
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("Row1", true, 10, 10, 4),
-				textItemAt("Row2", true, 10, 20, 4),
-			},
-		}}}}})
-	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	got := textOutput(t, textDocument(
+		textItemAt("Row1", true, 10, 10, 4),
+		textItemAt("Row2", true, 10, 20, 4),
+	))
 	t.Logf("layout output: %q", got)
 	lines := strings.Split(strings.TrimSpace(got), "\n")
 	if len(lines) != 2 {
@@ -217,20 +193,10 @@ func TestTextDocumentLayoutModeSeparatesRowsByY(t *testing.T) {
 
 func TestTextDocumentLayoutModeDefaultBehavior(t *testing.T) {
 	// 布局模式现在是默认行为：同一行的文字按 X 排序并用空格对齐到列位置
-	page := parser.NewPage(models.PageContent{
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("A", true, 60, 10, 4),
-				textItemAt("B", true, 10, 10, 4),
-			},
-		}}}}})
-	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	got := textOutput(t, textDocument(
+		textItemAt("A", true, 60, 10, 4),
+		textItemAt("B", true, 10, 10, 4),
+	))
 	// B 在 x=10，A 在 x=60，同一行 → 布局模式会按列位置补空格对齐
 	t.Logf("default layout output: %q", got)
 	if !strings.Contains(got, "B") || !strings.Contains(got, "A") {
@@ -244,22 +210,13 @@ func TestTextDocumentLayoutModeDefaultBehavior(t *testing.T) {
 
 func TestTextDocumentLayoutCountsWideCharactersAsTwoColumns(t *testing.T) {
 	// 全角字符按两列宽度参与列对齐，避免后继文字与 CJK 字符重叠。
-	page := parser.NewPage(models.PageContent{
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("中", true, 10, 10, 4),
-				textItemAt("R", true, 60, 10, 4),
-			},
-		}}}}})
-	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
+	got := textOutput(t, textDocument(
+		textItemAt("中", true, 10, 10, 4),
+		textItemAt("R", true, 60, 10, 4),
+	))
 	// 列单位 210/80 = 2.625，R 的列号 round(50/2.625)=19，中占两列 → 17 个空格
 	want := "中" + strings.Repeat(" ", 17) + "R\n"
-	if got := output.String(); got != want {
+	if got != want {
 		t.Fatalf("wide char alignment = %q, want %q", got, want)
 	}
 }
@@ -267,22 +224,13 @@ func TestTextDocumentLayoutCountsWideCharactersAsTwoColumns(t *testing.T) {
 func TestTextDocumentUsesPagePhysicalWidthForAlignment(t *testing.T) {
 	// 使用页面实际物理宽度排版：窄页面单位更小，同一 X 偏移得到更大的列号。
 	page := parser.NewPage(models.PageContent{
-		Area: &spec.PageArea{PhysicalBox: spec.StBox{Width: 105, Height: 148}},
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("L", true, 10, 10, 4),
-				textItemAt("R", true, 60, 10, 4),
-			},
-		}}}}})
+		Area:    &spec.PageArea{PhysicalBox: spec.StBox{Width: 105, Height: 148}},
+		Content: textPageContent(textItemAt("L", true, 10, 10, 4), textItemAt("R", true, 60, 10, 4)),
+	})
 	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
 	// 列单位 105/80 = 1.3125，R 的列号 round(50/1.3125)=38，L 占一列 → 37 个空格
 	want := "L" + strings.Repeat(" ", 37) + "R\n"
-	if got := output.String(); got != want {
+	if got := textOutput(t, doc); got != want {
 		t.Fatalf("page width alignment = %q, want %q", got, want)
 	}
 }
@@ -291,14 +239,9 @@ func TestMarkdownDocumentsSkipsLeadingSeparatorForEmptyFirstPage(t *testing.T) {
 	// 首个页面没有文字时，不应在正文前输出孤立的分页分隔线。
 	doc := &parser.Document{Pages: []*parser.Page{
 		parser.NewPage(models.PageContent{Content: &spec.Content{}}),
-		parser.NewPage(models.PageContent{Content: textContent("正文")}),
+		textPage(textItem("正文", true)),
 	}}
-
-	var output bytes.Buffer
-	if err := Markdown(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	got := markdownOutput(t, doc)
 	if strings.Contains(got, "---\n\n正文") {
 		t.Fatalf("unexpected leading separator: %q", got)
 	}
@@ -309,20 +252,11 @@ func TestMarkdownDocumentsSkipsLeadingSeparatorForEmptyFirstPage(t *testing.T) {
 
 func TestMarkdownDocumentsClampsHeadingLevelToSix(t *testing.T) {
 	// 页码标题层级加 2 后不能超过 Markdown 允许的六级标题。
-	page := parser.NewPage(models.PageContent{
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("Big", true, 10, 10, 12),
-				textItemAt("Small", true, 10, 30, 6),
-			},
-		}}}}})
-	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Markdown(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	doc := textDocument(
+		textItemAt("Big", true, 10, 10, 12),
+		textItemAt("Small", true, 10, 30, 6),
+	)
+	got := markdownOutput(t, doc)
 	if strings.Contains(got, "#######") {
 		t.Fatalf("heading deeper than six levels: %q", got)
 	}
@@ -366,12 +300,7 @@ func TestMarkdownAddsBlankLineBeforeIndentedParagraph(t *testing.T) {
 		textItemAt("乙段续行", true, 30, 76, 5.2),
 		textItemAt("丙段第一行", true, 30, 84, 5.2),
 	)
-
-	var output bytes.Buffer
-	if err := Markdown(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	got := markdownOutput(t, doc)
 	if !strings.Contains(got, "甲段续行\n\n乙段第一行") {
 		t.Fatalf("indented paragraph not separated: %q", got)
 	}
@@ -387,12 +316,7 @@ func TestMarkdownAddsBlankLineBeforeArticleMarker(t *testing.T) {
 		textItemAt("第一条 为了规范相关活动，保障各方合法权益，促进健康发展。", true, 30, 60, 5.2),
 		textItemAt("第二条 本规定适用于相关领域的管理活动。", true, 30, 68, 5.2),
 	)
-
-	var output bytes.Buffer
-	if err := Markdown(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	got := markdownOutput(t, doc)
 	if !strings.Contains(got, "目的和依据。\n\n第一条") {
 		t.Fatalf("article marker not separated: %q", got)
 	}
@@ -408,13 +332,8 @@ func TestMarkdownKeepsMidPageNumberRow(t *testing.T) {
 		textItemAt("2", true, 30, 100, 5.2),
 		textItemAt("正文第二段", true, 30, 150, 5.2),
 	)
-
-	var output bytes.Buffer
-	if err := Markdown(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "\n2\n") {
-		t.Fatalf("mid-page number wrongly dropped: %q", output.String())
+	if got := markdownOutput(t, doc); !strings.Contains(got, "\n2\n") {
+		t.Fatalf("mid-page number wrongly dropped: %q", got)
 	}
 }
 
@@ -426,12 +345,7 @@ func TestMarkdownDropsPageEdgeNumberRows(t *testing.T) {
 		textItemAt("12", true, 30, 290, 5.2),
 		textItemAt("— 4 —", true, 30, 293, 5.2),
 	)
-
-	var output bytes.Buffer
-	if err := Markdown(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	got := output.String()
+	got := markdownOutput(t, doc)
 	if strings.Contains(got, "\n2\n") || strings.Contains(got, "\n12\n") || strings.Contains(got, "4") {
 		t.Fatalf("page-edge page numbers not filtered: %q", got)
 	}
@@ -451,35 +365,21 @@ func TestMarkdownOutputIsDeterministic(t *testing.T) {
 
 	var first string
 	for i := 0; i < 20; i++ {
-		var output bytes.Buffer
-		if err := Markdown(ctxTODO, doc, &output); err != nil {
-			t.Fatal(err)
-		}
+		got := markdownOutput(t, doc)
 		if i == 0 {
-			first = output.String()
+			first = got
 			continue
 		}
-		if output.String() != first {
-			t.Fatalf("markdown output differs between runs:\n first=%q\n now  =%q", first, output.String())
+		if got != first {
+			t.Fatalf("markdown output differs between runs:\n first=%q\n now  =%q", first, got)
 		}
 	}
 }
 
 func TestTextDocumentSanitizesNonUTF8TextValue(t *testing.T) {
 	// OFD 文本若不是 UTF-8（如第三方写入 GBK 字节），转 txt 时也应输出中文。
-	page := parser.NewPage(models.PageContent{
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt(string([]byte{0xD6, 0xD0, 0xCE, 0xC4}), true, 10, 10, 4),
-			},
-		}}}}})
-	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := output.String(), "中文\n"; got != want {
+	doc := textDocument(textItemAt(string([]byte{0xD6, 0xD0, 0xCE, 0xC4}), true, 10, 10, 4))
+	if got, want := textOutput(t, doc), "中文\n"; got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
 }
@@ -490,22 +390,16 @@ func TestTextDocumentClampsLeadingSpacesForOutOfPagePosition(t *testing.T) {
 	// strings.Repeat 会按该列号申请内存并触发 runtime out of memory。
 	page := parser.NewPage(models.PageContent{
 		Area: &spec.PageArea{PhysicalBox: spec.StBox{Width: 210, Height: 297}},
-		Content: &spec.Content{Layer: []*spec.Layer{{CTPageBlock: spec.CTPageBlock{
-			Items: []spec.PageItem{
-				textItemAt("far", true, 837723939487902.875, 10, 4),
-				textItemAt("near", true, 10, 10, 4),
-			},
-		}}}}})
+		Content: textPageContent(
+			textItemAt("far", true, 837723939487902.875, 10, 4),
+			textItemAt("near", true, 10, 10, 4),
+		),
+	})
 	doc := &parser.Document{Pages: []*parser.Page{page}}
-
-	var output bytes.Buffer
-	if err := Text(ctxTODO, doc, &output); err != nil {
-		t.Fatal(err)
-	}
 	// 列单位 210/80 = 2.625。near 的 X 最小，排在行首并占 4 列；far 的偏移
 	// 远超版心，列号被截断到 80，因此从第 80 列开始。
 	want := "near" + strings.Repeat(" ", textLayoutColumns-4) + "far\n"
-	if got := output.String(); got != want {
+	if got := textOutput(t, doc); got != want {
 		t.Fatalf("out of page position = %q, want %q", got, want)
 	}
 }

@@ -35,6 +35,32 @@ func mergeToBytes(t *testing.T, inputs []string, options Options) []byte {
 	return buffer.Bytes()
 }
 
+// pagesToBytes 将输入文档合并为页面合并结果，失败时终止测试。
+func pagesToBytes(t *testing.T, inputs []Source, options PageOptions) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	if err := Pages(inputs, &buffer, options); err != nil {
+		t.Fatalf("Pages 失败: %v", err)
+	}
+	return buffer.Bytes()
+}
+
+// requireStrictValidation 用默认校验器检查合并结果，失败时输出可读报告。
+func requireStrictValidation(t *testing.T, data []byte, name, message string) {
+	t.Helper()
+	instance, err := validator.New()
+	if err != nil {
+		t.Fatalf("创建校验器失败: %v", err)
+	}
+	report := instance.ValidateReader(context.Background(), bytes.NewReader(data), name)
+	if !report.HasErrors() {
+		return
+	}
+	var out strings.Builder
+	_ = validator.RenderText(&out, report)
+	t.Fatalf("%s:\n%s", message, out.String())
+}
+
 func openMerged(t *testing.T, data []byte) *container.Package {
 	t.Helper()
 	pkg, err := container.OpenBytes(data)
@@ -160,16 +186,7 @@ func TestMergedDocumentsPassStrictValidation(t *testing.T) {
 		testdataPath("ofd-creator/helloworld.ofd"),
 	}, Options{})
 
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatalf("创建校验器失败: %v", err)
-	}
-	report := instance.ValidateReader(context.Background(), bytes.NewReader(data), "merged.ofd")
-	if report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("合并结果未通过严格校验:\n%s", out.String())
-	}
+	requireStrictValidation(t, data, "merged.ofd", "合并结果未通过严格校验")
 }
 
 func TestMergeDeterministic(t *testing.T) {
@@ -500,72 +517,26 @@ func TestMergeRejectsNegativeLimits(t *testing.T) {
 
 func TestPagesMergesDocuments(t *testing.T) {
 	inputs := []Source{{Path: testdataPath("ofd-creator/hello.ofd")}, {Path: testdataPath("ofd-creator/helloworld.ofd")}}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd")
-	if report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("页面合并结果未通过严格校验:\n%s", out.String())
-	}
+	data := pagesToBytes(t, inputs, PageOptions{})
+	requireStrictValidation(t, data, "pages.ofd", "页面合并结果未通过严格校验")
 }
 
 func TestPagesMergesSameFontName(t *testing.T) {
 	inputs := []Source{{Path: testdataPath("ofd-creator/hello.ofd")}, {Path: testdataPath("ofd-creator/hello.ofd")}}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("同名字体合并结果未通过严格校验:\n%s", out.String())
-	}
+	data := pagesToBytes(t, inputs, PageOptions{})
+	requireStrictValidation(t, data, "pages.ofd", "同名字体合并结果未通过严格校验")
 }
 
 func TestPagesMergesComplexDocuments(t *testing.T) {
 	inputs := []Source{{Path: testdataPath("ofd-creator/project-showcase.ofd")}, {Path: testdataPath("ofd-creator/pattern-fill.ofd")}}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("复杂文档页面合并未通过严格校验:\n%s", out.String())
-	}
+	data := pagesToBytes(t, inputs, PageOptions{})
+	requireStrictValidation(t, data, "pages.ofd", "复杂文档页面合并未通过严格校验")
 }
 
 func TestPagesFlattensMultiDocumentBody(t *testing.T) {
 	multi := mergeToBytes(t, []string{testdataPath("ofd-creator/hello.ofd"), testdataPath("ofd-creator/helloworld.ofd")}, Options{})
-	var buffer bytes.Buffer
-	if err := Pages([]Source{{Name: "multi", Data: multi}}, &buffer, PageOptions{}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("展平多文档体未通过严格校验:\n%s", out.String())
-	}
+	data := pagesToBytes(t, []Source{{Name: "multi", Data: multi}}, PageOptions{})
+	requireStrictValidation(t, data, "pages.ofd", "展平多文档体未通过严格校验")
 }
 
 func TestParsePages(t *testing.T) {
@@ -591,20 +562,9 @@ func TestParsePages(t *testing.T) {
 
 func TestPagesSelectsAndReorders(t *testing.T) {
 	inputs := []Source{{Path: testdataPath("ofd-creator/hello.ofd")}, {Path: testdataPath("ofd-creator/helloworld.ofd")}}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{Pages: []int{2, 1}}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("选页结果未通过严格校验:\n%s", out.String())
-	}
-	ofd, err := parser.NewOFD(buffer.Bytes())
+	data := pagesToBytes(t, inputs, PageOptions{Pages: []int{2, 1}})
+	requireStrictValidation(t, data, "pages.ofd", "选页结果未通过严格校验")
+	ofd, err := parser.NewOFD(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,12 +576,8 @@ func TestPagesSelectsAndReorders(t *testing.T) {
 
 func TestPagesComposesSourcesIntoOneOutputPage(t *testing.T) {
 	inputs := []Source{{Data: smallDocument(t, "compose-a")}, {Data: smallDocument(t, "compose-b")}}
-	var buffer bytes.Buffer
-	err := Pages(inputs, &buffer, PageOptions{Compositions: []PageComposition{{Pages: []PageRef{{Source: 1, Page: 1}, {Source: 2, Page: 1}}}}})
-	if err != nil {
-		t.Fatalf("页面叠加失败: %v", err)
-	}
-	ofd, err := parser.NewOFD(buffer.Bytes())
+	data := pagesToBytes(t, inputs, PageOptions{Compositions: []PageComposition{{Pages: []PageRef{{Source: 1, Page: 1}, {Source: 2, Page: 1}}}}})
+	ofd, err := parser.NewOFD(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,15 +589,7 @@ func TestPagesComposesSourcesIntoOneOutputPage(t *testing.T) {
 	if content == nil || len(content.Layer) != 2 {
 		t.Fatalf("叠加后应保留底页和上层两个图层，实际内容: %+v", content)
 	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "composed.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("叠加结果未通过严格校验:\n%s", out.String())
-	}
+	requireStrictValidation(t, data, "composed.ofd", "叠加结果未通过严格校验")
 }
 
 func TestPagesRejectsInvalidCompositions(t *testing.T) {
@@ -741,19 +689,8 @@ func TestPagesRemapsMediaConflicts(t *testing.T) {
 		{Data: documentWithMedia(t, "media-a", "image.png", image)},
 		{Data: documentWithMedia(t, "media-b", "image.png", image)},
 	}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{}); err != nil {
-		t.Fatalf("同名/同 ID 媒体合并失败: %v", err)
-	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("媒体合并结果未通过严格校验:\n%s", out.String())
-	}
+	data := pagesToBytes(t, inputs, PageOptions{})
+	requireStrictValidation(t, data, "pages.ofd", "媒体合并结果未通过严格校验")
 }
 
 func documentWithAttachment(t *testing.T, id string) []byte {
@@ -777,10 +714,7 @@ func TestPagesRemapsAttachmentConflicts(t *testing.T) {
 		{Data: documentWithAttachment(t, "att-a")},
 		{Data: documentWithAttachment(t, "att-b")},
 	}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{}); err != nil {
-		t.Fatalf("同名附件合并失败: %v", err)
-	}
+	pagesToBytes(t, inputs, PageOptions{})
 }
 
 func TestParsePageSelection(t *testing.T) {
@@ -830,11 +764,8 @@ func equalInts(got, want []int) bool {
 func TestPagesSelectsBySource(t *testing.T) {
 	// 只取第 2 个源的第 1 页。
 	inputs := []Source{{Path: testdataPath("ofd-creator/hello.ofd")}, {Path: testdataPath("ofd-creator/helloworld.ofd")}}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{Selectors: []PageSelector{{Source: 2, Pages: []int{1}}}}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	ofd, err := parser.NewOFD(buffer.Bytes())
+	data := pagesToBytes(t, inputs, PageOptions{Selectors: []PageSelector{{Source: 2, Pages: []int{1}}}})
+	ofd, err := parser.NewOFD(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -854,11 +785,8 @@ func TestPagesRejectsInvalidSource(t *testing.T) {
 
 func TestPagesOverridesMetadata(t *testing.T) {
 	inputs := []Source{{Path: testdataPath("ofd-creator/hello.ofd")}}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{ID: "custom-id", Title: "自定义标题", Author: "作者"}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	ofd, err := parser.NewOFD(buffer.Bytes())
+	data := pagesToBytes(t, inputs, PageOptions{ID: "custom-id", Title: "自定义标题", Author: "作者"})
+	ofd, err := parser.NewOFD(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -902,21 +830,10 @@ func TestPagesRetainsNavigation(t *testing.T) {
 		{Data: documentWithNavigation(t, "nav-a")},
 		{Data: documentWithNavigation(t, "nav-b")},
 	}
-	var buffer bytes.Buffer
 	// 先取第 2 个源，再取第 1 个源，页序整体重排。
-	if err := Pages(inputs, &buffer, PageOptions{Selectors: []PageSelector{{Source: 2}, {Source: 1}}}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("导航保留结果未通过严格校验:\n%s", out.String())
-	}
-	pkg := openMerged(t, buffer.Bytes())
+	data := pagesToBytes(t, inputs, PageOptions{Selectors: []PageSelector{{Source: 2}, {Source: 1}}})
+	requireStrictValidation(t, data, "pages.ofd", "导航保留结果未通过严格校验")
+	pkg := openMerged(t, data)
 	root := readEntry(t, pkg, "Doc_0/Document.xml")
 	if count := strings.Count(root, "<ofd:Bookmark "); count != 2 {
 		t.Fatalf("期望保留 2 个书签，实际 %d:\n%s", count, root)
@@ -928,12 +845,9 @@ func TestPagesRetainsNavigation(t *testing.T) {
 
 func TestPagesDropsGotoToUnselectedPage(t *testing.T) {
 	inputs := []Source{{Data: documentWithNavigation(t, "nav-c")}}
-	var buffer bytes.Buffer
 	// 只保留第 1 页；指向第 2 页的书签与页面动作应被丢弃。
-	if err := Pages(inputs, &buffer, PageOptions{Pages: []int{1}}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	pkg := openMerged(t, buffer.Bytes())
+	merged := pagesToBytes(t, inputs, PageOptions{Pages: []int{1}})
+	pkg := openMerged(t, merged)
 	root := readEntry(t, pkg, "Doc_0/Document.xml")
 	if count := strings.Count(root, "<ofd:Bookmark "); count != 0 {
 		t.Fatalf("目标页未保留的书签应被丢弃，实际 %d", count)
@@ -969,20 +883,9 @@ func TestPagesRetainsAnnotations(t *testing.T) {
 		{Data: documentWithAnnotation(t, "an-a")},
 		{Data: documentWithAnnotation(t, "an-b")},
 	}
-	var buffer bytes.Buffer
-	if err := Pages(inputs, &buffer, PageOptions{Selectors: []PageSelector{{Source: 2}, {Source: 1}}}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	instance, err := validator.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report := instance.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "pages.ofd"); report.HasErrors() {
-		var out strings.Builder
-		_ = validator.RenderText(&out, report)
-		t.Fatalf("注解保留结果未通过严格校验:\n%s", out.String())
-	}
-	pkg := openMerged(t, buffer.Bytes())
+	data := pagesToBytes(t, inputs, PageOptions{Selectors: []PageSelector{{Source: 2}, {Source: 1}}})
+	requireStrictValidation(t, data, "pages.ofd", "注解保留结果未通过严格校验")
+	pkg := openMerged(t, data)
 	root := readEntry(t, pkg, "Doc_0/Annotations.xml")
 	if count := strings.Count(root, "<ofd:Page "); count != 2 {
 		t.Fatalf("期望 2 个带注解的页面，实际 %d:\n%s", count, root)
@@ -991,12 +894,9 @@ func TestPagesRetainsAnnotations(t *testing.T) {
 
 func TestPagesDoesNotDuplicateAnnotations(t *testing.T) {
 	// 同一页被重复选取时，注解只应保留一份，且落在最终页索引上。
-	data := documentWithAnnotation(t, "dup")
-	var buffer bytes.Buffer
-	if err := Pages([]Source{{Data: data}}, &buffer, PageOptions{Pages: []int{2, 2}}); err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
-	pkg := openMerged(t, buffer.Bytes())
+	input := documentWithAnnotation(t, "dup")
+	merged := pagesToBytes(t, []Source{{Data: input}}, PageOptions{Pages: []int{2, 2}})
+	pkg := openMerged(t, merged)
 	root := readEntry(t, pkg, "Doc_0/Annotations.xml")
 	if count := strings.Count(root, "<ofd:Page "); count != 1 {
 		t.Fatalf("期望 1 个带注解的页面，实际 %d:\n%s", count, root)
@@ -1009,14 +909,9 @@ func TestPagesConcurrentMatchesSerial(t *testing.T) {
 	for _, path := range paths {
 		sources = append(sources, Source{Path: path})
 	}
-	var serial, concurrent bytes.Buffer
-	if err := Pages(sources, &serial, PageOptions{Deterministic: true, Concurrency: 1}); err != nil {
-		t.Fatalf("串行 Pages 失败: %v", err)
-	}
-	if err := Pages(sources, &concurrent, PageOptions{Deterministic: true, Concurrency: 3}); err != nil {
-		t.Fatalf("并发 Pages 失败: %v", err)
-	}
-	if !bytes.Equal(serial.Bytes(), concurrent.Bytes()) {
+	serial := pagesToBytes(t, sources, PageOptions{Deterministic: true, Concurrency: 1})
+	concurrent := pagesToBytes(t, sources, PageOptions{Deterministic: true, Concurrency: 3})
+	if !bytes.Equal(serial, concurrent) {
 		t.Fatalf("并发与串行结果不一致")
 	}
 }
@@ -1098,14 +993,10 @@ func TestVerifySignatures(t *testing.T) {
 
 func TestPagesSignatureEvents(t *testing.T) {
 	var events []SignatureEvent
-	var buffer bytes.Buffer
-	err := Pages([]Source{{Path: testdataPath("ofdrw/999.ofd")}}, &buffer, PageOptions{
+	pagesToBytes(t, []Source{{Path: testdataPath("ofdrw/999.ofd")}}, PageOptions{
 		Pages:       []int{1},
 		OnSignature: func(event SignatureEvent) { events = append(events, event) },
 	})
-	if err != nil {
-		t.Fatalf("Pages 失败: %v", err)
-	}
 	if signatureActions(events)[SignatureDropped] != 1 {
 		t.Fatalf("模型级合并应丢弃并汇总签名，实际 %+v", events)
 	}

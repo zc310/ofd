@@ -430,18 +430,25 @@ func TestCreateExternalExtensionData(t *testing.T) {
 	checkGeneratedPackage(t, data)
 }
 
-func TestCreateRawExtensionXML(t *testing.T) {
+// marshalRawExtension 生成带原始扩展 XML 的单页文档。
+func marshalRawExtension(t *testing.T, id string, dataXML []byte) []byte {
+	t.Helper()
 	data, err := Marshal(Document{
-		ID: "raw-extension-test",
+		ID: id,
 		Extensions: []Extension{{
 			AppName: "creator-test", RefID: 1,
-			DataXML: []byte(`<Config><Enabled>true</Enabled></Config>`),
+			DataXML: dataXML,
 		}},
 		Pages: []Page{{}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return data
+}
+
+func TestCreateRawExtensionXML(t *testing.T) {
+	data := marshalRawExtension(t, "raw-extension-test", []byte(`<Config><Enabled>true</Enabled></Config>`))
 	extensionXML := readArchiveEntry(t, data, "Doc_0/Extensions/Extensions.xml")
 	if !bytes.Contains(extensionXML, []byte("<Config>")) || !bytes.Contains(extensionXML, []byte("<Enabled>true</Enabled>")) {
 		t.Fatalf("raw extension XML was not preserved: %s", extensionXML)
@@ -450,17 +457,7 @@ func TestCreateRawExtensionXML(t *testing.T) {
 }
 
 func TestCreateRawExtensionXMLPreservesMixedText(t *testing.T) {
-	data, err := Marshal(Document{
-		ID: "raw-extension-mixed-text-test",
-		Extensions: []Extension{{
-			AppName: "creator-test", RefID: 1,
-			DataXML: []byte(`before<Config>inside</Config>after`),
-		}},
-		Pages: []Page{{}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := marshalRawExtension(t, "raw-extension-mixed-text-test", []byte(`before<Config>inside</Config>after`))
 	extensionXML := readArchiveEntry(t, data, "Doc_0/Extensions/Extensions.xml")
 	if !bytes.Contains(extensionXML, []byte(`>before`)) || !bytes.Contains(extensionXML, []byte(`<Config>inside</Config>after</ofd:Data>`)) {
 		t.Fatalf("raw extension mixed text was not preserved: %s", extensionXML)
@@ -2511,16 +2508,21 @@ func TestCreateWritesColors(t *testing.T) {
 	checkGeneratedPackage(t, data)
 }
 
+// fullPageArea 返回页面区域测试使用的完整四框。
+func fullPageArea() *PageArea {
+	return &PageArea{
+		PhysicalBox:    &Box{X: 0, Y: 0, Width: 210, Height: 297},
+		ApplicationBox: &Box{X: 5, Y: 5, Width: 200, Height: 287},
+		ContentBox:     &Box{X: 10, Y: 10, Width: 190, Height: 277},
+		BleedBox:       &Box{X: -3, Y: -3, Width: 216, Height: 303},
+	}
+}
+
 func TestCreateWritesPageAreaAndLayerType(t *testing.T) {
 	data, err := Marshal(Document{
 		ID: "page-area-test",
 		Pages: []Page{{
-			Area: &PageArea{
-				PhysicalBox:    &Box{X: 0, Y: 0, Width: 210, Height: 297},
-				ApplicationBox: &Box{X: 5, Y: 5, Width: 200, Height: 287},
-				ContentBox:     &Box{X: 10, Y: 10, Width: 190, Height: 277},
-				BleedBox:       &Box{X: -3, Y: -3, Width: 216, Height: 303},
-			},
+			Area:      fullPageArea(),
 			LayerType: spec.LayerForeground,
 			Items: []Item{
 				Path{X: 1, Y: 1, Width: 10, Height: 10, Data: "M 0 0 L 10 10 C"},
@@ -2549,13 +2551,8 @@ func TestCreateWritesPageAreaAndLayerType(t *testing.T) {
 
 func TestCreateDocumentPageArea(t *testing.T) {
 	data, err := Marshal(Document{
-		ID: "document-area-test",
-		Area: &PageArea{
-			PhysicalBox:    &Box{X: 0, Y: 0, Width: 210, Height: 297},
-			ApplicationBox: &Box{X: 5, Y: 5, Width: 200, Height: 287},
-			ContentBox:     &Box{X: 10, Y: 10, Width: 190, Height: 277},
-			BleedBox:       &Box{X: -3, Y: -3, Width: 216, Height: 303},
-		},
+		ID:    "document-area-test",
+		Area:  fullPageArea(),
 		Pages: []Page{{}},
 	})
 	if err != nil {

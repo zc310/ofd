@@ -12,13 +12,10 @@ import (
 )
 
 func objectCTMGradient() *spec.CTColor {
-	return &spec.CTColor{AxialShd: &spec.CTAxialShd{
-		EndPoint: spec.StPos{X: 40}, Extend: 3,
-		Segment: []spec.Segment{
-			{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-			{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-		},
-	}}
+	return testAxialColor(
+		spec.StPos{}, spec.StPos{X: 40}, 3,
+		color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+	)
 }
 
 // 原生文字按字形坐标取样，描边/栅格文字按页面坐标取样；两者在同一物理点必须同色。

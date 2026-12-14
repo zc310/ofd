@@ -91,45 +91,16 @@ func checkThemeTypography(t *testing.T, theme flow.Theme, headings []float64, bo
 	}
 }
 
-func TestFluent2ThemeInstancesDoNotShareMutableColors(t *testing.T) {
-	first, second := flow.Fluent2Theme(), flow.Fluent2Theme()
-	first.Body.Color.R = 0
-	first.Caption.Color.R = 0
-	first.BorderColor.R = 0
-	first.HeaderFill.R = 0
-	if second.Body.Color.R != 0x24 || second.Caption.Color.R != 0x61 || second.BorderColor.R != 0xd1 || second.HeaderFill.R != 0xf5 {
-		t.Fatal("修改一个主题影响了其他主题实例")
-	}
-}
-
-func TestMaterial3ThemeInstancesDoNotShareMutableColors(t *testing.T) {
-	first, second := flow.Material3Theme(), flow.Material3Theme()
-	first.Body.Color.R = 0
-	first.Caption.Color.R = 0
-	first.BorderColor.R = 0
-	first.HeaderFill.R = 0
-	if second.Body.Color.R != 0x1d || second.Caption.Color.R != 0x49 || second.BorderColor.R != 0xca || second.HeaderFill.R != 0xf3 {
-		t.Fatal("修改一个 Material 3 主题影响了其他实例")
-	}
-}
-
-func TestMaterial2ThemeInstancesDoNotShareMutableColors(t *testing.T) {
-	first, second := flow.Material2Theme(), flow.Material2Theme()
-	first.Body.Color.R = 0
-	first.Caption.Color.R = 0
-	first.BorderColor.R = 0
-	first.HeaderFill.R = 0
-	if second.Body.Color.R != 0x21 || second.Caption.Color.R != 0x75 || second.BorderColor.R != 0xe0 || second.HeaderFill.R != 0xf5 {
-		t.Fatal("修改一个 Material 2 主题影响了其他实例")
-	}
-}
-
-func TestAdditionalThemeInstancesDoNotShareMutableColors(t *testing.T) {
+// 主题构造函数返回独立值，修改一个实例不能污染其他实例的颜色。
+func TestThemeInstancesDoNotShareMutableColors(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		newTheme func() flow.Theme
 		reds     [4]uint8
 	}{
+		{"fluent2", flow.Fluent2Theme, [4]uint8{0x24, 0x61, 0xd1, 0xf5}},
+		{"material3", flow.Material3Theme, [4]uint8{0x1d, 0x49, 0xca, 0xf3}},
+		{"material2", flow.Material2Theme, [4]uint8{0x21, 0x75, 0xe0, 0xf5}},
 		{"carbon", flow.CarbonTheme, [4]uint8{0x16, 0x52, 0xc6, 0xe0}},
 		{"bootstrap5", flow.Bootstrap5Theme, [4]uint8{0x21, 0x59, 0xde, 0xf8}},
 	} {
@@ -137,7 +108,7 @@ func TestAdditionalThemeInstancesDoNotShareMutableColors(t *testing.T) {
 			first, second := tc.newTheme(), tc.newTheme()
 			first.Body.Color.R, first.Caption.Color.R, first.BorderColor.R, first.HeaderFill.R = 0, 0, 0, 0
 			if got := [4]uint8{second.Body.Color.R, second.Caption.Color.R, second.BorderColor.R, second.HeaderFill.R}; got != tc.reds {
-				t.Fatal("修改主题污染了其他主题实例")
+				t.Fatalf("修改 %s 主题污染了其他实例", tc.name)
 			}
 		})
 	}

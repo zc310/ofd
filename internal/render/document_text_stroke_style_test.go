@@ -192,12 +192,10 @@ func TestTextGradientStrokeUsesBoundaryCoordinatesAcrossRuns(t *testing.T) {
 	object := strokeStyleText()
 	object.LineWidth = 1
 	object.TextCode = []spec.TextCode{{X: 10, Y: 20, Value: "AA", DeltaX: spec.StArray[float64]{20}}}
-	object.StrokeColor = &spec.CTColor{AxialShd: &spec.CTAxialShd{EndPoint: spec.StPos{X: 40}, Extend: 3,
-		Segment: []spec.Segment{
-			{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-			{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-		},
-	}}
+	object.StrokeColor = testAxialColor(
+		spec.StPos{}, spec.StPos{X: 40}, 3,
+		color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+	)
 	surface := clipTestSurface(t, func(ctx DrawContext) { doc.Text(ctx, object, nil, spec.StBox{Width: 40, Height: 40}) })
 	check := func(t *testing.T, img image.Image) {
 		t.Helper()

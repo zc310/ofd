@@ -13,41 +13,7 @@ import (
 )
 
 func TestAnnotWatermarkRendersBelowPageContent(t *testing.T) {
-	data, err := creator.Marshal(creator.Document{
-		ID: "watermark-layer",
-		Pages: []creator.Page{{
-			Items: []creator.Item{
-				creator.Path{X: 0, Y: 0, Width: 210, Height: 297, Data: "M 0 0 L 210 0 L 210 297 L 0 297 C", Fill: true, FillColor: &creator.Color{R: 0, G: 0, B: 0}},
-			},
-		}},
-		Annotations: []creator.AnnotationPage{{Page: 0, Items: []creator.Annotation{{
-			ID: 1, Type: "Watermark", Creator: "layer-test", LastModDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-			Boundary: &creator.Box{X: 0, Y: 0, Width: 210, Height: 297},
-			Items: []creator.Item{
-				creator.Path{X: 0, Y: 0, Width: 210, Height: 297, Data: "M 0 0 L 210 0 L 210 297 L 0 297 C", Fill: true, FillColor: &creator.Color{R: 255, G: 0, B: 0}},
-			},
-		}}}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ofd, err := parser.NewOFD(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ofd.Close()
-
-	renderDoc := NewDocument(canvas.White, ofd.Documents[0], 0)
-	page := ofd.Documents[0].Pages[0]
-	box, err := page.PhysicalBox()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := canvas.New(box.Width, box.Height)
-	ctx := canvas.NewContext(c)
-	renderDoc.PageContent(newCanvasBackend(ctx), page, false)
-
-	img := rasterizer.Draw(c, canvas.DPI(72), canvas.DefaultColorSpace)
+	img := renderAnnotationLayer(t, "Watermark")
 	// 中心像素被黑色页面内容覆盖（Watermark 绘制在内容之下），而不是红色。
 	r, g, b, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
 	if r != 0 || g != 0 || b != 0 {
@@ -56,19 +22,26 @@ func TestAnnotWatermarkRendersBelowPageContent(t *testing.T) {
 }
 
 func TestAnnotStampRendersAbovePageContent(t *testing.T) {
+	img := renderAnnotationLayer(t, "Stamp")
+	// 中心像素被红色 Stamp 注解覆盖（非 Watermark 仍绘制在最上层）。
+	if !isRedAt(img, img.Bounds().Dx()/2, img.Bounds().Dy()/2) {
+		t.Fatalf("stamp annotation did not cover page content at center")
+	}
+}
+
+// renderAnnotationLayer 渲染一个黑色页面内容加红色注解层的最小文档。
+func renderAnnotationLayer(t *testing.T, annotationType string) image.Image {
+	t.Helper()
+	pagePath := creator.Path{X: 0, Y: 0, Width: 210, Height: 297, Data: "M 0 0 L 210 0 L 210 297 L 0 297 C", Fill: true, FillColor: &creator.Color{R: 0, G: 0, B: 0}}
+	annotationPath := pagePath
+	annotationPath.FillColor = &creator.Color{R: 255, G: 0, B: 0}
 	data, err := creator.Marshal(creator.Document{
-		ID: "stamp-layer",
-		Pages: []creator.Page{{
-			Items: []creator.Item{
-				creator.Path{X: 0, Y: 0, Width: 210, Height: 297, Data: "M 0 0 L 210 0 L 210 297 L 0 297 C", Fill: true, FillColor: &creator.Color{R: 0, G: 0, B: 0}},
-			},
-		}},
+		ID:    "annotation-layer",
+		Pages: []creator.Page{{Items: []creator.Item{pagePath}}},
 		Annotations: []creator.AnnotationPage{{Page: 0, Items: []creator.Annotation{{
-			ID: 1, Type: "Stamp", Creator: "layer-test", LastModDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+			ID: 1, Type: annotationType, Creator: "layer-test", LastModDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 			Boundary: &creator.Box{X: 0, Y: 0, Width: 210, Height: 297},
-			Items: []creator.Item{
-				creator.Path{X: 0, Y: 0, Width: 210, Height: 297, Data: "M 0 0 L 210 0 L 210 297 L 0 297 C", Fill: true, FillColor: &creator.Color{R: 255, G: 0, B: 0}},
-			},
+			Items:    []creator.Item{annotationPath},
 		}}}},
 	})
 	if err != nil {
@@ -89,12 +62,7 @@ func TestAnnotStampRendersAbovePageContent(t *testing.T) {
 	c := canvas.New(box.Width, box.Height)
 	ctx := canvas.NewContext(c)
 	renderDoc.PageContent(newCanvasBackend(ctx), page, false)
-
-	img := rasterizer.Draw(c, canvas.DPI(72), canvas.DefaultColorSpace)
-	// 中心像素被红色 Stamp 注解覆盖（非 Watermark 仍绘制在最上层）。
-	if !isRedAt(img, img.Bounds().Dx()/2, img.Bounds().Dy()/2) {
-		t.Fatalf("stamp annotation did not cover page content at center")
-	}
+	return rasterizer.Draw(c, canvas.DPI(72), canvas.DefaultColorSpace)
 }
 
 func isRedAt(img image.Image, x, y int) bool {

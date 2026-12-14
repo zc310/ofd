@@ -77,7 +77,13 @@ func TestPDFJPXSYCCMatchesIndependent601Reference(t *testing.T) {
 }
 
 func TestPDFJPXConvertedColoursKeepBudgetAndCachedResult(t *testing.T) {
-	data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{210, 100, 170}, jpxTestJP2), 18), 3, 0, 3, 1, 2)
+	requireJPXBudgetAndCachedColour(t, 18, "converted cached colour")
+}
+
+// requireJPXBudgetAndCachedColour 验证彩色变换的转换预算与缓存结果。
+func requireJPXBudgetAndCachedColour(t *testing.T, enum uint32, label string) {
+	t.Helper()
+	data := reorderedJPX(t, jpxWithColourEnum(t, matteJPX(t, "DeviceRGB", 8, []uint16{210, 100, 170}, jpxTestJP2), enum), 3, 0, 3, 1, 2)
 	object := fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /Filter /JPXDecode /Length %d >>\nstream\n%s\nendstream", len(data), data)
 	requireBudgetError(t, budgetImagePDF("/Im0 Do", object), Limits{MaxOperations: 459}, "operations")
 	var output bytes.Buffer
@@ -85,7 +91,7 @@ func TestPDFJPXConvertedColoursKeepBudgetAndCachedResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := decodeFirstPageImage(t, output.Bytes()).NRGBAAt(4, 4); got != (color.NRGBA{R: 215, G: 27, B: 174, A: 255}) {
-		t.Fatalf("converted cached colour=%v", got)
+		t.Fatalf("%s=%v", label, got)
 	}
 }
 
@@ -105,12 +111,18 @@ func TestPDFJPXColourTransformsRemainUnsupportedForMatteAndOpacity(t *testing.T)
 func TestPDFJPXIndependentOpenJPEGReorderedSYCC(t *testing.T) {
 	// OpenJPEG 2.5.0 编码的原平面 (Cr=210,Y=100,Cb=170)，colr=18，
 	// cdef 关联 (3,1,2)。MuPDF 源渲染中心 RGB 为 (214,26,174)。
-	data, err := base64.StdEncoding.DecodeString("AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAABJanAyaAAAABZpaGRyAAAACAAAAAgAAwcHAAAAAAAPY29scgEAAAAAABIAAAAcY2RlZgADAAAAAAADAAEAAAABAAIAAAACAAAAwmpwMmP/T/9RAC8AAAAAAAgAAAAIAAAAAAAAAAAAAAAIAAAACAAAAAAAAAAAAAMHAQEHAQEHAQH/UgAMAAAAAQEABAQAAf9cAARAQP9kACUAAUNyZWF0ZWQgYnkgT3BlbkpQRUcgdmVyc2lvbiAyLjUuMP+QAAoAAAAAAEoAAf+Tw+caFABco2r9SAAAADCQj8+0TBQAXKNq/UgAAAAwkJd16wAMJCPPtEwUAFyv+c2AAAGEhL6+ZgAAYSEf/9k=")
+	requireIndependentJPXCentre(t, "independent sYCC", "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAABJanAyaAAAABZpaGRyAAAACAAAAAgAAwcHAAAAAAAPY29scgEAAAAAABIAAAAcY2RlZgADAAAAAAADAAEAAAABAAIAAAACAAAAwmpwMmP/T/9RAC8AAAAAAAgAAAAIAAAAAAAAAAAAAAAIAAAACAAAAAAAAAAAAAMHAQEHAQEHAQH/UgAMAAAAAQEABAQAAf9cAARAQP9kACUAAUNyZWF0ZWQgYnkgT3BlbkpQRUcgdmVyc2lvbiAyLjUuMP+QAAoAAAAAAEoAAf+Tw+caFABco2r9SAAAADCQj8+0TBQAXKNq/UgAAAAwkJd16wAMJCPPtEwUAFyv+c2AAAGEhL6+ZgAAYSEf/9k=")
+}
+
+// requireIndependentJPXCentre 解码独立 OpenJPEG 样本并核对中心像素。
+func requireIndependentJPXCentre(t *testing.T, label, encoded string) {
+	t.Helper()
+	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
 	img := jpxDecodedImage(t, &pdfInterpreter{}, jpxMatteStream("DeviceRGB", data))
 	if got := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA); got != (color.NRGBA{R: 215, G: 27, B: 174, A: 255}) {
-		t.Fatalf("independent sYCC=%v", got)
+		t.Fatalf("%s=%v", label, got)
 	}
 }

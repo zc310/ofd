@@ -138,10 +138,7 @@ func TestOFDRadialGradientRepeatReflectOnlyPaintInsideBand(t *testing.T) {
 			EndRadius:   70,
 			MapType:     mapType,
 			Extend:      extend,
-			Segment: []spec.Segment{
-				{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: startColor}}},
-				{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
+			Segment:     testGradientStops(startColor, color.RGBA{B: 255, A: 255}),
 		}
 	}
 	at := func(mapType string, extend int, x, y float64) color.RGBA {
@@ -187,10 +184,7 @@ func TestOFDEllipticalRadialRepeatOnlyPaintsInsideBand(t *testing.T) {
 			Angle:        30,
 			MapType:      "Repeat",
 			Extend:       extend,
-			Segment: []spec.Segment{
-				{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, G: 255, A: 255}}}},
-				{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
+			Segment:      testGradientStops(color.RGBA{R: 255, G: 255, A: 255}, color.RGBA{B: 255, A: 255}),
 		}, identityGradientTransform, nil)
 	}
 	if got := gradient(0).At(40, 70); got != (color.RGBA{}) {
@@ -205,15 +199,11 @@ func TestOFDEllipticalRadialRepeatOnlyPaintsInsideBand(t *testing.T) {
 }
 
 func TestOFDLinearGradientMapModes(t *testing.T) {
-	shd := &spec.CTAxialShd{
-		StartPoint: spec.StPos{X: 0, Y: 0},
-		EndPoint:   spec.StPos{X: 10, Y: 0},
-		MapUnit:    10,
-		Segment: []spec.Segment{
-			{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-			{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-		},
-	}
+	shd := testAxialShading(
+		spec.StPos{X: 0, Y: 0}, spec.StPos{X: 10, Y: 0}, 0,
+		color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+	)
+	shd.MapUnit = 10
 
 	shd.MapType = "Repeat"
 	repeat := paint.NewLinearGradient(shd, func(point spec.StPos) geom.Point {
@@ -256,15 +246,10 @@ func TestAxialMapUnitDefaultsToAxisLength(t *testing.T) {
 func TestOFDLinearGradientUsesCanvasGradientForPDF(t *testing.T) {
 	// 只有 Extend=3（两侧夹取端点色）与原生 *geom.LinearGradient 语义一致，
 	// 才能保留 PDF 矢量着色；其余 Extend 值必须按位采样。
-	shd := &spec.CTAxialShd{
-		StartPoint: spec.StPos{X: 0, Y: 0},
-		EndPoint:   spec.StPos{X: 10, Y: 0},
-		Extend:     3,
-		Segment: []spec.Segment{
-			{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-			{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-		},
-	}
+	shd := testAxialShading(
+		spec.StPos{X: 0, Y: 0}, spec.StPos{X: 10, Y: 0}, 3,
+		color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+	)
 
 	if _, ok := paint.NewLinearGradient(shd, func(point spec.StPos) geom.Point {
 		return geom.Point{X: point.X, Y: point.Y}
@@ -274,15 +259,10 @@ func TestOFDLinearGradientUsesCanvasGradientForPDF(t *testing.T) {
 }
 
 func TestOFDLinearGradientExtend(t *testing.T) {
-	shd := &spec.CTAxialShd{
-		StartPoint: spec.StPos{X: 0, Y: 0},
-		EndPoint:   spec.StPos{X: 10, Y: 0},
-		Extend:     3,
-		Segment: []spec.Segment{
-			{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-			{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-		},
-	}
+	shd := testAxialShading(
+		spec.StPos{X: 0, Y: 0}, spec.StPos{X: 10, Y: 0}, 3,
+		color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+	)
 	gradient := paint.NewLinearGradient(shd, func(point spec.StPos) geom.Point {
 		return geom.Point{X: point.X, Y: point.Y}
 	}, nil)
@@ -315,15 +295,7 @@ func TestOFDLinearGradientDirectExtendBits(t *testing.T) {
 		{3, startColor, endColor, true},
 	}
 	for _, tc := range cases {
-		shd := &spec.CTAxialShd{
-			StartPoint: spec.StPos{X: 0, Y: 0},
-			EndPoint:   spec.StPos{X: 10, Y: 0},
-			Extend:     tc.extend,
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: startColor}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: endColor}}},
-			},
-		}
+		shd := testAxialShading(spec.StPos{X: 0, Y: 0}, spec.StPos{X: 10, Y: 0}, tc.extend, startColor, endColor)
 		gradient := paint.NewLinearGradient(shd, func(point spec.StPos) geom.Point {
 			return geom.Point{X: point.X, Y: point.Y}
 		}, nil)
@@ -393,17 +365,9 @@ func TestOFDRadialGradientDirectExtendBits(t *testing.T) {
 		{3, startColor, endColor, true},
 	}
 	for _, tc := range cases {
-		shd := &spec.CTRadialShd{
-			StartPoint:  spec.StPos{X: 0, Y: 0},
-			StartRadius: 10,
-			EndPoint:    spec.StPos{X: 0, Y: 0},
-			EndRadius:   50,
-			Extend:      tc.extend,
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: startColor}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: endColor}}},
-			},
-		}
+		shd := testRadialShading(
+			spec.StPos{X: 0, Y: 0}, spec.StPos{X: 0, Y: 0}, 10, 50, tc.extend, startColor, endColor,
+		)
 		gradient := paint.NewRadialGradient(shd, func(point spec.StPos) geom.Point {
 			return geom.Point{X: point.X, Y: point.Y}
 		}, nil)
@@ -430,11 +394,7 @@ func TestOFDRadialGradientDirectExtendBits(t *testing.T) {
 
 func TestOFDGouraudGradientInterpolatesTriangleColors(t *testing.T) {
 	gradient := paint.NewGouraudGradient(&spec.CTGouraudShd{
-		Point: []spec.GouraudPoint{
-			{X: 0, Y: 0, Color: basicMeshColor(color.RGBA{R: 255, A: 255})},
-			{X: 10, Y: 0, Color: basicMeshColor(color.RGBA{G: 255, A: 255})},
-			{X: 0, Y: 10, Color: basicMeshColor(color.RGBA{B: 255, A: 255})},
-		},
+		Point: testTriangleMesh(),
 	}, identityGradientTransform, nil, nil)
 
 	if got := gradient.At(0, 0); got != (color.RGBA{R: 255, A: 255}) {
@@ -571,14 +531,10 @@ func TestScaleGradientOpacityKeepsZeroAlphaStopRGB(t *testing.T) {
 func TestPathGradientAppliesObjectAlphaToFillAndStroke(t *testing.T) {
 	alpha := uint8(51)
 	gradientColor := func() *spec.CTColor {
-		return &spec.CTColor{AxialShd: &spec.CTAxialShd{
-			StartPoint: spec.StPos{X: 0, Y: 0},
-			EndPoint:   spec.StPos{X: 10, Y: 0},
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
-		}}
+		return testAxialColor(
+			spec.StPos{X: 0, Y: 0}, spec.StPos{X: 10, Y: 0}, 0,
+			color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+		)
 	}
 	object := &spec.PathObject{CtPath: spec.CtPath{
 		CTGraphicUnit: spec.CTGraphicUnit{Alpha: &alpha},
@@ -602,14 +558,10 @@ func TestPathGradientAppliesObjectAlphaToFillAndStroke(t *testing.T) {
 func TestUpdatePathGradientsReturnsUnscaledGradientForMeshReuse(t *testing.T) {
 	alpha := uint8(51)
 	gradientColor := func() *spec.CTColor {
-		return &spec.CTColor{AxialShd: &spec.CTAxialShd{
-			StartPoint: spec.StPos{X: 0, Y: 0},
-			EndPoint:   spec.StPos{X: 10, Y: 0},
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
-		}}
+		return testAxialColor(
+			spec.StPos{X: 0, Y: 0}, spec.StPos{X: 10, Y: 0}, 0,
+			color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+		)
 	}
 	object := &spec.PathObject{CtPath: spec.CtPath{
 		CTGraphicUnit: spec.CTGraphicUnit{Alpha: &alpha},
@@ -643,16 +595,11 @@ func TestPathGradientCoordinatesIgnoreObjectCTM(t *testing.T) {
 			CTM:      &ctm,
 		},
 		Fill: true,
-		FillColor: &spec.CTColor{AxialShd: &spec.CTAxialShd{
-			StartPoint: spec.StPos{X: 0, Y: 0},
-			EndPoint:   spec.StPos{X: 20, Y: 0},
-			// 该测试关注 CTM 坐标处理，用 Extend=3 走原生矢量渐变。
-			Extend: 3,
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
-		}},
+		// 该测试关注 CTM 坐标处理，用 Extend=3 走原生矢量渐变。
+		FillColor: testAxialColor(
+			spec.StPos{X: 0, Y: 0}, spec.StPos{X: 20, Y: 0}, 3,
+			color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+		),
 	}}
 	ctx := canvas.NewContext(canvas.New(100, 100))
 	var document Document
@@ -674,29 +621,15 @@ func TestRepeatReflectGradientRendersInPDF(t *testing.T) {
 		object := spec.PathObject{CtPath: spec.CtPath{
 			CTGraphicUnit: spec.CTGraphicUnit{Boundary: spec.StBox{X: 0, Y: 0, Width: 30, Height: 10}},
 			Fill:          true,
-			FillColor: &spec.CTColor{AxialShd: &spec.CTAxialShd{
-				StartPoint: spec.StPos{X: 0, Y: 0},
-				EndPoint:   spec.StPos{X: 10, Y: 0},
-				MapType:    mapType,
-				MapUnit:    10,
-				Segment: []spec.Segment{
-					{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-					{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-				},
-			}},
-			AbbreviatedData: spec.PathData{
-				{Type: spec.MoveTo, Points: []spec.StPos{{X: 0, Y: 0}}},
-				{Type: spec.LineTo, Points: []spec.StPos{{X: 30, Y: 0}}},
-				{Type: spec.LineTo, Points: []spec.StPos{{X: 30, Y: 10}}},
-				{Type: spec.LineTo, Points: []spec.StPos{{X: 0, Y: 10}}},
-				{Type: spec.Close},
-			},
+			FillColor: testAxialColor(
+				spec.StPos{X: 0, Y: 0}, spec.StPos{X: 10, Y: 0}, 0,
+				color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+			),
+			AbbreviatedData: testRectPath(30, 10),
 		}}
-		c := canvas.New(30, 20)
-		ctx := canvas.NewContext(c)
-		var document Document
-		document.Path(newCanvasBackend(ctx), object, nil, spec.StBox{Width: 30, Height: 20})
-		img := rasterizer.Draw(c, canvas.DPI(72), canvas.DefaultColorSpace)
+		object.FillColor.AxialShd.MapType = mapType
+		object.FillColor.AxialShd.MapUnit = 10
+		img := testRasterizePath(t, object, 30, 20, 72)
 		// 画布 Y 向下，矩形中心在 (15,15)。
 		px := int(math.Round(15.0 / 25.4 * 72.0))
 		mid := img.RGBAAt(px, img.Bounds().Dy()-px)
@@ -713,29 +646,13 @@ func TestEccentricRadialFocusBacksideStaysTransparent(t *testing.T) {
 	object := spec.PathObject{CtPath: spec.CtPath{
 		CTGraphicUnit: spec.CTGraphicUnit{Boundary: spec.StBox{X: 0, Y: 0, Width: 30, Height: 20}},
 		Fill:          true,
-		FillColor: &spec.CTColor{RadialShd: &spec.CTRadialShd{
-			StartPoint:  spec.StPos{X: 16, Y: 10},
-			EndPoint:    spec.StPos{X: 26, Y: 10},
-			StartRadius: 0,
-			EndRadius:   6,
-			Segment: []spec.Segment{
-				{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{G: 200, A: 255}}}},
-				{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, G: 255, A: 255}}}},
-			},
-		}},
-		AbbreviatedData: spec.PathData{
-			{Type: spec.MoveTo, Points: []spec.StPos{{X: 0, Y: 0}}},
-			{Type: spec.LineTo, Points: []spec.StPos{{X: 30, Y: 0}}},
-			{Type: spec.LineTo, Points: []spec.StPos{{X: 30, Y: 20}}},
-			{Type: spec.LineTo, Points: []spec.StPos{{X: 0, Y: 20}}},
-			{Type: spec.Close},
-		},
+		FillColor: &spec.CTColor{RadialShd: testRadialShading(
+			spec.StPos{X: 16, Y: 10}, spec.StPos{X: 26, Y: 10}, 0, 6, 0,
+			color.RGBA{G: 200, A: 255}, color.RGBA{R: 255, G: 255, A: 255},
+		)},
+		AbbreviatedData: testRectPath(30, 20),
 	}}
-	c := canvas.New(30, 20)
-	ctx := canvas.NewContext(c)
-	var document Document
-	document.Path(newCanvasBackend(ctx), object, nil, spec.StBox{Width: 30, Height: 20})
-	img := rasterizer.Draw(c, canvas.DPI(72), canvas.DefaultColorSpace)
+	img := testRasterizePath(t, object, 30, 20, 72)
 	// 焦点在 x=16，终点圆左缘在 x=20。x=4 在圆外，应透明而不是起点绿色。
 	x := int(math.Round(4.0 / 25.4 * 72.0))
 	y := img.Bounds().Dy() - int(math.Round(10.0/25.4*72.0))
@@ -759,30 +676,16 @@ func TestSolidFillWithRasterStrokeDrawsStrokeOnTop(t *testing.T) {
 		CTGraphicUnit: spec.CTGraphicUnit{Boundary: spec.StBox{X: 0, Y: 0, Width: 30, Height: 20}, LineWidth: 2},
 		Fill:          true,
 		FillColor:     &spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 200, G: 255, B: 200, A: 255}}},
-		StrokeColor: &spec.CTColor{AxialShd: &spec.CTAxialShd{
-			StartPoint: spec.StPos{X: 0, Y: 10},
-			EndPoint:   spec.StPos{X: 30, Y: 10},
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
-		}},
-		AbbreviatedData: spec.PathData{
-			{Type: spec.MoveTo, Points: []spec.StPos{{X: 0, Y: 0}}},
-			{Type: spec.LineTo, Points: []spec.StPos{{X: 30, Y: 0}}},
-			{Type: spec.LineTo, Points: []spec.StPos{{X: 30, Y: 20}}},
-			{Type: spec.LineTo, Points: []spec.StPos{{X: 0, Y: 20}}},
-			{Type: spec.Close},
-		},
+		StrokeColor: testAxialColor(
+			spec.StPos{X: 0, Y: 10}, spec.StPos{X: 30, Y: 10}, 0,
+			color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+		),
+		AbbreviatedData: testRectPath(30, 20),
 	}}
 	object.Stroke.Set(true)
 
 	const dpi = 200.0
-	c := canvas.New(30, 20)
-	ctx := canvas.NewContext(c)
-	var document Document
-	document.Path(newCanvasBackend(ctx), object, nil, spec.StBox{Width: 30, Height: 20})
-	img := rasterizer.Draw(c, canvas.DPI(dpi), canvas.DefaultColorSpace)
+	img := testRasterizePath(t, object, 30, 20, dpi)
 	pick := func(xmm, ymm float64) color.RGBA {
 		x := int(math.Round(xmm / 25.4 * dpi))
 		y := img.Bounds().Dy() - int(math.Round(ymm/25.4*dpi))
@@ -832,16 +735,10 @@ func identityGradientTransform(point spec.StPos) geom.Point {
 func TestTextAxialGradientUsesBoundaryMillimeterCoordinates(t *testing.T) {
 	// 与 text-directions.json 一致：0..78mm 横跨实际文字宽度。
 	// 该测试关注坐标空间，用 Extend=3 走原生矢量渐变。
-	shd := &spec.CTAxialShd{
-		StartPoint: spec.StPos{X: 0, Y: 9},
-		EndPoint:   spec.StPos{X: 78, Y: 9},
-		Extend:     3,
-		Segment: []spec.Segment{
-			{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 220, A: 255}}}},
-			{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 220, A: 255}}}},
-		},
-	}
-	fill := &spec.CTColor{AxialShd: shd}
+	fill := testAxialColor(
+		spec.StPos{X: 0, Y: 9}, spec.StPos{X: 78, Y: 9}, 3,
+		color.RGBA{R: 220, A: 255}, color.RGBA{B: 220, A: 255},
+	)
 
 	var document Document
 	got := document.updateCtColor(fill)
@@ -872,12 +769,7 @@ func TestTextAxialGradientUsesBoundaryMillimeterCoordinates(t *testing.T) {
 func TestOFDMeshGradientClampsToEdgeOutsideControlPoints(t *testing.T) {
 	// 控制点只是插值锚点，不限制着色范围：落在控制点之外的采样点应延续边缘颜色。
 	gradient := paint.NewGouraudGradient(&spec.CTGouraudShd{
-		Point: []spec.GouraudPoint{
-			{X: 0, Y: 0, EdgeFlag: 1, Color: basicMeshColor(color.RGBA{R: 255, A: 255})},
-			{X: 10, Y: 0, EdgeFlag: 2, Color: basicMeshColor(color.RGBA{G: 255, A: 255})},
-			{X: 0, Y: 10, EdgeFlag: 2, Color: basicMeshColor(color.RGBA{B: 255, A: 255})},
-			{X: 10, Y: 10, EdgeFlag: 2, Color: basicMeshColor(color.RGBA{R: 255, B: 255, A: 255})},
-		},
+		Point: testFourPointMesh(),
 	}, identityGradientTransform, nil, nil)
 	if gradient == nil {
 		t.Fatal("网格渐变 = nil，期望非 nil")
@@ -895,12 +787,7 @@ func TestOFDMeshGradientClampsToEdgeOutsideControlPoints(t *testing.T) {
 	// 区域内未覆盖的部分必须按边缘颜色延续。
 	area := geom.RectFromSize(0, 0, 10, 20)
 	shaded := paint.NewGouraudGradient(&spec.CTGouraudShd{
-		Point: []spec.GouraudPoint{
-			{X: 0, Y: 0, EdgeFlag: 1, Color: basicMeshColor(color.RGBA{R: 255, A: 255})},
-			{X: 10, Y: 0, EdgeFlag: 2, Color: basicMeshColor(color.RGBA{G: 255, A: 255})},
-			{X: 0, Y: 10, EdgeFlag: 2, Color: basicMeshColor(color.RGBA{B: 255, A: 255})},
-			{X: 10, Y: 10, EdgeFlag: 2, Color: basicMeshColor(color.RGBA{R: 255, B: 255, A: 255})},
-		},
+		Point: testFourPointMesh(),
 	}, identityGradientTransform, &area, nil)
 	// 区域内、控制点之下（y=15 超出控制点范围 y<=10）：夹回 y=10 后应取到
 	// 底边颜色，而不是透明。
@@ -1044,18 +931,16 @@ func TestTextGradientContinuousAcrossTextCodes(t *testing.T) {
 }
 
 func blueToRedVertical(height float64) *creator.Color {
-	return &creator.Color{Axial: &creator.AxialShading{
-		StartPoint: "10 0", EndPoint: fmt.Sprintf("10 %g", height),
-		Segments: []creator.ColorStop{
-			{Position: 0, Color: creator.Color{R: 0, G: 0, B: 255}},
-			{Position: 1, Color: creator.Color{R: 255, G: 0, B: 0}},
-		},
-	}}
+	return blueToRed("10 0", fmt.Sprintf("10 %g", height))
 }
 
 func blueToRedHorizontal(width float64) *creator.Color {
+	return blueToRed("0 15", fmt.Sprintf("%g 15", width))
+}
+
+func blueToRed(startPoint, endPoint string) *creator.Color {
 	return &creator.Color{Axial: &creator.AxialShading{
-		StartPoint: "0 15", EndPoint: fmt.Sprintf("%g 15", width),
+		StartPoint: startPoint, EndPoint: endPoint,
 		Segments: []creator.ColorStop{
 			{Position: 0, Color: creator.Color{R: 0, G: 0, B: 255}},
 			{Position: 1, Color: creator.Color{R: 255, G: 0, B: 0}},
@@ -1068,21 +953,8 @@ func redMinusBlue(t *testing.T, img image.Image, topMM, bottomMM float64) float6
 	t.Helper()
 	bounds := img.Bounds()
 	scale := float64(bounds.Dx()) / 210.0
-	sum, count := 0, 0
-	for y := int(topMM * scale); y < int(bottomMM*scale) && y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			if r>>8 >= 250 && g>>8 >= 250 && b>>8 >= 250 {
-				continue
-			}
-			sum += int(r>>8) - int(b>>8)
-			count++
-		}
-	}
-	if count == 0 {
-		t.Fatalf("纵向区间 %.1f..%.1fmm 内没有墨迹像素", topMM, bottomMM)
-	}
-	return float64(sum) / float64(count) / 255
+	return averageInkDelta(t, img, bounds.Min.X, int(topMM*scale), bounds.Max.X, int(bottomMM*scale),
+		"纵向", topMM, bottomMM)
 }
 
 // gradientPositionAt 返回指定横向区间内墨迹像素的平均渐变位置，蓝→红渐变
@@ -1091,9 +963,20 @@ func gradientPositionAt(t *testing.T, img image.Image, leftMM, rightMM float64) 
 	t.Helper()
 	bounds := img.Bounds()
 	scale := float64(bounds.Dx()) / 210.0
+	delta := averageInkDelta(t, img, int(leftMM*scale), bounds.Min.Y, int(rightMM*scale), bounds.Max.Y,
+		"横向", leftMM, rightMM)
+	return (delta + 1) / 2
+}
+
+// averageInkDelta 返回像素矩形内非白墨迹像素的平均 (R-B)/255。
+func averageInkDelta(t *testing.T, img image.Image, x0, y0, x1, y1 int, direction string, leftMM, rightMM float64) float64 {
+	t.Helper()
+	bounds := img.Bounds()
+	x0, x1 = max(x0, bounds.Min.X), min(x1, bounds.Max.X)
+	y0, y1 = max(y0, bounds.Min.Y), min(y1, bounds.Max.Y)
 	sum, count := 0, 0
-	for x := int(leftMM * scale); x < int(rightMM*scale) && x < bounds.Max.X; x++ {
-		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
 			r, g, b, _ := img.At(x, y).RGBA()
 			if r>>8 >= 250 && g>>8 >= 250 && b>>8 >= 250 {
 				continue
@@ -1103,7 +986,7 @@ func gradientPositionAt(t *testing.T, img image.Image, leftMM, rightMM float64) 
 		}
 	}
 	if count == 0 {
-		t.Fatalf("横向区间 %.1f..%.1fmm 内没有墨迹像素", leftMM, rightMM)
+		t.Fatalf("%s区间 %.1f..%.1fmm 内没有墨迹像素", direction, leftMM, rightMM)
 	}
-	return (float64(sum)/float64(count)/255 + 1) / 2
+	return float64(sum) / float64(count) / 255
 }

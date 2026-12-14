@@ -113,13 +113,19 @@ func TestRunAcceptsSignatureFormatOption(t *testing.T) {
 }
 
 func TestRunRejectsInvalidSignatureRoots(t *testing.T) {
+	runRejectsSignatureFile(t, "--signature-roots", "roots.pem", "not a certificate")
+}
+
+// runRejectsSignatureFile 向分析命令传入无法解析的签名附件，断言输出失败报告。
+func runRejectsSignatureFile(t *testing.T, flag, filename, content string) {
+	t.Helper()
 	input := filepath.Join("..", "..", "testdata", "ofdrw/999.ofd")
-	roots := filepath.Join(t.TempDir(), "roots.pem")
-	if err := os.WriteFile(roots, []byte("not a certificate"), 0600); err != nil {
+	path := filepath.Join(t.TempDir(), filename)
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--format", "json", "--signature-roots", roots, input}, &stdout, &stderr)
+	code := run([]string{"--format", "json", flag, path, input}, &stdout, &stderr)
 	if code != exitFailed || !strings.Contains(stderr.String(), "分析失败") || !strings.Contains(stdout.String(), `"status":"failed"`) {
 		t.Fatalf("exit code = %d, stdout = %s, stderr = %s", code, stdout.String(), stderr.String())
 	}
@@ -145,16 +151,7 @@ func TestRunAcceptsSignatureRoots(t *testing.T) {
 }
 
 func TestRunRejectsInvalidSignatureCRL(t *testing.T) {
-	input := filepath.Join("..", "..", "testdata", "ofdrw/999.ofd")
-	crl := filepath.Join(t.TempDir(), "revoked.crl")
-	if err := os.WriteFile(crl, []byte("not a CRL"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	code := run([]string{"--format", "json", "--signature-crls", crl, input}, &stdout, &stderr)
-	if code != exitFailed || !strings.Contains(stderr.String(), "分析失败") || !strings.Contains(stdout.String(), `"status":"failed"`) {
-		t.Fatalf("exit code = %d, stdout = %s, stderr = %s", code, stdout.String(), stderr.String())
-	}
+	runRejectsSignatureFile(t, "--signature-crls", "revoked.crl", "not a CRL")
 }
 
 func TestValidateOptionsRejectsUnsupportedFormat(t *testing.T) {

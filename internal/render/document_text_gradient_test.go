@@ -112,18 +112,11 @@ func TestNativeTextGradientUsesBoundaryCoordinatesAcrossRuns(t *testing.T) {
 
 func TestNativeTextGradientAppliesColorAndObjectAlpha(t *testing.T) {
 	colorAlpha, objectAlpha := uint8(128), uint8(128)
-	source := &spec.CTColor{
-		Alpha: &colorAlpha,
-		AxialShd: &spec.CTAxialShd{
-			StartPoint: spec.StPos{},
-			EndPoint:   spec.StPos{X: 10},
-			Extend:     3,
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
-		},
-	}
+	source := testAxialColor(
+		spec.StPos{}, spec.StPos{X: 10}, 3,
+		color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+	)
+	source.Alpha = &colorAlpha
 	gradient := (&Document{}).textShadingGradient(source, &objectAlpha)
 	if gradient == nil {
 		t.Fatal("原生文字渐变为空")
@@ -150,14 +143,12 @@ func TestTranslucentGradientTextKeepsAlphaInRasterAndPDF(t *testing.T) {
 		CTGraphicUnit: spec.CTGraphicUnit{Boundary: spec.StBox{X: 5, Y: 5, Width: 50, Height: 15}, Alpha: &alpha},
 		Size:          10,
 		TextCode:      []spec.TextCode{{X: 0, Y: 10, Value: "Alpha"}},
-		FillColor: &spec.CTColor{Alpha: &alpha, AxialShd: &spec.CTAxialShd{
-			StartPoint: spec.StPos{}, EndPoint: spec.StPos{X: 40}, Extend: 3,
-			Segment: []spec.Segment{
-				{Position: 0, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-				{Position: 1, PositionSet: true, Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-			},
-		}},
+		FillColor: testAxialColor(
+			spec.StPos{}, spec.StPos{X: 40}, 3,
+			color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+		),
 	}}
+	object.FillColor.Alpha = &alpha
 	surface, err := NewVectorSurface(120, 25, func(ctx DrawContext) {
 		doc.Text(ctx, object, nil, spec.StBox{Width: 120, Height: 25})
 		// 紧接着绘制不透明渐变，检查不可见文字层不会污染后续图元的 Alpha。

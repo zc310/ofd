@@ -48,6 +48,16 @@ func smallOptions() flow.Options {
 	return opts
 }
 
+// requireBuildError 构建指定块，断言错误包含 want。
+func requireBuildError(t *testing.T, blocks []flow.Block, want string) {
+	t.Helper()
+	d := flow.New(smallOptions())
+	d.Blocks = blocks
+	if _, err := d.Build(context.Background()); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("错误=%v，期望 %q", err, want)
+	}
+}
+
 // 测试真实标准 OFD 写出与确定性，覆盖分页表格、混合字体、链接、图片图注和页码。
 func TestReportProducesStrictStandardOFD(t *testing.T) {
 	opts := smallOptions()

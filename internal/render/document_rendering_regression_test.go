@@ -177,12 +177,10 @@ func TestMixedControlCharactersDoNotDrawNotdef(t *testing.T) {
 		for _, positioned := range []bool{false, true} {
 			object := regressionTextObject()
 			if shading {
-				object.FillColor = &spec.CTColor{AxialShd: &spec.CTAxialShd{
-					EndPoint: spec.StPos{X: 20}, Extend: 3, Segment: []spec.Segment{
-						{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{R: 255, A: 255}}}},
-						{Color: spec.CTColor{Value: &spec.ColorValue{RGBA: color.RGBA{B: 255, A: 255}}}},
-					},
-				}}
+				object.FillColor = testAxialColor(
+					spec.StPos{}, spec.StPos{X: 20}, 3,
+					color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255},
+				)
 			}
 			if positioned {
 				object.TextCode[0].DeltaX = spec.StArray[float64]{6}

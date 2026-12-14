@@ -42,11 +42,7 @@ func TestValidateMinimalPackage(t *testing.T) {
 <Page xmlns="http://www.ofdspec.org/2016"/>`,
 	})
 
-	validator, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "minimal.ofd")
+	report := validateArchive(t, archiveData, "minimal.ofd")
 	if report.Status != StatusValid {
 		t.Fatalf("status = %s, issues = %+v", report.Status, report.Issues)
 	}
@@ -59,20 +55,13 @@ func TestValidateRejectsReferenceEscape(t *testing.T) {
 	archiveData := makeArchive(t, map[string]string{
 		"OFD.xml": `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"><DocBody><DocInfo><DocID>x</DocID></DocInfo><DocRoot>../Document.xml</DocRoot></DocBody></OFD>`,
 	})
-	validator, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "escape.ofd")
+	report := validateArchive(t, archiveData, "escape.ofd")
 	if !report.HasErrors() {
 		t.Fatalf("expected reference error, report = %+v", report)
 	}
-	for _, issue := range report.Issues {
-		if issue.Code == "reference.path_escape" {
-			return
-		}
+	if !hasIssueCode(report, "reference.path_escape") {
+		t.Fatalf("missing path escape issue: %+v", report.Issues)
 	}
-	t.Fatalf("missing path escape issue: %+v", report.Issues)
 }
 
 func TestValidateMarksXMLLimitFailure(t *testing.T) {
@@ -81,11 +70,7 @@ func TestValidateMarksXMLLimitFailure(t *testing.T) {
 		"Document.xml": `<Document xmlns="http://www.ofdspec.org/2016"><CommonData><MaxUnitID>1</MaxUnitID><PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea></CommonData><Pages><Page ID="1" BaseLoc="Page.xml"/></Pages></Document>`,
 		"Page.xml":     `<Page xmlns="http://www.ofdspec.org/2016"/>`,
 	})
-	validator, err := New(WithMode(ModeStructural), WithMaxXMLBytes(1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "xml-limit.ofd")
+	report := validateArchive(t, archiveData, "xml-limit.ofd", WithMode(ModeStructural), WithMaxXMLBytes(1))
 	if report.Checks[1].Status != "failed" {
 		t.Fatalf("XML check status = %q, want failed; report = %+v", report.Checks[1].Status, report)
 	}
@@ -96,11 +81,7 @@ func TestValidateRejectsTooManyEntries(t *testing.T) {
 		"OFD.xml": `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"/>`,
 		"extra":   "data",
 	})
-	validator, err := New(WithMaxEntries(1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "entries.ofd")
+	report := validateArchive(t, archiveData, "entries.ofd", WithMaxEntries(1))
 	if report.Checks[0].Status != "failed" || report.Summary.Errors == 0 {
 		t.Fatalf("entry limit was not reported: %+v", report)
 	}
@@ -110,28 +91,17 @@ func TestValidateRejectsRawInputOverLimit(t *testing.T) {
 	archiveData := makeArchive(t, map[string]string{
 		"OFD.xml": `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"/>`,
 	})
-	validator, err := New(WithMode(ModeStructural), WithMaxInputSize(int64(len(archiveData)-1)))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "input-limit.ofd", WithMode(ModeStructural), WithMaxInputSize(int64(len(archiveData)-1)))
+	if !hasIssueCode(report, "zip.read") {
+		t.Fatalf("missing raw input size issue: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "input-limit.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.read" {
-			return
-		}
-	}
-	t.Fatalf("missing raw input size issue: %+v", report.Issues)
 }
 
 func TestValidateAcceptsExactRawInputLimit(t *testing.T) {
 	archiveData := makeArchive(t, map[string]string{
 		"OFD.xml": `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"/>`,
 	})
-	validator, err := New(WithMode(ModeStructural), WithMaxInputSize(int64(len(archiveData))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "exact-input-limit.ofd")
+	report := validateArchive(t, archiveData, "exact-input-limit.ofd", WithMode(ModeStructural), WithMaxInputSize(int64(len(archiveData))))
 	if report.Checks[0].Status != "passed" || report.Input.Size != int64(len(archiveData)) {
 		t.Fatalf("exact input limit rejected: %+v", report)
 	}
@@ -143,15 +113,9 @@ func TestValidateDoesNotUseTotalLimitForRawInput(t *testing.T) {
 	if len(archiveData) <= len(ofdXML) {
 		t.Fatalf("test archive size = %d, want greater than decompressed size %d", len(archiveData), len(ofdXML))
 	}
-	validator, err := New(WithMode(ModeStructural), WithMaxTotalSize(int64(len(ofdXML))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "raw-vs-total.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.read" || issue.Code == "zip.total_too_large" {
-			t.Fatalf("unexpected size issue: %+v", report.Issues)
-		}
+	report := validateArchive(t, archiveData, "raw-vs-total.ofd", WithMode(ModeStructural), WithMaxTotalSize(int64(len(ofdXML))))
+	if hasIssueCode(report, "zip.read") || hasIssueCode(report, "zip.total_too_large") {
+		t.Fatalf("unexpected size issue: %+v", report.Issues)
 	}
 }
 
@@ -159,55 +123,35 @@ func TestValidateRejectsDecompressedTotalOverLimit(t *testing.T) {
 	archiveData := makeArchive(t, map[string]string{
 		"OFD.xml": strings.Repeat("A", 16<<10),
 	})
-	validator, err := New(WithMode(ModeStructural), WithMaxTotalSize(8<<10))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "total-limit.ofd", WithMode(ModeStructural), WithMaxTotalSize(8<<10))
+	if !hasIssueCode(report, "zip.total_too_large") {
+		t.Fatalf("missing decompressed total-size issue: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "total-limit.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.total_too_large" {
-			return
-		}
-	}
-	t.Fatalf("missing decompressed total-size issue: %+v", report.Issues)
 }
 
 func TestValidateRejectsOversizedEntry(t *testing.T) {
 	archiveData := makeArchive(t, map[string]string{
 		"OFD.xml": "long content",
 	})
-	validator, err := New(WithMaxFileSize(4))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "file-limit.ofd", WithMaxFileSize(4))
+	if !hasIssueFileCode(report, "zip.file_too_large", "OFD.xml") {
+		t.Fatalf("missing oversized entry issue: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "file-limit.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.file_too_large" && issue.File == "OFD.xml" {
-			return
-		}
-	}
-	t.Fatalf("missing oversized entry issue: %+v", report.Issues)
 }
 
 func TestValidateAcceptsExactDecompressedLimits(t *testing.T) {
 	ofdXML := `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"/>`
 	archiveData := makeArchive(t, map[string]string{"OFD.xml": ofdXML})
-	validator, err := New(
+	report := validateArchive(t, archiveData, "exact-decompressed-limits.ofd",
 		WithMode(ModeStructural),
 		WithMaxFileSize(int64(len(ofdXML))),
 		WithMaxTotalSize(int64(len(ofdXML))),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "exact-decompressed-limits.ofd")
 	if report.Checks[0].Status != "passed" {
 		t.Fatalf("exact decompressed limits rejected: %+v", report)
 	}
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.file_too_large" || issue.Code == "zip.total_too_large" {
-			t.Fatalf("exact decompressed limits produced a size issue: %+v", report.Issues)
-		}
+	if hasIssueCode(report, "zip.file_too_large") || hasIssueCode(report, "zip.total_too_large") {
+		t.Fatalf("exact decompressed limits produced a size issue: %+v", report.Issues)
 	}
 }
 
@@ -217,17 +161,10 @@ func TestValidateRejectsDuplicateEntries(t *testing.T) {
 		archiveEntry{name: "data", content: "first"},
 		archiveEntry{name: "data", content: "second"},
 	)
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "duplicate.ofd", WithMode(ModeStructural))
+	if !hasIssueFileCode(report, "zip.duplicate_entry", "data") {
+		t.Fatalf("missing duplicate entry issue: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "duplicate.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.duplicate_entry" && issue.File == "data" {
-			return
-		}
-	}
-	t.Fatalf("missing duplicate entry issue: %+v", report.Issues)
 }
 
 func TestValidateRejectsNormalizedDuplicateEntries(t *testing.T) {
@@ -236,17 +173,10 @@ func TestValidateRejectsNormalizedDuplicateEntries(t *testing.T) {
 		archiveEntry{name: "a//b", content: "first"},
 		archiveEntry{name: "a/./b", content: "second"},
 	)
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "normalized-duplicate.ofd", WithMode(ModeStructural))
+	if !hasIssueFileCode(report, "zip.duplicate_entry", "a/b") {
+		t.Fatalf("missing normalized duplicate entry issue: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "normalized-duplicate.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.duplicate_entry" && issue.File == "a/b" {
-			return
-		}
-	}
-	t.Fatalf("missing normalized duplicate entry issue: %+v", report.Issues)
 }
 
 func TestValidateReportsInvalidEntryPath(t *testing.T) {
@@ -255,17 +185,10 @@ func TestValidateReportsInvalidEntryPath(t *testing.T) {
 		archiveEntry{name: "OFD.xml", content: `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"/>`},
 		archiveEntry{name: "../data", content: "content"},
 	)
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "invalid-path.ofd", WithMode(ModeStructural))
+	if !hasIssueFileCode(report, "zip.invalid_path", "../data") {
+		t.Fatalf("missing invalid path issue: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "invalid-path.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.invalid_path" && issue.File == "../data" {
-			return
-		}
-	}
-	t.Fatalf("missing invalid path issue: %+v", report.Issues)
 }
 
 func TestValidateRejectsWindowsDriveEntryPath(t *testing.T) {
@@ -274,17 +197,10 @@ func TestValidateRejectsWindowsDriveEntryPath(t *testing.T) {
 		archiveEntry{name: "OFD.xml", content: `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"/>`},
 		archiveEntry{name: "C:/data", content: "content"},
 	)
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "drive-path.ofd", WithMode(ModeStructural))
+	if !hasIssueFileCode(report, "zip.invalid_path", "C:/data") {
+		t.Fatalf("missing Windows drive path issue: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "drive-path.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "zip.invalid_path" && issue.File == "C:/data" {
-			return
-		}
-	}
-	t.Fatalf("missing Windows drive path issue: %+v", report.Issues)
 }
 
 func TestValidateReportsOtherInvalidEntryPaths(t *testing.T) {
@@ -295,17 +211,10 @@ func TestValidateReportsOtherInvalidEntryPaths(t *testing.T) {
 				archiveEntry{name: "OFD.xml", content: `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"/>`},
 				archiveEntry{name: name, content: "content"},
 			)
-			validator, err := New(WithMode(ModeStructural))
-			if err != nil {
-				t.Fatal(err)
+			report := validateArchive(t, archiveData, "invalid-path-variant.ofd", WithMode(ModeStructural))
+			if !hasIssueFileCode(report, "zip.invalid_path", name) {
+				t.Fatalf("missing invalid path issue for %q: %+v", name, report.Issues)
 			}
-			report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "invalid-path-variant.ofd")
-			for _, issue := range report.Issues {
-				if issue.Code == "zip.invalid_path" && issue.File == name {
-					return
-				}
-			}
-			t.Fatalf("missing invalid path issue for %q: %+v", name, report.Issues)
 		})
 	}
 }
@@ -327,11 +236,7 @@ func TestValidateSkipsDirectoryEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(buffer.Bytes()), "directory.ofd")
+	report := validateArchive(t, buffer.Bytes(), "directory.ofd", WithMode(ModeStructural))
 	if report.HasErrors() {
 		t.Fatalf("directory entry caused validation errors: %+v", report.Issues)
 	}
@@ -346,11 +251,7 @@ func TestSemanticChecksUnresolvedResourceID(t *testing.T) {
 		"Document.xml": `<Document xmlns="http://www.ofdspec.org/2016"><CommonData><MaxUnitID>2</MaxUnitID><PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea></CommonData><Pages><Page ID="1" BaseLoc="Page.xml"/></Pages></Document>`,
 		"Page.xml":     `<Page xmlns="http://www.ofdspec.org/2016"><Content><Layer ID="1"><ImageObject ID="2" Boundary="0 0 1 1" ResourceID="9"/></Layer></Content></Page>`,
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "semantic.ofd")
+	report := validateArchive(t, archiveData, "semantic.ofd", WithMode(ModeStructural))
 	for _, issue := range report.Issues {
 		if issue.Code == "semantic.unresolved_id" && issue.Stage == StageSemantic {
 			return
@@ -375,11 +276,7 @@ func TestSemanticChecksPathObjectAbbreviatedData(t *testing.T) {
 				"Document.xml": `<Document xmlns="http://www.ofdspec.org/2016"><CommonData><MaxUnitID>2</MaxUnitID><PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea></CommonData><Pages><Page ID="1" BaseLoc="Page.xml"/></Pages></Document>`,
 				"Page.xml":     `<Page xmlns="http://www.ofdspec.org/2016"><Content><Layer ID="1"><PathObject ID="2" Boundary="0 0 10 10"><AbbreviatedData>` + test.data + `</AbbreviatedData></PathObject></Layer></Content></Page>`,
 			})
-			validator, err := New(WithMode(ModeStructural))
-			if err != nil {
-				t.Fatal(err)
-			}
-			report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "path.ofd")
+			report := validateArchive(t, archiveData, "path.ofd", WithMode(ModeStructural))
 			for _, issue := range report.Issues {
 				if issue.Code != "semantic.path_data_invalid" {
 					continue
@@ -409,17 +306,10 @@ func TestScanXMLChecksReferencesFromUnreferencedOFDDocument(t *testing.T) {
 		"Page.xml":     `<Page xmlns="http://www.ofdspec.org/2016"/>`,
 		"Extra.xml":    `<Extensions xmlns="http://www.ofdspec.org/2016"><Extension AppName="test" RefId="1"><ExtendData>Missing.bin</ExtendData></Extension></Extensions>`,
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
+	report := validateArchive(t, archiveData, "scan.ofd", WithMode(ModeStructural))
+	if !hasIssueFileCode(report, "reference.missing", "Extra.xml") {
+		t.Fatalf("unreferenced OFD XML was not scanned for references: %+v", report.Issues)
 	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "scan.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "reference.missing" && issue.File == "Extra.xml" {
-			return
-		}
-	}
-	t.Fatalf("unreferenced OFD XML was not scanned for references: %+v", report.Issues)
 }
 
 func TestScanXMLIgnoresForeignDocumentReferences(t *testing.T) {
@@ -429,11 +319,7 @@ func TestScanXMLIgnoresForeignDocumentReferences(t *testing.T) {
 		"Page.xml":     `<Page xmlns="http://www.ofdspec.org/2016"/>`,
 		"Extra.xml":    `<Extra xmlns="urn:example"><Link>Missing.bin</Link></Extra>`,
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "foreign.ofd")
+	report := validateArchive(t, archiveData, "foreign.ofd", WithMode(ModeStructural))
 	if report.HasErrors() {
 		t.Fatalf("foreign XML should not create OFD reference errors: %+v", report.Issues)
 	}
@@ -446,15 +332,9 @@ func TestReferencesIgnoreForeignNestedElements(t *testing.T) {
 		"Page.xml":       `<Page xmlns="http://www.ofdspec.org/2016"/>`,
 		"Extensions.xml": `<Extensions xmlns="http://www.ofdspec.org/2016" xmlns:ext="urn:example"><ext:ExtendData>Missing.bin</ext:ExtendData></Extensions>`,
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "foreign-nested.ofd")
-	for _, issue := range report.Issues {
-		if issue.Code == "reference.missing" && issue.File == "Extensions.xml" {
-			t.Fatalf("foreign nested element created a reference error: %+v", report.Issues)
-		}
+	report := validateArchive(t, archiveData, "foreign-nested.ofd", WithMode(ModeStructural))
+	if hasIssueFileCode(report, "reference.missing", "Extensions.xml") {
+		t.Fatalf("foreign nested element created a reference error: %+v", report.Issues)
 	}
 }
 
@@ -466,11 +346,7 @@ func TestResourceBaseLocResolvesMediaFromResourceDirectory(t *testing.T) {
 		"Doc_0/DocumentRes.xml": `<Res xmlns="http://www.ofdspec.org/2016" BaseLoc="Res"><MultiMedias><MultiMedia ID="1" Type="Image"><MediaFile>image.png</MediaFile></MultiMedia></MultiMedias></Res>`,
 		"Doc_0/Res/image.png":   "image",
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "resource-base.ofd")
+	report := validateArchive(t, archiveData, "resource-base.ofd", WithMode(ModeStructural))
 	if report.HasErrors() {
 		t.Fatalf("resource BaseLoc should resolve media from Res directory: %+v", report.Issues)
 	}
@@ -484,11 +360,7 @@ func TestAttachmentFileLocSupportsDocumentDirectoryBase(t *testing.T) {
 		"Doc_2/Attachs/Attachments.xml":      `<Attachments xmlns="http://www.ofdspec.org/2016"><Attachment ID="1" Name="invoice.xml"><FileLoc>Attachs/original_invoice.xml</FileLoc></Attachment></Attachments>`,
 		"Doc_2/Attachs/original_invoice.xml": `<invoice/>`,
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "attachment-base.ofd")
+	report := validateArchive(t, archiveData, "attachment-base.ofd", WithMode(ModeStructural))
 	if report.HasErrors() {
 		t.Fatalf("attachment FileLoc should support document directory base: %+v", report.Issues)
 	}
@@ -497,11 +369,7 @@ func TestAttachmentFileLocSupportsDocumentDirectoryBase(t *testing.T) {
 func TestFontChecksRejectUnparseableFont(t *testing.T) {
 	archiveData := makeFontArchive(t, `
     <Font ID="1" FontName="Test"><FontFile>font.ttf</FontFile></Font>`, `<TextObject ID="2" Font="1"><TextCode>A</TextCode></TextObject>`, "bad font")
-	validator, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "bad-font.ofd")
+	report := validateArchive(t, archiveData, "bad-font.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 	if !hasIssueCode(report, "semantic.font_parse_failed") {
 		t.Fatalf("missing font parse issue: %+v", report.Issues)
 	}
@@ -510,11 +378,7 @@ func TestFontChecksRejectUnparseableFont(t *testing.T) {
 func TestFontChecksAcceptValidGlyphAndHonorGlyphCount(t *testing.T) {
 	fontData, sfnt := testFont(t)
 	archiveData := makeFontArchive(t, `<Font ID="1" FontName="Test"><FontFile>font.ttf</FontFile></Font>`, `<TextObject ID="2" Font="1"><CGTransform CodePosition="0" CodeCount="1" GlyphCount="1"><Glyphs>1 2</Glyphs></CGTransform><TextCode>A</TextCode></TextObject>`, string(fontData))
-	validator, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "valid-font.ofd")
+	report := validateArchive(t, archiveData, "valid-font.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 	if hasIssueCode(report, "semantic.cgtransform_invalid") {
 		t.Fatalf("valid GlyphCount produced an issue: %+v", report.Issues)
 	}
@@ -529,11 +393,7 @@ func TestFontChecksAcceptValidGlyphAndHonorGlyphCount(t *testing.T) {
 func TestFontChecksRejectExcessiveGlyphCount(t *testing.T) {
 	fontData, _ := testFont(t)
 	archiveData := makeFontArchive(t, `<Font ID="1" FontName="Test"><FontFile>font.ttf</FontFile></Font>`, `<TextObject ID="2" Font="1"><CGTransform CodePosition="0" CodeCount="1" GlyphCount="3"><Glyphs>1 2</Glyphs></CGTransform><TextCode>A</TextCode></TextObject>`, string(fontData))
-	validator, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "bad-glyph-count.ofd")
+	report := validateArchive(t, archiveData, "bad-glyph-count.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 	if !hasIssueCode(report, "semantic.cgtransform_invalid") {
 		t.Fatalf("missing excessive GlyphCount issue: %+v", report.Issues)
 	}
@@ -543,11 +403,7 @@ func TestFontChecksRejectMissingCGTransformGlyph(t *testing.T) {
 	fontData, sfnt := testFont(t)
 	invalidGlyph := sfnt.NumGlyphs()
 	archiveData := makeFontArchive(t, `<Font ID="1" FontName="Test"><FontFile>font.ttf</FontFile></Font>`, fmt.Sprintf(`<TextObject ID="2" Font="1"><CGTransform CodePosition="0" CodeCount="1" GlyphCount="1"><Glyphs>%d</Glyphs></CGTransform><TextCode>A</TextCode></TextObject>`, invalidGlyph), string(fontData))
-	validator, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "bad-glyph.ofd")
+	report := validateArchive(t, archiveData, "bad-glyph.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 	if !hasIssueCode(report, "semantic.cgtransform_glyph_missing") {
 		t.Fatalf("missing CGTransform glyph issue: %+v", report.Issues)
 	}
@@ -557,11 +413,7 @@ func TestFontChecksRejectMissingTextGlyph(t *testing.T) {
 	fontData, sfnt := testFont(t)
 	missing := missingFontRune(sfnt)
 	archiveData := makeFontArchive(t, `<Font ID="1" FontName="Test"><FontFile>font.ttf</FontFile></Font>`, fmt.Sprintf(`<TextObject ID="2" Font="1"><TextCode>%c</TextCode></TextObject>`, missing), string(fontData))
-	validator, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "missing-text-glyph.ofd")
+	report := validateArchive(t, archiveData, "missing-text-glyph.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 	if !hasIssueCode(report, "semantic.font_missing_glyph") {
 		t.Fatalf("missing text glyph issue: %+v", report.Issues)
 	}
@@ -569,11 +421,7 @@ func TestFontChecksRejectMissingTextGlyph(t *testing.T) {
 
 func TestFontChecksAcceptCharSetAliasAndReportConflict(t *testing.T) {
 	archiveData := makeFontArchive(t, `<Font ID="1" FontName="Test" CharSet="prc"/>`, `<TextObject ID="2" Font="1"><TextCode>한</TextCode></TextObject>`, "")
-	validator, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "charset.ofd")
+	report := validateArchive(t, archiveData, "charset.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 	if !hasIssueCode(report, "semantic.font_charset_conflict") {
 		t.Fatalf("missing CharSet conflict warning: %+v", report.Issues)
 	}
@@ -592,11 +440,7 @@ func TestFontResourceIDsAreDocumentScoped(t *testing.T) {
 		"Doc_0/Res/font.ttf":    string(fontData),
 		"Doc_1/Res/font.ttf":    "not a font",
 	})
-	validator, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "scoped-fonts.ofd")
+	report := validateArchive(t, archiveData, "scoped-fonts.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 	if hasIssueCode(report, "semantic.duplicate_font_id") {
 		t.Fatalf("font IDs in separate documents were treated as duplicates: %+v", report.Issues)
 	}
@@ -609,11 +453,7 @@ func TestRenderJSONIncludesChineseLabels(t *testing.T) {
 	archiveData := makeArchive(t, map[string]string{
 		"OFD.xml": `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"><DocBody><DocInfo><DocID>x</DocID></DocInfo><DocRoot>../Document.xml</DocRoot></DocBody></OFD>`,
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "labels.ofd")
+	report := validateArchive(t, archiveData, "labels.ofd", WithMode(ModeStructural))
 	var output bytes.Buffer
 	if err := RenderJSON(&output, report, false); err != nil {
 		t.Fatal(err)
@@ -666,11 +506,7 @@ func TestRenderXLSXCreatesValidWorkbook(t *testing.T) {
 	archiveData := makeArchive(t, map[string]string{
 		"OFD.xml": `<OFD xmlns="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"><DocBody><DocInfo><DocID>x</DocID></DocInfo><DocRoot>../Document.xml</DocRoot></DocBody></OFD>`,
 	})
-	validator, err := New(WithMode(ModeStructural))
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := validator.ValidateReader(context.Background(), bytes.NewReader(archiveData), "labels.ofd")
+	report := validateArchive(t, archiveData, "labels.ofd", WithMode(ModeStructural))
 	var output bytes.Buffer
 	if err := RenderXLSX(&output, report); err != nil {
 		t.Fatal(err)
@@ -716,6 +552,16 @@ func TestSM3DigestHash(t *testing.T) {
 	if got := hex.EncodeToString(hasher.Sum(nil)); got != "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0" {
 		t.Fatalf("SM3(abc) = %s", got)
 	}
+}
+
+// validateArchive 用给定选项校验内存中的 OFD 包。
+func validateArchive(t *testing.T, archiveData []byte, name string, options ...Option) Report {
+	t.Helper()
+	instance, err := New(options...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return instance.ValidateReader(context.Background(), bytes.NewReader(archiveData), name)
 }
 
 func makeArchive(t *testing.T, files map[string]string) []byte {
@@ -911,11 +757,7 @@ func TestValidateAcceptsProfileDocType(t *testing.T) {
 	base := minimalDocTypePackage(t)
 	for _, docType := range spec.DocTypes {
 		data := rewriteDocType(t, base, docType)
-		validator, err := New(WithMode(ModeStrict), WithSkipXSD(false))
-		if err != nil {
-			t.Fatal(err)
-		}
-		report := validator.ValidateReader(context.Background(), bytes.NewReader(data), "profile.ofd")
+		report := validateArchive(t, data, "profile.ofd", WithMode(ModeStrict), WithSkipXSD(false))
 		if report.HasErrors() {
 			t.Errorf("DocType=%q 被判为错误：%+v", docType, report.Issues)
 		}
@@ -928,11 +770,7 @@ func TestValidateRejectsUnknownDocType(t *testing.T) {
 	base := minimalDocTypePackage(t)
 	for _, docType := range []string{"ofd", "ofd-a", "OFD_A", "OFD-X", "OFD-A ", ""} {
 		data := rewriteDocType(t, base, docType)
-		validator, err := New(WithMode(ModeStrict), WithSkipXSD(false))
-		if err != nil {
-			t.Fatal(err)
-		}
-		report := validator.ValidateReader(context.Background(), bytes.NewReader(data), "profile.ofd")
+		report := validateArchive(t, data, "profile.ofd", WithMode(ModeStrict), WithSkipXSD(false))
 		if !report.HasErrors() {
 			t.Errorf("DocType=%q 未被拒绝", docType)
 			continue
@@ -974,11 +812,7 @@ func makeColorSpaceArchive(t *testing.T, colorSpace string, extraFiles map[strin
 
 func validateColorSpace(t *testing.T, archiveData []byte) Report {
 	t.Helper()
-	instance, err := New(WithMode(ModeStructural), WithCheckDigest(false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return instance.ValidateReader(context.Background(), bytes.NewReader(archiveData), "colorspace.ofd")
+	return validateArchive(t, archiveData, "colorspace.ofd", WithMode(ModeStructural), WithCheckDigest(false))
 }
 
 // TestColorSpaceChecksAcceptBinaryPalette Profile 指向按通道数平铺的原始二进制

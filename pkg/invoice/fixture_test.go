@@ -178,29 +178,26 @@ func assertContains(t *testing.T, text, want string) {
 // 电子普票常见「第 1 页发票清单 + 第 2 页票面」，这里先提供一个反面样本，
 // 用来验证票面页识别在认不出时会退回首页，而不是输出零页。
 func twoPageInvoice(t *testing.T) (*parser.Document, io.Closer) {
-	t.Helper()
-	ofd, err := parser.NewOFD(multiPageInvoiceOFD(t, []string{
+	return newTwoPageInvoice(t,
 		"*餐饮服务*餐费 100.00",
 		"*住宿服务*住宿费 200.00",
-	}))
-	if err != nil {
-		t.Fatalf("解析两页发票失败: %v", err)
-	}
-	if len(ofd.Documents) == 0 {
-		t.Fatal("两页发票没有文档体")
-	}
-	return ofd.Documents[0], ofd
+	)
 }
 
 // invoiceWithFaceOnSecondPage 返回一个两页 OFD：第 1 页是清单，第 2 页是票面。
 func invoiceWithFaceOnSecondPage(t *testing.T) (*parser.Document, io.Closer) {
-	t.Helper()
-	ofd, err := parser.NewOFD(multiPageInvoiceOFD(t, []string{
+	return newTwoPageInvoice(t,
 		"项目名称 规格型号 数量 单价 金额 税率 税额",
 		"发票代码：033001900111 发票号码：12345678 价税合计 壹佰壹拾叁元整",
-	}))
+	)
+}
+
+// newTwoPageInvoice 解析每页放一行文字的发票样本，返回首个文档体。
+func newTwoPageInvoice(t *testing.T, pageTexts ...string) (*parser.Document, io.Closer) {
+	t.Helper()
+	ofd, err := parser.NewOFD(multiPageInvoiceOFD(t, pageTexts))
 	if err != nil {
-		t.Fatalf("解析票面在第二页的发票失败: %v", err)
+		t.Fatalf("解析两页发票失败: %v", err)
 	}
 	if len(ofd.Documents) == 0 {
 		t.Fatal("两页发票没有文档体")

@@ -165,12 +165,7 @@ func TestCaptionValidationRejectsAmbiguousOrMissingReferences(t *testing.T) {
 		{"oversized caption", []flow.Block{{Kind: "table", Table: &flow.Table{Rows: [][]string{{"Data"}}, Caption: strings.Repeat("Title\n", 30)}}}, "整页版心"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			d := flow.New(smallOptions())
-			d.Blocks = test.blocks
-			_, err := d.Build(context.Background())
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("错误=%v，期望 %q", err, test.want)
-			}
+			requireBuildError(t, test.blocks, test.want)
 		})
 	}
 }

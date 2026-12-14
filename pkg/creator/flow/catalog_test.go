@@ -265,12 +265,7 @@ func TestCatalogsAndTitleReferencesRejectInvalidTargetsAndOptions(t *testing.T) 
 		{"heading reference", []flow.Block{figure, {Kind: "heading", Level: 1, Runs: []flow.Run{{TitleRef: "figure"}}}}, "标题不支持"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			d := flow.New(smallOptions())
-			d.Blocks = test.blocks
-			_, err := d.Build(context.Background())
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("错误=%v，期望 %q", err, test.want)
-			}
+			requireBuildError(t, test.blocks, test.want)
 		})
 	}
 	d := flow.New(smallOptions())

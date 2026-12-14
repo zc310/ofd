@@ -352,20 +352,28 @@ func annotationStateFontPDF(t *testing.T, payload string) string {
 // TestPDFStructureComparesAnnotationStateDictionaryFonts 保护控件批注的
 // /AP/N 状态子字典中的字体也被采集，而不是只处理直接外观流。
 func TestPDFStructureComparesAnnotationStateDictionaryFonts(t *testing.T) {
+	requireFontPayloadDifference(t,
+		annotationStateFontPDF(t, "payload-A"),
+		annotationStateFontPDF(t, "payload-B"),
+		"StateFont", "状态字典")
+}
+
+// requireFontPayloadDifference 比较两个含不同载荷的 PDF，断言指定字体
+// 只因内嵌程序摘要变化而被标记为 modified。
+func requireFontPayloadDifference(t *testing.T, baseline, target, font, label string) {
+	t.Helper()
 	requirePoppler(t)
-	a := annotationStateFontPDF(t, "payload-A")
-	b := annotationStateFontPDF(t, "payload-B")
-	r, err := PDFFiles(t.Context(), []string{a, b}, PDFOptions{Structure: true})
+	r, err := PDFFiles(t.Context(), []string{baseline, target}, PDFOptions{Structure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := r.Comparisons[0]
-	diff := fontDiffByName(t, c.PDFStructure.Fonts, "StateFont")
+	diff := fontDiffByName(t, c.PDFStructure.Fonts, font)
 	if diff.Status != "modified" || len(diff.Changes) != 1 || diff.Changes[0].Path != "/FileSHA256" {
-		t.Fatalf("状态字典字体差异: %+v", diff)
+		t.Fatalf("%s字体差异: %+v", label, diff)
 	}
 	if c.PDFStructure.FontChanges != 1 || c.PDFStructure.Equal {
-		t.Fatalf("状态字典字体应计入结构不同: %+v", c.PDFStructure)
+		t.Fatalf("%s字体应计入结构不同: %+v", label, c.PDFStructure)
 	}
 }
 
@@ -390,21 +398,10 @@ func patternFontPDF(t *testing.T, payload string) string {
 
 // TestPDFStructureComparesPatternResourceFonts 保护平铺图案资源中的字体。
 func TestPDFStructureComparesPatternResourceFonts(t *testing.T) {
-	requirePoppler(t)
-	a := patternFontPDF(t, "payload-A")
-	b := patternFontPDF(t, "payload-B")
-	r, err := PDFFiles(t.Context(), []string{a, b}, PDFOptions{Structure: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := r.Comparisons[0]
-	diff := fontDiffByName(t, c.PDFStructure.Fonts, "PatternFont")
-	if diff.Status != "modified" || len(diff.Changes) != 1 || diff.Changes[0].Path != "/FileSHA256" {
-		t.Fatalf("图案资源字体差异: %+v", diff)
-	}
-	if c.PDFStructure.FontChanges != 1 || c.PDFStructure.Equal {
-		t.Fatalf("图案资源字体应计入结构不同: %+v", c.PDFStructure)
-	}
+	requireFontPayloadDifference(t,
+		patternFontPDF(t, "payload-A"),
+		patternFontPDF(t, "payload-B"),
+		"PatternFont", "图案资源")
 }
 
 // TestPDFStructureFontRenameKeepsProgramPairing 保护改名但内嵌程序相同的字体

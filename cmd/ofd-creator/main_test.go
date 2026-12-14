@@ -1053,7 +1053,7 @@ func TestRunWatermarkImageRemoveReclaims(t *testing.T) {
 	}, &stdout, &stderr); code != exitOK {
 		t.Fatalf("add image exit code = %d, stderr = %s", code, stderr.String())
 	}
-	if res := readPackageBytesEntry(t, added, "Doc_0/DocumentRes.xml"); !bytes.Contains(res, []byte("<ofd:MediaFile>")) {
+	if res := readPackageEntry(t, added, "Doc_0/DocumentRes.xml"); !bytes.Contains(res, []byte("<ofd:MediaFile>")) {
 		t.Fatalf("应注册图片媒体:\n%s", res)
 	}
 
@@ -1083,24 +1083,6 @@ func TestRunWatermarkImageRemoveReclaims(t *testing.T) {
 			t.Fatalf("删除水印后应删除图片条目 %s", entry.Name)
 		}
 	}
-}
-
-func readPackageBytesEntry(t *testing.T, path, entry string) []byte {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pkg, err := container.OpenBytes(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = pkg.Close() }()
-	content, err := pkg.Read(entry)
-	if err != nil {
-		t.Fatalf("读取 %s 失败: %v", entry, err)
-	}
-	return content
 }
 
 func TestRunWatermarkInvisible(t *testing.T) {
