@@ -134,6 +134,9 @@ func WalkItems[S Resources](frame Frame[S], items []spec.PageItem, visit Visitor
 			WalkItems(child, item.Block.Items, visit)
 			continue
 		}
+		if frame.LeafFilter != nil && item.Kind != spec.PageItemComposite && !frame.LeafFilter(item) {
+			continue
+		}
 		if frame.Clip != nil {
 			var box spec.StBox
 			switch item.Kind {

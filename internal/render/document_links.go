@@ -128,6 +128,10 @@ func (p *Document) PageLinksWithVisibilityE(page *parser.Page, resolve PageLinkR
 	var budget renderBudget
 	budget.reset()
 	frame := contentFrame{Scope: &contentSource{Document: p, budget: &budget}, Matrix: geom.Identity}
+	frame.LeafFilter = func(item spec.PageItem) bool {
+		unit := navigation.GraphicUnit(item)
+		return unit != nil && unit.Actions != nil && len(unit.Actions.Action) > 0
+	}
 	visit := func(frame contentFrame, item spec.PageItem) {
 		collectTransformedItemLink(frame, item, resolve, bookmarks, &links)
 	}

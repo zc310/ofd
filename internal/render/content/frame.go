@@ -67,6 +67,8 @@ type Frame[S Resources] struct {
 	InComposite bool
 	// TextOnly 跳过与文字提取无关的路径和图片，避免为它们构造裁剪几何。
 	TextOnly bool
+	// LeafFilter 在计算裁剪前筛选叶子图元，块和复合对象仍需展开。
+	LeafFilter func(spec.PageItem) bool
 	// TemplateScope 在模板遍历期间绑定资源作用域；返回的释放函数必须同步调用。
 	TemplateScope func(spec.StID) (S, func(), error)
 }

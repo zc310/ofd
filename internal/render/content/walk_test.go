@@ -60,6 +60,24 @@ func TestTextOnlyWalkSkipsGraphicsAndKeepsNestedText(t *testing.T) {
 	}
 }
 
+func TestLeafFilterPreservesNestedMatches(t *testing.T) {
+	box := spec.StBox{Width: 10, Height: 10}
+	scope := &testResources{composites: map[spec.StRefID]Composite{
+		10: {Items: []spec.PageItem{textItem(1), textItem(2)}, Box: box, Source: box},
+	}}
+	items := []spec.PageItem{
+		{Kind: spec.PageItemBlock, Block: &spec.PageBlock{Items: []spec.PageItem{textItem(3), textItem(4)}}},
+		{Kind: spec.PageItemComposite, Composite: &spec.CompositeObject{ID: 5, ResourceID: 10, Boundary: box}},
+	}
+	frame := Frame[*testResources]{Scope: scope, Matrix: geom.Identity,
+		LeafFilter: func(item spec.PageItem) bool { return ItemID(item)%2 == 0 }}
+	var ids []spec.StID
+	WalkItems(frame, items, func(_ Frame[*testResources], item spec.PageItem) { ids = append(ids, ItemID(item)) })
+	if !reflect.DeepEqual(ids, []spec.StID{4, 5, 2}) {
+		t.Fatalf("嵌套图元筛选结果错误：%v", ids)
+	}
+}
+
 func layer(id spec.StID, kind string, items ...spec.PageItem) *spec.Layer {
 	return &spec.Layer{ID: id, Type: kind, CTPageBlock: spec.CTPageBlock{Items: items}}
 }
