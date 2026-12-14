@@ -11,6 +11,27 @@ import (
 	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
+func TestBinaryImageStreamsPreserveSubimageRowsAndTransparentColors(t *testing.T) {
+	src := image.NewPaletted(image.Rect(0, 0, 14, 4), color.Palette{
+		color.NRGBA{255, 255, 255, 0}, color.NRGBA{217, 51, 9, 127},
+	})
+	src.SetColorIndex(2, 1, 1)
+	src.SetColorIndex(10, 1, 1)
+	src.SetColorIndex(9, 2, 1)
+	sub, ok := src.SubImage(image.Rect(2, 1, 11, 3)).(*image.Paletted)
+	if !ok {
+		t.Fatal("子图没有保留调色板")
+	}
+	indices, alpha, palette := binaryImageStreams(sub)
+	if !bytes.Equal(indices, []byte{0x80, 0x80, 0x01, 0}) {
+		t.Fatalf("索引位序或行填充错误: %x", indices)
+	}
+	rgb, wantAlpha, _ := rgbStream(struct{ image.Image }{sub}, sub.Rect.Size())
+	if !bytes.Equal(alpha, wantAlpha) || !bytes.Equal(palette[:3], rgb[3:6]) || !bytes.Equal(palette[3:], rgb[:3]) {
+		t.Fatal("双色索引改变了透明颜色或蒙版")
+	}
+}
+
 func TestRGBStreamPNGMatchesPixelInterfaceForColorAndAlpha(t *testing.T) {
 	for _, kind := range []string{"opaque", "transparent", "paletted", "gray16", "nrgba64"} {
 		t.Run(kind, func(t *testing.T) {

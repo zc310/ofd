@@ -133,6 +133,7 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 			return ref
 		}
 	}
+	var palette []byte
 	if cimg, ok := img.(*cimage.Image); ok && cimg.Mimetype == "image/jpeg" {
 		// image is already lossy
 		stream = cimg.Bytes
@@ -202,9 +203,11 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 			streamMask = alpha
 		}
 	} else {
-		// rgbStream 同时判定不透明度，避免像原先那样先用 Opaque 扫描一遍、
-		// 再逐像素扫描一遍；完全不透明的图片不会分配 alpha 通道。
-		stream, streamMask, _ = rgbStream(img, size)
+		if indexed, ok := img.(*image.Paletted); ok && len(indexed.Palette) == 2 {
+			stream, streamMask, palette = binaryImageStreams(indexed)
+		} else {
+			stream, streamMask, _ = rgbStream(img, size)
+		}
 	}
 
 	dict := pdfDict{
@@ -218,6 +221,11 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 		"Filter":           filters,
 	}
 
+	if palette != nil {
+		dict["BitsPerComponent"] = 1
+		dict["ColorSpace"] = pdfArray{pdfName("Indexed"), pdfName("DeviceRGB"), 1,
+			w.pdf.writeObject(pdfStream{stream: palette})}
+	}
 	if streamMask != nil {
 		dict["SMask"] = w.pdf.writeObject(pdfStream{
 			dict: pdfDict{
@@ -240,6 +248,30 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 	})
 	w.pdf.images[original] = ref
 	return ref
+}
+
+// binaryImageStreams 按行从高位开始打包双色索引。只对调色板做反预乘，
+// 保留 rgbStream 的透明黑和半透明舍入，避免缩放插值改变印章边缘。
+func binaryImageStreams(src *image.Paletted) ([]byte, []byte, []byte) {
+	swatch := &image.Paletted{Pix: []byte{0, 1}, Stride: 2, Rect: image.Rect(0, 0, 2, 1), Palette: src.Palette}
+	palette, opacity, _ := rgbStream(swatch, swatch.Rect.Size())
+	size := src.Rect.Size()
+	stride := (size.X + 7) / 8
+	indices := make([]byte, stride*size.Y)
+	var alpha []byte
+	if opacity != nil {
+		alpha = make([]byte, size.X*size.Y)
+	}
+	for y := range size.Y {
+		row := src.Pix[y*src.Stride : y*src.Stride+size.X]
+		for x, index := range row {
+			indices[y*stride+x/8] |= index << (7 - x%8)
+			if alpha != nil {
+				alpha[y*size.X+x] = opacity[index]
+			}
+		}
+	}
+	return indices, alpha, palette
 }
 
 // alphaGray 提取 8 位透明通道，并报告是否存在非不透明像素。
