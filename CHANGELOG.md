@@ -7,6 +7,10 @@
 
 ## 未发布
 
+## 已发布
+
+### v0.2.9
+
 - **并行渲染选项更名**：Go 调用方请将 `converter.PDFParallel` 替换为
   `converter.ParallelRendering`；参数及行为不变。
 
@@ -14,8 +18,6 @@
   回退字体改为引用 OFD 声明的字体，阅读器可查找或替换。需要沿用原字体嵌入方式时，CLI 设置
   `--pdf-embed-external-fonts`，Go 转换接口传入 `converter.PDFEmbedExternalFonts(true)`；
   `reader.RenderPDF` 使用 `RenderOptions{PDFEmbedExternalFonts: true}`。
-
-## 已发布
 
 ### v0.2.8
 
