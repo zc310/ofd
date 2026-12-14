@@ -49,6 +49,7 @@ func (p *Document) clearCaches() {
 	p.templateResources = nil
 	p.templateErrors = nil
 	p.templateLocations = nil
+	p.templateAreas = nil
 	p.templateMu.Unlock()
 
 	p.resourcesMu.Lock()

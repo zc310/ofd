@@ -52,6 +52,22 @@ func TestPageAreaInheritsTemplateBeforeDocumentWithoutLoadingContent(t *testing.
 	}
 }
 
+func TestInheritedTemplateAreaIsIndependentAcrossPages(t *testing.T) {
+	doc := &Document{
+		templateLocations: map[spec.StID]spec.StLoc{10: "Template.xml"},
+		templateAreas: map[spec.StID]*spec.PageArea{10: {
+			ContentBox: &spec.StBox{Width: 40},
+		}},
+	}
+	for range 2 {
+		area, err := doc.inheritedPageArea(nil, []spec.Template{{TemplateID: 10}})
+		if err != nil || area.ContentBox.Width != 40 {
+			t.Fatalf("继承模板区域被其他页面修改：%v，%v", area, err)
+		}
+		area.ContentBox.Width = 1
+	}
+}
+
 func TestInheritedPageAreaPreservesTemplateReadError(t *testing.T) {
 	data := parserTestArchive(t, map[string]string{
 		"OFD.xml":      `<OFD><DocBody><DocRoot>Document.xml</DocRoot></DocBody></OFD>`,

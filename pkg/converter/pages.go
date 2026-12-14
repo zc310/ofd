@@ -117,7 +117,7 @@ func newPageLinkResolvers(selected []documentPage) map[*render.Document]render.P
 	if len(selected) == 0 {
 		return nil
 	}
-	byDocument := make(map[*render.Document]map[spec.StID]render.LinkTargetRef)
+	byDocument := make(map[*render.Document]map[spec.StID]int)
 	order := make([]*render.Document, 0, len(selected))
 	for index, page := range selected {
 		if page.document == nil || page.page == nil {
@@ -125,24 +125,25 @@ func newPageLinkResolvers(selected []documentPage) map[*render.Document]render.P
 		}
 		targets, ok := byDocument[page.document]
 		if !ok {
-			targets = make(map[spec.StID]render.LinkTargetRef)
+			targets = make(map[spec.StID]int)
 			byDocument[page.document] = targets
 			order = append(order, page.document)
 		}
 		if _, exists := targets[page.page.ID]; exists {
 			continue
 		}
-		targets[page.page.ID] = render.LinkTargetRef{
-			Index:  index,
-			Height: pageLinkTargetHeight(page),
-		}
+		targets[page.page.ID] = index
 	}
 	resolvers := make(map[*render.Document]render.PageLinkResolver, len(order))
 	for _, document := range order {
 		targets := byDocument[document]
 		resolvers[document] = func(pageID spec.StID) (render.LinkTargetRef, bool) {
-			ref, ok := targets[pageID]
-			return ref, ok
+			index, ok := targets[pageID]
+			if !ok {
+				return render.LinkTargetRef{}, false
+			}
+			// 只为实际跳转目标读取高度，页面自身会缓存区域元数据。
+			return render.LinkTargetRef{Index: index, Height: pageLinkTargetHeight(selected[index])}, true
 		}
 	}
 	return resolvers

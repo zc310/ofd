@@ -12,6 +12,7 @@ import (
 func (p *Document) parseTemplates() error {
 	p.templates = make(map[spec.StID]*models.PageContent)
 	p.templateErrors = make(map[spec.StID]error)
+	p.templateAreas = make(map[spec.StID]*spec.PageArea)
 	p.templateLocations = make(map[spec.StID]spec.StLoc, len(p.CommonData.TemplatePages))
 	for _, page := range p.CommonData.TemplatePages {
 		p.templateLocations[page.ID] = page.BaseLoc.Resolve(p.BaseLoc)
@@ -27,22 +28,41 @@ func (p *Document) inheritedPageArea(area *spec.PageArea, refs []spec.Template) 
 		return &result, nil
 	}
 	for _, ref := range refs {
-		p.templateMu.Lock()
-		location, ok := p.templateLocations[spec.StID(ref.TemplateID)]
-		p.templateMu.Unlock()
-		if !ok {
-			continue
-		}
-		value, _, err := readPageAreaMetadata(p.FileCache, location)
+		value, err := p.templateArea(spec.StID(ref.TemplateID))
 		if err != nil {
 			return nil, fmt.Errorf("读取模板 %d 页面区域失败: %w", ref.TemplateID, err)
 		}
 		if value != nil {
-			return value, nil
+			result := *value
+			if value.ApplicationBox != nil {
+				result.ApplicationBox = new(*value.ApplicationBox)
+			}
+			if value.ContentBox != nil {
+				result.ContentBox = new(*value.ContentBox)
+			}
+			if value.BleedBox != nil {
+				result.BleedBox = new(*value.BleedBox)
+			}
+			return &result, nil
 		}
 	}
 	result := p.CommonData.PageArea
 	return &result, nil
+}
+
+// 每个已声明模板只读一次区域，nil 表示模板未声明 Area。
+func (p *Document) templateArea(id spec.StID) (*spec.PageArea, error) {
+	p.templateMu.Lock()
+	defer p.templateMu.Unlock()
+	location, declared := p.templateLocations[id]
+	if area, cached := p.templateAreas[id]; cached || !declared {
+		return area, nil
+	}
+	area, _, err := readPageAreaMetadata(p.FileCache, location)
+	if err == nil {
+		p.templateAreas[id] = area
+	}
+	return area, err
 }
 
 // LoadTemplate 按需读取并缓存指定模板页。

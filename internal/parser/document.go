@@ -32,6 +32,7 @@ type Document struct {
 
 	templateMu          sync.Mutex
 	templateLocations   map[spec.StID]spec.StLoc
+	templateAreas       map[spec.StID]*spec.PageArea
 	templateCache       *cache.LRU[spec.StID, *models.PageContent]
 	templates           map[spec.StID]*models.PageContent
 	templateResources   map[spec.StID]*Document
