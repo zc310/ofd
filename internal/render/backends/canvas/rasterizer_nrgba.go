@@ -129,6 +129,14 @@ func blendNRGBARows(dst []byte, top, bottom []linearPixel, v float64) {
 			continue
 		}
 		d := dst[4*i : 4*i+4]
+		// 插值结果完全不透明时，Over 合成不依赖目标像素。
+		if a == 65535 {
+			d[0] = uint8(uint32(float64(u*p.r)+float64(v*q.r)) >> 8)
+			d[1] = uint8(uint32(float64(u*p.g)+float64(v*q.g)) >> 8)
+			d[2] = uint8(uint32(float64(u*p.b)+float64(v*q.b)) >> 8)
+			d[3] = 255
+			continue
+		}
 		inv := (65535 - a) * 257
 		d[0] = uint8((uint32(d[0])*inv/65535 + uint32(float64(u*p.r)+float64(v*q.r))) >> 8)
 		d[1] = uint8((uint32(d[1])*inv/65535 + uint32(float64(u*p.g)+float64(v*q.g))) >> 8)

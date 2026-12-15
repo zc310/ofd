@@ -1,11 +1,51 @@
 package scanx
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"strconv"
 	"testing"
 
 	"golang.org/x/image/math/fixed"
 )
+
+func TestOpaqueSpanPreservesPixelsOutsideSpan(t *testing.T) {
+	for _, width := range []int{1, 15, 16, 17, 63, 64, 65, 1024} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			img := image.NewRGBA(image.Rect(0, 0, width+6, 2))
+			for i := range img.Pix {
+				img.Pix[i] = byte(i * 37)
+			}
+			want := bytes.Clone(img.Pix)
+			for i := img.Stride + 3*4; i < img.Stride+(3+width)*4; i += 4 {
+				copy(want[i:i+4], []byte{31, 72, 123, 255})
+			}
+			spanner := NewImgSpanner(img)
+			spanner.SetColor(color.RGBA{R: 31, G: 72, B: 123, A: 255})
+			spanner.SpanFgColor(1, 3, 3+width, 65535)
+			if !bytes.Equal(img.Pix, want) {
+				t.Fatal("不透明 span 的像素或相邻区域不符合预期")
+			}
+		})
+	}
+}
+
+func BenchmarkOpaqueSpan(b *testing.B) {
+	for _, width := range []int{8, 64, 1024, 4096} {
+		b.Run(fmt.Sprintf("width%d", width), func(b *testing.B) {
+			img := image.NewRGBA(image.Rect(0, 0, width, 1))
+			spanner := NewImgSpanner(img)
+			spanner.SetColor(color.RGBA{R: 31, G: 72, B: 123, A: 255})
+			b.SetBytes(int64(width * 4))
+			b.ResetTimer()
+			for b.Loop() {
+				spanner.SpanFgColor(0, 0, width, 65535)
+			}
+		})
+	}
+}
 
 // spanRecorder 记录 Scanner 产生的 span，便于与上游 golden 结果比较。
 type spanRecorder struct {

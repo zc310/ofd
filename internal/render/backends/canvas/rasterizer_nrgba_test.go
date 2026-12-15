@@ -30,6 +30,41 @@ func TestScaleNRGBAOverMatchesApproxBiLinear(t *testing.T) {
 	checkScaleNRGBA(t, src)
 }
 
+func TestBlendNRGBARowsOpaqueAndTranslucent(t *testing.T) {
+	top := []linearPixel{
+		{12345.5, 32100.2, 500.1, 65535},
+		{100, 200, 300, 65534},
+		{0, 0, 0, 0},
+	}
+	bottom := []linearPixel{
+		{55555.3, 123.7, 63000.9, 65535},
+		{200, 400, 600, 65534},
+		{0, 0, 0, 0},
+	}
+	for _, v := range []float64{0, 0.125, 0.5, 0.99, 1} {
+		got := []byte{10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120}
+		want := bytes.Clone(got)
+		u := 1 - v
+		for i, p := range top {
+			q := bottom[i]
+			a := uint32(float64(u*p.a) + float64(v*q.a))
+			if a == 0 {
+				continue
+			}
+			inv := (65535 - a) * 257
+			d := want[4*i : 4*i+4]
+			d[0] = uint8((uint32(d[0])*inv/65535 + uint32(float64(u*p.r)+float64(v*q.r))) >> 8)
+			d[1] = uint8((uint32(d[1])*inv/65535 + uint32(float64(u*p.g)+float64(v*q.g))) >> 8)
+			d[2] = uint8((uint32(d[2])*inv/65535 + uint32(float64(u*p.b)+float64(v*q.b))) >> 8)
+			d[3] = uint8((uint32(d[3])*inv/65535 + a) >> 8)
+		}
+		blendNRGBARows(got, top, bottom, v)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("插值比例 %v：得到 %v，期望 %v", v, got, want)
+		}
+	}
+}
+
 func checkScaleNRGBA(t *testing.T, src *image.NRGBA) {
 	t.Helper()
 	for _, m := range []f64.Aff3{

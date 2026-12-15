@@ -400,6 +400,16 @@ func (x *ImgSpanner) SpanFgColor(yi, xi0, xi1 int, ma uint32) {
 		gmb := uint8(cg * ma / mp)
 		bmb := uint8(cb * ma / mp)
 		amb := uint8(ama / mp)
+		if i1-i0 >= 64 {
+			pix := x.pix[i0:i1]
+			for i := 0; i < 16; i += 4 {
+				pix[i], pix[i+1], pix[i+2], pix[i+3] = rmb, gmb, bmb, amb
+			}
+			for filled := 16; filled < len(pix); {
+				filled += copy(pix[filled:], pix[:filled])
+			}
+			return
+		}
 		for i := i0; i < i1; i += 4 {
 			x.pix[i+0] = rmb
 			x.pix[i+1] = gmb
