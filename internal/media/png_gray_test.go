@@ -1,0 +1,160 @@
+package media
+
+import (
+	"bytes"
+	"image"
+	"image/draw"
+	"image/png"
+	"testing"
+
+	wpng "github.com/woozymasta/png"
+)
+
+func grayFixture(width, height int, opaque bool) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := range height {
+		for x := range width {
+			i := y*img.Stride + x*4
+			v := uint8((x*7 + y*13) % 256)
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2] = v, v, v
+			img.Pix[i+3] = 255
+			if !opaque && (x+y)%17 == 0 {
+				img.Pix[i+3] = 128
+			}
+		}
+	}
+	return img
+}
+
+func ihdrColorType(t *testing.T, data []byte) byte {
+	t.Helper()
+	if len(data) < 26 || string(data[12:16]) != "IHDR" {
+		t.Fatal("缺少 IHDR")
+	}
+	return data[25]
+}
+
+func TestOpaqueGrayEncodesAsGrayscaleAndRoundTrips(t *testing.T) {
+	img := grayFixture(320, 200, true)
+	for _, level := range []int{0, 7} {
+		var encoded bytes.Buffer
+		if err := EncodePNGLevel(&encoded, img, level); err != nil {
+			t.Fatal(err)
+		}
+		if got := ihdrColorType(t, encoded.Bytes()); got != 0 {
+			t.Fatalf("level %d 颜色类型为 %d，期望灰度 0", level, got)
+		}
+		decoded, err := png.Decode(bytes.NewReader(encoded.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := image.NewRGBA(decoded.Bounds())
+		draw.Draw(got, got.Bounds(), decoded, decoded.Bounds().Min, draw.Src)
+		if !bytes.Equal(got.Pix, img.Pix) {
+			t.Fatalf("level %d 灰度编码不能还原原图", level)
+		}
+	}
+}
+
+func TestOpaqueGrayOnlyAppliesToOpaqueGrayscale(t *testing.T) {
+	colored := grayFixture(320, 200, true)
+	colored.Pix[0] = 1
+	var encoded bytes.Buffer
+	if err := EncodePNGLevel(&encoded, colored, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := ihdrColorType(t, encoded.Bytes()); got == 0 {
+		t.Fatal("彩色图像不应写成灰度 PNG")
+	}
+
+	translucent := grayFixture(320, 200, false)
+	encoded.Reset()
+	if err := EncodePNGLevel(&encoded, translucent, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := ihdrColorType(t, encoded.Bytes()); got == 0 {
+		t.Fatal("含透明度的图像不应写成不透明灰度 PNG")
+	}
+}
+
+func TestOpaqueGrayIsSmallerThanGenericEncoding(t *testing.T) {
+	img := grayFixture(320, 200, true)
+	var gray, generic bytes.Buffer
+	if err := EncodePNGLevel(&gray, img, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&wpng.Encoder{}).Encode(&generic, img); err != nil {
+		t.Fatal(err)
+	}
+	if gray.Len() >= generic.Len() {
+		t.Fatalf("灰度输出 %d 字节不小于通用输出 %d 字节", gray.Len(), generic.Len())
+	}
+}
+
+func TestGraySubimageAcrossRowTails(t *testing.T) {
+	for width := 256; width < 288; width++ {
+		parent := grayFixture(width+8, 70, true)
+		parent.Pix[4*(width+2)+3] = 0
+		img, ok := parent.SubImage(image.Rect(2, 0, width+2, 67)).(*image.RGBA)
+		if !ok {
+			t.Fatal("子图类型不是 RGBA")
+		}
+		level := width % 10
+		var got, want bytes.Buffer
+		if err := EncodePNGLevel(&got, img, level); err != nil {
+			t.Fatal(err)
+		}
+		enc := wpng.Encoder{CompressionLevel: wpng.CompressionLevel(level)}
+		if err := enc.Encode(&want, extractGray(img)); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			t.Fatalf("宽度 %d 级别 %d 灰度输出不同", width, level)
+		}
+	}
+}
+
+func TestPNGPreservesColorAndAlphaAtEnd(t *testing.T) {
+	img := grayFixture(321, 80, true)
+	last := len(img.Pix) - 4
+	img.Pix[last] ^= 1
+	for _, typ := range []byte{2, 6} {
+		if typ == 6 {
+			img.Pix[0] ^= 1
+			clear(img.Pix[last:])
+		}
+		var out bytes.Buffer
+		if err := EncodePNG(&out, img); err != nil {
+			t.Fatal(err)
+		}
+		if got := ihdrColorType(t, out.Bytes()); got != typ {
+			t.Fatalf("颜色类型为 %d，期望 %d", got, typ)
+		}
+	}
+}
+
+func BenchmarkPNGPage(b *testing.B) {
+	for _, name := range []string{"Gray", "ColorLast", "ColorFirst"} {
+		b.Run(name, func(b *testing.B) {
+			img := grayFixture(2480, 3508, true)
+			switch name {
+			case "ColorLast":
+				img.Pix[len(img.Pix)-4] ^= 1
+			case "ColorFirst":
+				img.Pix[0] ^= 1
+			}
+			var out bytes.Buffer
+			if err := EncodePNG(&out, img); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				out.Reset()
+				if err := EncodePNG(&out, img); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(out.Len()), "bytes/png")
+		})
+	}
+}

@@ -42,7 +42,7 @@ GLOBL tail<>(SB), RODATA|NOPTR, $64
 	VPADDQ X9, X8, X8; \
 	VMOVQ X8, offset(DI)
 
-TEXT ·scoreRGB(SB), NOSPLIT, $0-64
+TEXT ·scorePNG(SB), NOSPLIT, $0-72
 	MOVQ cur+0(FP), SI
 	MOVQ prev+8(FP), DX
 	MOVQ sub+16(FP), R8
@@ -50,7 +50,11 @@ TEXT ·scoreRGB(SB), NOSPLIT, $0-64
 	MOVQ avg+32(FP), R10
 	MOVQ paeth+40(FP), R11
 	MOVQ n+48(FP), CX
-	MOVQ scores+56(FP), DI
+	MOVQ scores+64(FP), DI
+	MOVQ SI, R12
+	MOVQ DX, R13
+	SUBQ bpp+56(FP), R12
+	SUBQ bpp+56(FP), R13
 	XORQ AX, AX
 	VPXOR Y0, Y0, Y0
 	VPXOR Y1, Y1, Y1
@@ -67,9 +71,9 @@ loop:
 	VMOVDQU (BX), Y6
 full:
 	VMOVDQU (SI)(AX*1), Y7
-	VMOVDQU -3(SI)(AX*1), Y8  // a 左
+	VMOVDQU (R12)(AX*1), Y8  // a 左
 	VMOVDQU (DX)(AX*1), Y9    // b 上
-	VMOVDQU -3(DX)(AX*1), Y10 // c 左上
+	VMOVDQU (R13)(AX*1), Y10 // c 左上
 	SCORE(Y7, Y0)
 	VPSUBB Y8, Y7, Y11
 	VMOVDQU Y11, (R8)(AX*1)

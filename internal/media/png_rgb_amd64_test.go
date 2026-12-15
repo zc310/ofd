@@ -35,7 +35,7 @@ func TestOpaqueRGBMatchesDefaultPNGAcrossRowTails(t *testing.T) {
 		if err := (&wpng.Encoder{}).Encode(&want, img); err != nil {
 			t.Fatal(err)
 		}
-		if handled, err := tryOpaqueRGB(&got, img, 0); !handled || err != nil {
+		if err := EncodePNG(&got, img); err != nil {
 			t.Fatalf("宽度 %d 未完成快速编码，错误 %v", width, err)
 		}
 		if !bytes.Equal(got.Bytes(), want.Bytes()) {
@@ -58,7 +58,7 @@ func TestOpaqueRGBMatchesPNGWhenSwitchingCompressionLevels(t *testing.T) {
 		if err := enc.Encode(&want, img); err != nil {
 			t.Fatal(err)
 		}
-		if handled, err := tryOpaqueRGB(&got, img, level); !handled || err != nil {
+		if err := EncodePNGLevel(&got, img, level); err != nil {
 			t.Fatalf("级别 %d 未完成快速编码，错误 %v", level, err)
 		}
 		if !bytes.Equal(got.Bytes(), want.Bytes()) {
@@ -81,6 +81,13 @@ func TestPNGDefaultRecoversAfterIDATWriteFailure(t *testing.T) {
 	for i := range img.Pix {
 		img.Pix[i] = 255
 	}
+	checkIDATRecovery(t, img, extractGray(img))
+	img.Pix[0] = 254
+	checkIDATRecovery(t, img, img)
+}
+
+func checkIDATRecovery(t *testing.T, img *image.RGBA, reference image.Image) {
+	t.Helper()
 	if err := EncodePNGLevel(failIDATWriter{}, img, 0); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("未返回 IDAT 写入错误，得到 %v", err)
 	}
@@ -88,7 +95,7 @@ func TestPNGDefaultRecoversAfterIDATWriteFailure(t *testing.T) {
 	if err := EncodePNGLevel(&got, img, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&wpng.Encoder{}).Encode(&want, img); err != nil {
+	if err := (&wpng.Encoder{}).Encode(&want, reference); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got.Bytes(), want.Bytes()) {

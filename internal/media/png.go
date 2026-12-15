@@ -37,8 +37,13 @@ func EncodePNGLevel(w io.Writer, img image.Image, level int) error {
 
 func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel) error {
 	if rgba, ok := img.(*image.RGBA); ok && level >= 0 && level <= 9 {
-		if handled, err := tryOpaqueRGB(w, rgba, int(level)); handled {
-			return err
+		fast := supportsFastPNG(rgba)
+		gray, opaque := classifyRGBA(rgba, fast)
+		if fast && opaque {
+			return encodeOpaquePNG(w, rgba, int(level), gray)
+		}
+		if gray {
+			img = extractGray(rgba)
 		}
 	}
 	encoder := wpng.Encoder{
