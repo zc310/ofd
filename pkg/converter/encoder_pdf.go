@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -49,11 +50,27 @@ func PDF(ctx context.Context, input any, output io.Writer, opts ...Option) error
 }
 
 func pdfDocumentsWithConverter(documents []*render.Document, output io.Writer, conv *Converter) error {
+	// 保证缓冲区由本次转换独占，避免复用并刷新调用方已有的 bufio.Writer。
+	buffered := bufio.NewWriterSize(struct{ io.Writer }{output}, 256*1024)
+	var err error
 	if !conv.parallelRendering {
-		return pdfDocumentsSerial(documents, output, conv)
+		err = pdfDocumentsSerial(documents, buffered, conv)
+	} else {
+		workers := min(runtime.GOMAXPROCS(0), maxPDFRenderWorkers)
+		err = pdfDocumentsWithWorkersConv(documents, buffered, workers, conv)
 	}
-	workers := min(runtime.GOMAXPROCS(0), maxPDFRenderWorkers)
-	return pdfDocumentsWithWorkersConv(documents, output, workers, conv)
+	if flushErr := buffered.Flush(); err == nil && flushErr != nil {
+		return flushErr
+	}
+	return err
+}
+
+// 每页刷新以尽早发现底层写入错误或由写入触发的取消。
+func flushPDFPage(output io.Writer) error {
+	if buffered, ok := output.(*bufio.Writer); ok {
+		return buffered.Flush()
+	}
+	return nil
 }
 
 // pdfDocumentsSerial 串行渲染各页写入 PDF。
@@ -96,6 +113,9 @@ func pdfDocumentsSerial(documents []*render.Document, output io.Writer, conv *Co
 		}
 		if writer.err != nil {
 			return writer.err
+		}
+		if err := flushPDFPage(output); err != nil {
+			return err
 		}
 	}
 	if err := conv.checkCancelled(); err != nil {
@@ -231,6 +251,9 @@ func pdfDocumentsWithWorkersConv(documents []*render.Document, output io.Writer,
 			}
 			if writer.err != nil {
 				return writer.err
+			}
+			if err := flushPDFPage(output); err != nil {
+				return err
 			}
 		}
 		batch = batch[:0]

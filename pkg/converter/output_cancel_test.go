@@ -154,6 +154,28 @@ func TestPDFFailedOutputStopsFurtherRendering(t *testing.T) {
 	}
 }
 
+type countingPDFBackground struct{ draws int }
+
+func (c *countingPDFBackground) RGBA() (uint32, uint32, uint32, uint32) {
+	c.draws++
+	return color.White.RGBA()
+}
+
+// 小文档也应在首页写出时发现错误，而不是渲染完所有页面后才刷新缓冲。
+func TestPDFBufferedOutputFailsBeforeRenderingAllPages(t *testing.T) {
+	input := conversionOutputFixture(t, 10)
+	single := &countingPDFBackground{}
+	if err := PDF(t.Context(), input, io.Discard, Page(1), BgColor(single)); err != nil {
+		t.Fatal(err)
+	}
+	output := &failedPDFOutput{}
+	multi := &countingPDFBackground{}
+	err := PDF(t.Context(), input, output, BgColor(multi))
+	if !errors.Is(err, pdfOutputFailure) || output.writes != 1 || single.draws == 0 || multi.draws != single.draws {
+		t.Fatalf("err=%v writes=%d 首页绘制=%d 失败前绘制=%d", err, output.writes, single.draws, multi.draws)
+	}
+}
+
 func TestCanceledTIFFNeverCreatesOutput(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
