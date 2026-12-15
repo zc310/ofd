@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"image"
@@ -76,6 +77,14 @@ func (c *Converter) renderPage(pageNumber int, page render.VectorSurface, reusab
 		output := contextio.Writer(c.Context(), w)
 
 		switch c.format {
+		case "svg":
+			buffer := bufio.NewWriterSize(output, 64*1024)
+			if err := page.Write(contextio.Writer(c.Context(), buffer), c.format); err != nil {
+				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
+			}
+			if err := buffer.Flush(); err != nil {
+				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
+			}
 		case "png":
 			img := rasterize()
 			if err := c.checkCancelled(); err != nil {

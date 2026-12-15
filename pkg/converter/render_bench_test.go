@@ -2,14 +2,35 @@ package converter
 
 import (
 	"bytes"
+	"errors"
 	"image/color"
 	"io"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
 )
+
+func BenchmarkConvertSVGIntro(b *testing.B) {
+	input := filepath.Join("..", "..", "testdata", "ofdrw", "intro.ofd")
+	if _, err := os.Stat(input); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			b.Skipf("缺少样本 %s", input)
+		}
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		err := Image(b.Context(), input, SVG(), Writer(func(int) (io.WriteCloser, error) {
+			return discardWriteCloser{}, nil
+		}))
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkRenderPDF999Page1(b *testing.B) {
 	benchmarkRenderFormat(b, func(output *bytes.Buffer, documents []*render.Document) error {

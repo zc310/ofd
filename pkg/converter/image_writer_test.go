@@ -38,6 +38,21 @@ func (w *failingImageWriter) Close() error {
 	return w.closeErr
 }
 
+func TestSVGCombinesSmallOutputWrites(t *testing.T) {
+	document := testRenderDocument(1)
+	defer document.Close()
+	output := &failingImageWriter{}
+	err := Image(t.Context(), document, SVG(), Writer(func(int) (io.WriteCloser, error) {
+		return output, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output.writes != 1 || output.closes != 1 {
+		t.Fatalf("SVG 写入 %d 次、关闭 %d 次，期望各一次", output.writes, output.closes)
+	}
+}
+
 func TestImageDocumentsPropagateWriterErrors(t *testing.T) {
 	writeFailure := errors.New("写入失败")
 	closeFailure := errors.New("关闭失败")

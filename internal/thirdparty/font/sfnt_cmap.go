@@ -123,9 +123,6 @@ type cmapFormat12 struct {
 	StartCharCode []uint32
 	EndCharCode   []uint32
 	StartGlyphID  []uint32
-
-	unicodeMap map[uint16][]rune
-	once       sync.Once
 }
 
 func (subtable *cmapFormat12) Get(r rune) (uint16, bool) {
@@ -141,16 +138,21 @@ func (subtable *cmapFormat12) Get(r rune) (uint16, bool) {
 }
 
 func (subtable *cmapFormat12) ToUnicode(glyphID uint16) []rune {
-	subtable.once.Do(func() {
-		subtable.unicodeMap = map[uint16][]rune{}
-		for i := 0; i < len(subtable.StartCharCode); i++ {
-			for r := subtable.StartCharCode[i]; r <= subtable.EndCharCode[i]; r++ {
-				id := uint16((r - subtable.StartCharCode[i]) + subtable.StartGlyphID[i])
-				subtable.unicodeMap[id] = append(subtable.unicodeMap[id], rune(r))
-			}
+	// format 12 的每组字符和 glyph 均连续递增，无需展开整张反向映射表。
+	// 按 uint16 回绕计算，以保持与 Get 一致的 glyph ID 语义。
+	var result []rune
+	for i, start := range subtable.StartCharCode {
+		end := subtable.EndCharCode[i]
+		if end < start {
+			continue
 		}
-	})
-	return subtable.unicodeMap[glyphID]
+		offset := uint64(glyphID - uint16(subtable.StartGlyphID[i]))
+		for offset <= uint64(end-start) {
+			result = append(result, rune(uint64(start)+offset))
+			offset += 1 << 16
+		}
+	}
+	return result
 }
 
 type cmapFormat14 struct {
