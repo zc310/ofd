@@ -35,7 +35,7 @@ var ErrPDFImportUnsupported = config.ErrUnsupported
 // DefaultPDFImportLimits 返回默认 PDF 导入预算。
 func DefaultPDFImportLimits() PDFImportLimits { return config.DefaultLimits() }
 
-// WithPDFImportOptions 设置 PDF→OFD 导入选项，也作用于 Office/HTML 经 PDF 的导入。
+// WithPDFImportOptions 设置 PDF→OFD 导入选项，也作用于经外部程序生成 PDF 的导入。
 func WithPDFImportOptions(options PDFImportOptions) Option {
 	return func(c *Converter) { c.pdfImportOptions = options }
 }

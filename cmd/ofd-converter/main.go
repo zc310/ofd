@@ -23,11 +23,14 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/zc310/ofd/pkg/converter"
+	"github.com/zc310/ofd/pkg/converter/import/external"
+
 	// 注册 CSV/TSV→OFD 表格导入器。
 	_ "github.com/zc310/ofd/pkg/converter/import/csv"
 	// 注册 EML 邮件与自包含 SVG（经 Chrome）导入器和到 PDF 的直接转换器。
 	_ "github.com/zc310/ofd/pkg/converter/import/eml"
 	_ "github.com/zc310/ofd/pkg/converter/import/svg"
+
 	// 注册 "ofd" 输出格式（PDF→OFD）；按需引入，避免默认链接 pdfcpu。
 	_ "github.com/zc310/ofd/pkg/converter/import/pdf"
 	// 注册 Markdown→OFD 导入器（输入格式 "md"）。
@@ -38,6 +41,7 @@ import (
 	"github.com/zc310/ofd/internal/fileutil"
 	"github.com/zc310/ofd/internal/version"
 	_ "github.com/zc310/ofd/pkg/converter/import/html"
+
 	// 注册 PNG/JPEG/TIFF→OFD 图片导入器。
 	_ "github.com/zc310/ofd/pkg/converter/import/image"
 	// 注册 XPS→PDF/OFD 导入器（依赖外部 xpstopdf）。
@@ -91,6 +95,8 @@ type options struct {
 	outputDir               string
 	format                  string
 	from                    string
+	configFile              string
+	externalPDF             *external.Config
 	htmlFormat              string
 	noHTMLTextLayer         bool
 	dpi                     int
@@ -239,6 +245,7 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVar(&opts.outputDir, "output-dir", "", "批量转换的输出目录")
 	flags.StringVar(&format, "format", "", "输出格式: ofd, pdf, ps, tex, docx, txt, md, markdown, html, png, jpg, webp, tiff, svg")
 	flags.StringVar(&opts.from, "from", "", "输入格式（可选）: eml, svg, csv, tsv, pdf, xps, md, docx, doc, odt, rtf, wps, pptx, xlsx, mhtml, html 等；缺省按输入文件扩展名推断")
+	flags.StringVar(&opts.configFile, "config", "", "外部命令转 PDF/OFD 的 YAML 配置")
 	flags.StringVar(&opts.htmlFormat, "html-format", opts.htmlFormat, "HTML 页面格式: png, jpg, webp, svg")
 	flags.BoolVar(&opts.noHTMLTextLayer, "no-html-text-layer", false, "OFD 转 HTML 时不输出透明文字层（默认输出，文字因此可选中、可查找、可朗读）")
 	flags.IntVar(&opts.dpi, "dpi", opts.dpi, "输出分辨率 (1-1200)")
@@ -250,12 +257,12 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVar(&opts.bg, "bg", opts.bg, "背景颜色: transparent, white, black")
 	flags.BoolVar(&opts.dir, "dir", opts.dir, "不压缩，将多页图片直接保存到输出目录下的多个文件")
 	flags.IntVar(&opts.workers, "workers", opts.workers, "批量转换并发数，默认 4")
-	flags.IntVar(&opts.externalWorkers, "external-workers", opts.externalWorkers, "外部工具（LibreOffice/Chrome/xpstopdf）批量转换并发数，默认 2")
+	flags.IntVar(&opts.externalWorkers, "external-workers", opts.externalWorkers, "外部工具批量转换并发数，默认 2")
 	flags.StringVar(&opts.soffice, "soffice", "", "LibreOffice 可执行文件路径；缺省按 OFD_SOFFICE、PATH 和常见安装路径查找")
 	flags.StringVar(&opts.xpstopdf, "xpstopdf", "", "xpstopdf 可执行文件路径；缺省按 OFD_XPSTOPDF 和 PATH 查找")
-	flags.IntVar(&opts.officeTimeout, "office-timeout", 0, "Office/HTML/EML/SVG/XPS 转换超时秒数；0 表示默认 120 秒")
+	flags.IntVar(&opts.officeTimeout, "office-timeout", 0, "外部工具转换超时秒数；0 表示默认 120 秒，配置后端可单独指定")
 	flags.StringVar(&opts.chrome, "chrome", "", "HTML/MHTML/EML/SVG 使用的 Chrome/Chromium 路径；缺省按 OFD_CHROME、PATH 和常见安装路径查找")
-	flags.StringVar(&opts.tempDir, "temp-dir", "", "外部工具（LibreOffice/Chrome/xpstopdf）临时文件目录；缺省使用系统临时目录")
+	flags.StringVar(&opts.tempDir, "temp-dir", "", "外部工具临时文件目录；缺省使用系统临时目录")
 	flags.StringVar(&opts.paper, "paper", "", "打印纸张尺寸: A4, A3, A5, Letter, Legal, B5, 16开；默认 A4（HTML/MHTML/EML/SVG/CSV/TSV）")
 	flags.BoolVar(&opts.landscape, "landscape", false, "横向打印，交换纸张宽高（HTML/MHTML/EML/SVG/CSV/TSV）")
 	flags.BoolVar(&opts.noPrintBackground, "no-print-background", false, "不打印背景颜色和图片（HTML/MHTML/EML）")
@@ -349,7 +356,7 @@ func (byteSizeValue) Type() string { return "bytes" }
 
 func normalizeConverterArgs(args []string) []string {
 	longFlags := map[string]bool{
-		"format": true, "from": true, "html-format": true, "no-html-text-layer": true, "input-dir": true, "output-dir": true,
+		"format": true, "from": true, "config": true, "html-format": true, "no-html-text-layer": true, "input-dir": true, "output-dir": true,
 		"output": true,
 		"dpi":    true, "page": true, "bg": true, "dir": true, "workers": true,
 		"raster-backend":           true,
@@ -402,6 +409,13 @@ func run(opts *options) error {
 	if _, err := opts.pdfImportOptions().Normalize(); err != nil {
 		return usageError(err)
 	}
+	if opts.configFile != "" {
+		config, err := external.LoadConfig(opts.configFile)
+		if err != nil {
+			return usageError(err)
+		}
+		opts.externalPDF = config
+	}
 	if opts.inputDir != "" || opts.outputDir != "" {
 		return runBatch(opts)
 	}
@@ -413,11 +427,19 @@ func (opts *options) pdfLimits() converter.PDFImportLimits {
 }
 
 func (opts *options) pdfImportOptions() converter.PDFImportOptions {
+	diagnostics := opts.diagnosticsWriter
+	if diagnostics == nil {
+		diagnostics = os.Stderr
+	}
 	return converter.PDFImportOptions{
 		SaveRepairedFonts: opts.pdfSaveRepairedFonts,
 		Limits:            opts.pdfLimits(),
+		Strict:            opts.pdfStrict,
 		ImageMode:         converter.PDFImageMode(opts.pdfImageMode),
 		JPEGQuality:       opts.pdfJPEGQuality,
+		OnDiagnostic: func(d converter.PDFImportDiagnostic) {
+			_, _ = fmt.Fprintf(diagnostics, "PDF 导入警告 [%s] %s 第 %d 页，对象 %d/%d，资源 %q：%s\n", d.Code, opts.input, d.Page, d.Object, d.Generation, d.Resource, d.Message)
+		},
 	}
 }
 
@@ -427,12 +449,15 @@ func runSingle(opts *options) error {
 	if _, err := os.Stat(opts.input); err != nil {
 		return usageErrorf("输入文件: %w", err)
 	}
-	from := resolveInputFormat(opts)
 	format, err := resolveOutputFormat(opts)
 	if err != nil {
 		return usageError(err)
 	}
+	if opts.externalPDF.HasRoute(opts.from, opts.input, format) {
+		return convertExternalPDF(opts, format)
+	}
 	// 非 OFD 输入（如 PDF）先导入再导出，统一走 converter.Convert。
+	from := resolveInputFormat(opts)
 	if from != "ofd" {
 		return convertImported(opts, from, format)
 	}
@@ -540,7 +565,9 @@ func runBatch(opts *options) error {
 		return usageError(errors.New("批量输入目录和输出目录不能相同"))
 	}
 
-	inputs, err := collectBatchInputs(inputRoot, outputRoot, opts.recursive)
+	inputs, err := collectBatchInputs(inputRoot, outputRoot, opts.recursive, func(name string) bool {
+		return batchInputExtension(name) || opts.externalPDF.HasRoute("", name, format)
+	})
 	if err != nil {
 		return usageError(err)
 	}
@@ -579,9 +606,12 @@ func runBatch(opts *options) error {
 	}
 
 	workerCount := minInt(opts.workers, len(jobs))
-	// LibreOffice 每次启动都会拉起完整进程，代价高且不宜高并发。用独立信号量
-	// 限制同时进行的 Office 转换数量，普通输入不受影响。
+	// 外部转换进程共用并发限额，普通输入只受批量任务并发限制。
 	externalSemaphore := make(chan struct{}, minInt(opts.externalWorkers, len(jobs)))
+	ctx := opts.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	jobCh := make(chan batchJob)
 	resultCh := make(chan batchResult, len(jobs))
 	var workers sync.WaitGroup
@@ -590,27 +620,37 @@ func runBatch(opts *options) error {
 		go func() {
 			defer workers.Done()
 			for job := range jobCh {
+				if ctx.Err() != nil {
+					return
+				}
 				if err := os.MkdirAll(filepath.Dir(job.output), 0755); err != nil {
 					resultCh <- batchResult{job: job, err: err}
 					continue
 				}
 				jobOptions := *opts
+				jobOptions.ctx = ctx
 				jobOptions.input = job.input
 				jobOptions.output = job.output
 				jobOptions.format = format
-				release := acquireExternalSlot(&jobOptions, externalSemaphore)
-				err := runSingle(&jobOptions)
-				release()
+				err := runBatchJob(&jobOptions, externalSemaphore)
 				resultCh <- batchResult{job: job, err: err}
 			}
 		}()
 	}
+submit:
 	for _, job := range jobs {
-		jobCh <- job
+		select {
+		case <-ctx.Done():
+			break submit
+		case jobCh <- job:
+		}
 	}
 	close(jobCh)
 	workers.Wait()
 	close(resultCh)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	failed := preflightFailed
 	for result := range resultCh {
@@ -637,19 +677,24 @@ func batchError(total int, failed []batchResult, skipped int) error {
 	return errors.New(summary.String())
 }
 
-// acquireExternalSlot 对需要外部工具的输入获取并发槽位，返回释放函数；其他
-// 输入返回空操作。这样可以在不阻塞普通输入的前提下限制 LibreOffice/Chrome 并发数。
-func acquireExternalSlot(opts *options, semaphore chan struct{}) func() {
-	if !isExternalInput(opts) {
-		return func() {}
+func runBatchJob(opts *options, semaphore chan struct{}) error {
+	if isExternalInput(opts) {
+		select {
+		case <-opts.ctx.Done():
+			return opts.ctx.Err()
+		case semaphore <- struct{}{}:
+			defer func() { <-semaphore }()
+		}
 	}
-	semaphore <- struct{}{}
-	return func() { <-semaphore }
+	return runSingle(opts)
 }
 
-// isExternalInput 判断输入是否需要外部工具（Office 经 LibreOffice、HTML 经
-// Chrome、XPS 经 xpstopdf）。这些格式都注册了到 PDF 的直接转换器。
+// isExternalInput 判断本次转换是否使用配置后端或内置的外部工具。
 func isExternalInput(opts *options) bool {
+	format, err := resolveOutputFormat(opts)
+	if err == nil && opts.externalPDF.HasRoute(opts.from, opts.input, format) {
+		return true
+	}
 	from := resolveInputFormat(opts)
 	imp, ok := converter.ImporterByName(from)
 	if !ok {
@@ -664,7 +709,7 @@ func batchOutputExists(output string) bool {
 	return err == nil
 }
 
-func collectBatchInputs(inputRoot, outputRoot string, recursive bool) ([]string, error) {
+func collectBatchInputs(inputRoot, outputRoot string, recursive bool, acceptInput func(string) bool) ([]string, error) {
 	inputs := make([]string, 0)
 	err := filepath.WalkDir(inputRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -682,7 +727,7 @@ func collectBatchInputs(inputRoot, outputRoot string, recursive bool) ([]string,
 			}
 			return nil
 		}
-		if entry.Type().IsRegular() && batchInputExtension(entry.Name()) {
+		if entry.Type().IsRegular() && acceptInput(entry.Name()) {
 			absolute, err := filepath.Abs(path)
 			if err != nil {
 				return err
@@ -854,21 +899,9 @@ func convertImported(opts *options, from, to string) error {
 		fileOutput = &lazyFileWriter{path: ensureExtension(opts.output, to)}
 		output = fileOutput
 	}
-	var option []converter.Option
-	diagnostics := opts.diagnosticsWriter
-	if diagnostics == nil {
-		diagnostics = os.Stderr
+	option := []converter.Option{
+		converter.WithPDFImportOptions(opts.pdfImportOptions()),
 	}
-	option = append(option, converter.WithPDFImportOptions(converter.PDFImportOptions{
-		SaveRepairedFonts: opts.pdfSaveRepairedFonts,
-		Limits:            opts.pdfLimits(),
-		Strict:            opts.pdfStrict,
-		ImageMode:         converter.PDFImageMode(opts.pdfImageMode),
-		JPEGQuality:       opts.pdfJPEGQuality,
-		OnDiagnostic: func(d converter.PDFImportDiagnostic) {
-			_, _ = fmt.Fprintf(diagnostics, "PDF 导入警告 [%s] %s 第 %d 页，对象 %d/%d，资源 %q：%s\n", d.Code, opts.input, d.Page, d.Object, d.Generation, d.Resource, d.Message)
-		},
-	}))
 	if opts.page > 0 {
 		option = append(option, converter.Page(opts.page))
 	}

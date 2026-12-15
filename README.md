@@ -69,6 +69,9 @@ OFD 转 PDF 默认保留 OFD 内嵌字体，不嵌入系统或注册的回退字
 外部工具要求见 [运行依赖](docs/BUILDING.md#运行依赖)，PDF 图像与格式支持范围见
 [PDF 支持清单](docs/PDF-SUPPORT.md)。
 
+使用 `ofd-converter --config` 可以按扩展名接入生成 PDF 的程序或脚本，直接输出 PDF 或继续
+转换为 OFD。[外部命令配置及 Calibre、Word 示例](cmd/ofd-converter/README.md#配置外部命令生成-pdf-或-ofd)
+
 ### 创建与检查
 
 ```bash
@@ -189,7 +192,7 @@ func main() {
 |---|---|
 | 标准常量与 XML 声明模型 | [`pkg/spec`](https://pkg.go.dev/github.com/zc310/ofd/pkg/spec)、[公开范围与使用边界](docs/GO-API.md#标准数据模型) |
 | 转换与渲染 | [`pkg/converter`](https://pkg.go.dev/github.com/zc310/ofd/pkg/converter)、[可运行示例](pkg/converter/examples_test.go)、[PDF 与多页 PNG 并行选项](docs/GO-API.md) |
-| 导入 PDF、Markdown 等格式 | [按需注册导入器](docs/GO-API.md#导入其他格式)、[Markdown 排版与字体](pkg/converter/import/markdown/README.md) |
+| 导入 PDF、Markdown 等格式 | [按需注册导入器](docs/GO-API.md#导入其他格式)、[配置外部转换命令](docs/GO-API.md#接入外部-pdf-后端)、[Markdown 排版与字体](pkg/converter/import/markdown/README.md) |
 | 按页渲染、文字、搜索与导航 | [`pkg/reader`](https://pkg.go.dev/github.com/zc310/ofd/pkg/reader)、[接入示例](docs/GO-API.md#接入按页阅读接口) |
 | 创建 OFD 与流式写出 | [`pkg/creator` 库指南](pkg/creator/README.md) |
 | 自动排版、主题与提示框 | [`pkg/creator/flow` 流式创作](pkg/creator/flow/README.md) |

@@ -174,7 +174,7 @@ func WithXpstopdf(path string) Option {
 	}
 }
 
-// WithOfficeTimeout 设置外部工具（Office/HTML/EML/SVG/XPS）转换超时；0 使用默认值。
+// WithOfficeTimeout 设置外部工具转换超时；0 使用默认值。外部 PDF 后端可单独设置超时。
 func WithOfficeTimeout(timeout time.Duration) Option {
 	return func(c *Converter) {
 		c.officeTimeout = timeout
@@ -243,7 +243,7 @@ func WithChromeNoSandbox(enabled bool) Option {
 	}
 }
 
-// WithTempDir 设置外部工具（LibreOffice/Chrome）转换使用的临时文件根目录；
+// WithTempDir 设置外部转换工具使用的临时文件根目录；
 // 为空表示使用系统临时目录。目录不存在时会按需创建子目录。
 func WithTempDir(dir string) Option {
 	return func(c *Converter) {
@@ -251,7 +251,7 @@ func WithTempDir(dir string) Option {
 	}
 }
 
-// WithTempInputLimit 限制 Office、HTML/MHTML、XPS 的 []byte/io.Reader 临时输入字节数。
+// WithTempInputLimit 限制外部转换工具的 []byte/io.Reader 临时输入字节数。
 // 默认不限制；maxBytes 为 0 或负值时不限制。路径输入不受此选项影响。
 func WithTempInputLimit(maxBytes int64) Option {
 	return func(c *Converter) {

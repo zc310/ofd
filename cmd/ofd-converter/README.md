@@ -46,6 +46,7 @@ ofd-converter --help
 | `--pdf-lossy-images`   | OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 `75`），透明蒙版仍无损保存；默认关闭，不改变文字和矢量图形 |
 | `--pdf-embed-external-fonts` | OFD 转 PDF 时嵌入系统或注册的回退字体；默认关闭，OFD 内嵌字体仍会嵌入 |
 | `-from`                | 输入格式（可选）: `eml`, `svg`, `csv`, `tsv`, `png`, `jpg`, `tiff`, `pdf`, `xps`, `md`, `docx`, `doc`, `odt`, `rtf`, `wps`, `pptx`, `xlsx`, `mhtml`, `html` 等；缺省按输入文件扩展名推断 |
+| `--config`            | 加载 YAML 配置，按输入扩展名调用外部命令生成 PDF 或 OFD |
 | `-html-format`         | HTML 页面格式: `png`, `jpg`, `webp` 或 `svg`，默认 `png` |
 | `-dpi`                 | 输出分辨率 (1-1200)，默认 150                                                                                                                         |
 | `-png-compression-level` | PNG 无损压缩级别 `1-9`；`1` 优先速度，`9` 优先压缩率，默认 `0` 使用编码器的默认级别 |
@@ -60,12 +61,12 @@ ofd-converter --help
 | `-csv-font`            | CSV/TSV 嵌入字体文件（TTF/OTF/TTC）；默认使用内置或系统中文字体 |
 | `-dir`                 | 不压缩，将多页图片直接保存到输出目录下的多个文件                                                                                                      |
 | `-workers`             | 批量转换并发数，默认 `4`                                                                                                                              |
-| `-external-workers`    | 外部工具（LibreOffice/Chrome/xpstopdf）批量转换并发数，默认 `2`                                                                                      |
+| `-external-workers`    | 外部工具批量转换并发数，默认 `2` |
 | `-soffice`             | LibreOffice 可执行文件路径；缺省按 `OFD_SOFFICE`、`PATH` 和常见安装路径查找；仅 Office 文档输入使用                                                   |
 | `-xpstopdf`            | `xpstopdf` 可执行文件路径；缺省按 `OFD_XPSTOPDF`、`PATH` 查找；仅 XPS 输入使用                                                                       |
 | `-chrome`              | Chrome/Chromium 可执行文件路径；缺省按 `OFD_CHROME`、`PATH` 查找，其余常见安装目录由 chromedp 处理；HTML/MHTML/EML/SVG 输入使用 |
-| `-temp-dir`            | 外部工具（LibreOffice/Chrome/xpstopdf）临时文件目录；缺省使用系统临时目录                                                                            |
-| `-office-timeout`      | Office/HTML/EML/SVG/XPS 转换超时秒数；`0` 表示默认 120 秒 |
+| `-temp-dir`            | 外部工具临时文件目录，缺省使用系统临时目录 |
+| `-office-timeout`      | 外部工具转换超时秒数，`0` 使用默认 120 秒，配置后端可单独指定 |
 | `-paper`               | 打印纸张尺寸: `A4`, `A3`, `A5`, `Letter`, `Legal`, `B5`, `16开`；HTML/MHTML/EML/SVG、CSV/TSV 输入生效，默认 `A4` |
 | `-landscape`           | 横向打印，交换纸张宽高；HTML/MHTML/EML/SVG、CSV/TSV 输入生效，可与 `-paper` 配合使用 |
 | `-no-print-background` | 不打印背景颜色和图片；HTML/MHTML/EML 输入生效，不改变 SVG 图形本身的填充 |
@@ -167,8 +168,9 @@ Go 调用：`converter.Encode(ctx, "tex", input, output, converter.Page(2), conv
 | `-allow-remote`                                                         | HTML/MHTML/EML → PDF/OFD、Markdown → OFD | 允许外部资源；EML 仅放行正文 HTTP(S) 图片，Markdown 仅允许公网 HTTP(S) 图片 |
 | `-soffice`                                                               | Office 文档 → PDF/OFD             | 仅影响 LibreOffice 调用                              |
 | `-xpstopdf`                                                              | XPS → PDF/OFD                     | 仅影响 xpstopdf 调用                                |
-| `-office-timeout`                                                        | Office、HTML/MHTML/EML/SVG、XPS → PDF/OFD | 单次转换超时秒数，默认 120 |
-| `-temp-dir`                                                              | Office/HTML/MHTML/EML/SVG/XPS 输入 | 外部工具临时目录 |
+| `--config`                                                               | 配置的源格式 → PDF/OFD            | 新增输入扩展名或为已有格式指定外部命令 |
+| `-office-timeout`                                                        | 使用外部工具的转换                | 超时秒数，默认 120。配置的 `timeout` 优先 |
+| `-temp-dir`                                                              | 使用外部工具的转换                | 临时文件根目录 |
 | `-page`                                                                  | OFD → PDF/PS/TeX/txt/md/图片等        | 选择要转换的页面                                     |
 | `-md-tables`                                                             | OFD → Markdown                    | 识别无边框表格并输出 GFM 表格，默认关闭              |
 | `-no-html-text-layer`                                                    | OFD → HTML                        | 关闭透明文字层                                       |
@@ -179,7 +181,7 @@ Go 调用：`converter.Encode(ctx, "tex", input, output, converter.Page(2), conv
 | `-raster-backend`                                                        | OFD → PNG/JPG/WebP                | 选择页面栅格化后端                                  |
 | `-png-compression-level`                                                 | OFD → PNG                         | 调整 PNG 编码速度与体积，像素保持无损；单页、目录、ZIP 和批量输出均生效 |
 | `-ocr`、`-ocr-language`                                                  | 图片 → OFD                        | 启用 OCR 文字层并选择 Tesseract 语言                 |
-| `-pdf-strict`、`-pdf-save-repaired-fonts`、`-pdf-image-*`、`-pdf-max-*` | PDF 导入，以及 Office/HTML/EML/SVG/XPS → OFD 的 PDF 阶段 | 每次转换独立计数；这些格式直接输出 PDF 时不生效 |
+| `-pdf-strict`、`-pdf-save-repaired-fonts`、`-pdf-image-*`、`-pdf-max-*` | PDF 导入及经外部工具生成 PDF 后导入 OFD | 每次转换独立计数。配置后端直接输出 PDF 时也应用文件大小与结构校验相关的预算 |
 | `-html-format`                                                           | OFD → HTML                        | 选择内嵌 `png`/`jpg`/`webp`/`svg`                    |
 
 需要注意：
@@ -207,6 +209,7 @@ OFD导出默认按所选页面所属文档体检查 `Export` 和访问有效期�
 按 `1` 汇总，不会因为参数分层被记成 `2`。
 
 PDF 预算参数的负值或超出允许范围返回 `2`；文档超过预算、严格模式遇到诊断返回 `1`。
+外部转换配置无法读取或内容无效时返回 `2`。命令无法执行、超时或产物验证失败时返回 `1`。
 
 ### 加密文档
 
@@ -351,6 +354,54 @@ ofd-converter --soffice /opt/libreoffice/program/soffice --office-timeout 300 re
 ```
 
 批量转换 Office 文档或 HTML/MHTML 时通过 `-external-workers`（默认 2）限制同时运行的 LibreOffice/Chrome 进程数，普通输入仍使用 `-workers`。
+
+### 配置外部命令生成 PDF 或 OFD
+
+通过 `--config` 加载本地 YAML 文件。`routes` 将扩展名指向 `providers` 中的命令。
+例如，可用 Calibre 的 `ebook-convert` 接入 EPUB，在安装了 Microsoft Word 的 Windows
+工作站上使用 JScript 导出 DOC 和 DOCX。将脚本保存到配置所指的位置。
+[word-to-pdf.js](examples/word-to-pdf.js)
+
+```yaml
+providers:
+  calibre:
+    command: ebook-convert
+    args: ['{input}', '{output}']
+  msword:
+    command: cscript.exe
+    args: ['//nologo', 'C:\ofd-tools\word-to-pdf.js', '{input}', '{output}']
+    timeout: 120s
+    max_concurrency: 1
+
+routes:
+  .epub: calibre
+  .doc: msword
+  .docx: msword
+```
+
+```sh
+ofd-converter --config converters.yaml book.epub book.pdf
+ofd-converter --config converters.yaml book.epub book.ofd
+ofd-converter --config converters.yaml report.docx report.ofd
+ofd-converter --config converters.yaml --input-dir ./docs --output-dir ./ofd --format ofd
+```
+
+- 路由用于 PDF 和 OFD 目标，优先使用显式的 `--from`，缺省按文件的最后一个后缀匹配，
+  大小写不敏感。未匹配时由内置转换器处理。`.pdf` 和 `.ofd` 是保留的输入格式。
+- `command` 可用 `PATH` 中的程序名、绝对路径或相对于启动 CLI 目录的路径（如 `./convert`）。
+  `args` 是参数数组，必须包含 `{input}` 和 `{output}`。程序直接接收替换后的参数，
+  可写成 `--source={input}` 等形式。脚本和其他附加文件可用绝对路径。
+- 每次运行使用独立临时工作目录。`{input}` 是源文件的绝对路径，工具可按源文件位置查找
+  相邻资源。以只读方式打开源文件，向 `{output}` 指定的临时路径写入 PDF，写完后以 `0`
+  退出。PDF 目标校验后原样输出，OFD 目标沿用 `--pdf-*` 导入选项。写文件时在转换成功后
+  替换目标文件，命令及导入诊断通过标准错误报告。
+- `timeout` 使用 `120s`、`2m` 等时长，缺省继承 `--office-timeout`。`max_concurrency`
+  限制同一后端同时运行的命令数，`0` 或省略表示只受批量 `--external-workers` 的限制。
+  命中后端后，命令失败会报告该后端和错误。
+
+外部命令以 `ofd-converter` 的运行账户执行，请使用受信任的配置和脚本。
+Word 示例以当前 Windows 用户身份启动 Word，正常结束时关闭文档和 Word。
+无人值守环境的适用范围见[微软 Office 自动化说明](https://learn.microsoft.com/office/client-developer/integration/considerations-unattended-automation-office-microsoft-365-for-unattended-rpa)。
 
 ### XPS 转 OFD / PDF
 
@@ -515,7 +566,9 @@ TIFF 输出为单个 TIFF 文件；多页 OFD 会写成多页 TIFF，支持 `.ti
 
 ### 批量转换
 
-批量模式递归查找输入目录下扩展名为 `.ofd` 的普通文件，以及所有已注册导入器的输入文件（PDF、Markdown、Office 文档等），扩展名大小写不敏感。文本、Markdown、HTML、PDF、OFD 和 TIFF 每个输入生成一个文件，并保留输入目录的相对路径；PNG/JPEG/WebP/SVG 等逐页图像格式每个输入使用独立目录保存页面图像：
+批量模式递归查找输入目录中的 `.ofd` 和已注册导入格式。PDF 或 OFD 目标也会查找
+`--config` 中配置的扩展名。扩展名大小写不敏感。文档输出保留输入目录的相对路径，
+PNG/JPEG/WebP/SVG 等逐页图像格式每个输入使用独立目录保存页面图像。
 
 ```bash
 # 默认使用 4 个并发任务，递归转换为 PDF

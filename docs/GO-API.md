@@ -155,10 +155,36 @@ err := converter.Convert(ctx, "md", "ofd", "input.md", output)
 
 运行依赖见 [构建指南](BUILDING.md#运行依赖)。
 
+### 接入外部 PDF 后端
+
+使用 `pkg/converter/import/external` 读取与 CLI 相同的 YAML 配置。将
+`converter.WithExternalPDFRoutes(config.Route)` 传给 `Convert` 后，匹配的输入会先由
+配置中的命令生成 PDF，再按目标格式输出 PDF 或 OFD。
+[配置与命令约定](../cmd/ofd-converter/README.md#配置外部命令生成-pdf-或-ofd)
+
+```go
+import (
+	"github.com/zc310/ofd/pkg/converter"
+	"github.com/zc310/ofd/pkg/converter/import/external"
+)
+
+// 在转换入口加载一次配置，供同一批任务复用。
+config, err := external.LoadConfig("converters.yaml")
+if err != nil {
+	return err
+}
+return converter.Convert(ctx, "", "ofd", "book.epub", output,
+	converter.WithExternalPDFRoutes(config.Route))
+```
+
+`[]byte` / `io.Reader` 输入需指定 `from`，例如 `epub`，由转换器按对应后缀写入临时文件。
+可使用 `WithTempDir`、`WithTempInputLimit` 和 `WithOfficeTimeout` 控制外部命令的转换环境。
+并发调用共享同一份已加载配置时，指向同一后端的路由共享 `max_concurrency` 限额。
+
 ### PDF 导入预算与字体
 
 `WithPDFImportOptions` 配置资源预算、同步 `OnDiagnostic` 回调和 `Strict` 模式；
-这些设置也作用于 Office/HTML/XPS 转 OFD 的 PDF 阶段。
+这些设置也作用于经外部工具生成 PDF 后导入 OFD 的步骤。
 默认值、错误判断和示例见 [PDF 资源预算与诊断](PDF-SUPPORT.md#资源预算与诊断)。
 
 PDF 导入默认保存解码后的原始内嵌字体程序；`PDFImportOptions{SaveRepairedFonts: true}`

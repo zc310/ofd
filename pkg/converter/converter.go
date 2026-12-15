@@ -25,6 +25,7 @@ type Converter struct {
 	// inputPassword 是加密输入文档（目前只有 PDF）的打开口令，空表示未提供。
 	inputPassword         string
 	pdfImportOptions      PDFImportOptions
+	externalPDFRoute      func(from, filename, to string) ExternalPDFRoute
 	csvImportOptions      CSVImportOptions
 	rasterBackend         string // 非空时 PNG/JPG/WebP 走指定栅格后端
 	pngCompressionLevel   int
@@ -240,7 +241,7 @@ func (c *Converter) NoSandbox() bool {
 	return c.noSandbox
 }
 
-// TempDir 返回外部工具（LibreOffice/Chrome）转换使用的临时文件根目录；
+// TempDir 返回外部转换工具使用的临时文件根目录；
 // 为空表示使用系统临时目录。
 func (c *Converter) TempDir() string {
 	if c == nil {
@@ -249,7 +250,7 @@ func (c *Converter) TempDir() string {
 	return c.tempDir
 }
 
-// TempInputLimit 返回 Office、HTML/MHTML、XPS 非路径输入的临时文件大小上限；0 表示不限制。
+// TempInputLimit 返回非路径输入的临时文件大小上限；0 表示不限制。
 func (c *Converter) TempInputLimit() int64 {
 	if c == nil {
 		return 0

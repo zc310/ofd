@@ -276,6 +276,7 @@ func ImportFormats() []string {
 // （OFD→X）；两者都不是时先导入为 OFD 再导出。
 // input 支持路径、[]byte 和 io.Reader；内容识别使用已注册导入器的 Sniffer。
 // Reader 的探测字节会保留给转换器；ZIP 输入需读完以检查中央目录中的 OFD.xml。
+// WithExternalPDFRoutes 可在内置分发前选择外部程序生成 PDF 或 OFD。
 func Convert(ctx context.Context, from, to string, input any, output io.Writer, opts ...Option) (err error) {
 	conv := newConverter(ctx, opts...)
 	defer func() { err = conv.resultError(err) }()
@@ -286,6 +287,15 @@ func Convert(ctx context.Context, from, to string, input any, output io.Writer, 
 	to = normalizeFormatName(to)
 	if to == "" {
 		return errors.New("未指定输出格式")
+	}
+	if conv.externalPDFRoute != nil && (to == "pdf" || to == "ofd") {
+		filename, _ := input.(string)
+		if route := conv.externalPDFRoute(from, filename, to); route != nil {
+			if output == nil {
+				return errExternalPDFOutputMissing
+			}
+			return route(input, contextio.Writer(conv.Context(), output), conv) //nolint:contextcheck // 使用 Converter 保存的调用方上下文。
+		}
 	}
 	from = normalizeFormatName(from)
 	if from == "" {

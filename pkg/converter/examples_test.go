@@ -13,6 +13,7 @@ import (
 	"github.com/zc310/ofd/pkg/converter"
 	_ "github.com/zc310/ofd/pkg/converter/import/csv"
 	_ "github.com/zc310/ofd/pkg/converter/import/eml"
+	"github.com/zc310/ofd/pkg/converter/import/external"
 	_ "github.com/zc310/ofd/pkg/converter/import/html"
 	_ "github.com/zc310/ofd/pkg/converter/import/markdown"
 	pdfimport "github.com/zc310/ofd/pkg/converter/import/pdf"
@@ -40,6 +41,22 @@ func ExampleWithTempInputLimit() {
 		[]byte("input exceeds limit"), io.Discard, converter.WithTempInputLimit(4))
 	fmt.Println(err != nil)
 	// Output: true
+}
+
+//nolint:testableexamples // 示例需要调用方提供配置和安装实际外部工具，仅编译检查。
+func ExampleWithExternalPDFRoutes() {
+	config, err := external.LoadConfig("converters.yaml")
+	if err != nil {
+		panic(err)
+	}
+	// 假设配置将 .epub 映射到 Calibre。在内存中接收生成的 OFD。
+	var output bytes.Buffer
+	err = converter.Convert(context.Background(), "", "ofd", "book.epub", &output,
+		converter.WithExternalPDFRoutes(config.Route))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(bytes.HasPrefix(output.Bytes(), []byte("PK")))
 }
 
 type exampleBufferWriteCloser struct {

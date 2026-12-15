@@ -270,7 +270,7 @@ func TestCollectBatchInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	inputs, err := collectBatchInputs(root, output, true)
+	inputs, err := collectBatchInputs(root, output, true, batchInputExtension)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestCollectBatchInputs(t *testing.T) {
 		t.Fatalf("inputs = %v", inputs)
 	}
 
-	inputs, err = collectBatchInputs(root, output, false)
+	inputs, err = collectBatchInputs(root, output, false, batchInputExtension)
 	if err != nil {
 		t.Fatal(err)
 	}
