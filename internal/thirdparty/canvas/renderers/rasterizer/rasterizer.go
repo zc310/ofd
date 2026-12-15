@@ -6,7 +6,7 @@ import (
 	"math"
 
 	"github.com/srwiley/rasterx"
-	"github.com/srwiley/scanx"
+	"github.com/zc310/ofd/internal/thirdparty/scanx"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/math/f64"
 

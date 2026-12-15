@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"image/draw"
 
-	"github.com/srwiley/scanx"
 	canvasimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
+	"github.com/zc310/ofd/internal/thirdparty/scanx"
 )
 
 type imageCoverageSpanner struct {

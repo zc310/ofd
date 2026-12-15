@@ -33,6 +33,14 @@ Upstream base revision: 88a7f6b5691888bf23e957963fc9e49ff39dc16d
 Adapted for OFD; see internal/thirdparty/font/README.ofd.md for local modifications.
 No font files or upstream test assets are bundled.
 
+### scanx（OFD 内置源码副本）
+License: FreeType License OR GPL-2.0-or-later
+Original source: https://github.com/srwiley/scanx
+Upstream version: v0.0.0-20190309010443-e94503791388
+The upstream module ships no LICENSE file; the declaration is in the scan.go file header.
+Adapted for OFD; see internal/thirdparty/scanx/README.ofd.md for local modifications.
+No upstream test data is bundled.
+
 ## Direct Dependencies
 
 ### gioui.org v0.10.4-0.20261119190453-13b373adddb7

@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/srwiley/scanx"
+	"github.com/zc310/ofd/internal/thirdparty/scanx"
 )
 
 func TestTransformedScanMatchesCopiedPathWithoutMutation(t *testing.T) {

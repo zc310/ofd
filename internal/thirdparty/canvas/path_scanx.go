@@ -1,7 +1,7 @@
 package canvas
 
 import (
-	"github.com/srwiley/scanx"
+	"github.com/zc310/ofd/internal/thirdparty/scanx"
 )
 
 // ToScanxScanner rasterizes the path to *scanx.Scanner using the given rasterizer, height, and resolution.

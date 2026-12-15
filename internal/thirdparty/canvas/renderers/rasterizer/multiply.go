@@ -5,9 +5,9 @@ import (
 	"image/draw"
 
 	"github.com/srwiley/rasterx"
-	"github.com/srwiley/scanx"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
+	"github.com/zc310/ofd/internal/thirdparty/scanx"
 )
 
 // RenderCanvasMultiply 直接将矢量印章的覆盖率叠底到目标，不分配离屏位图。
