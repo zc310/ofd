@@ -41,6 +41,7 @@ func replacedGlyphs(requested map[uint32]uint16) map[uint16]struct{} {
 func TestOrderedCmapOverlayMatchesOriginalAliasAndAddressRules(t *testing.T) {
 	base := map[uint32]uint16{
 		0: 1, 'A': 1, 'B': 1, 'C': 2, '文': 3, 0x1f600: 4,
+		'甲': 63, '乙': 64, '丙': 65535,
 		uint32(GlyphRune(1)): 1, uint32(GlyphRune(2)): 7,
 	}
 	repairer := &Repairer{characters: base}
@@ -48,6 +49,7 @@ func TestOrderedCmapOverlayMatchesOriginalAliasAndAddressRules(t *testing.T) {
 	for _, requested := range []map[uint32]uint16{
 		{}, {'A': 2}, {'X': 1}, {'文': 2, uint32(GlyphRune(2)): 4},
 		{'A': 2, 'B': 1, 0x1f600: 3}, {uint32(GlyphRune(1)): 3, '新': 7},
+		{'丁': 63, '戊': 64, '己': 65535},
 	} {
 		want := replaceCharacters(nil, referenceOverlay(base, requested))
 		got := encodeCharacterGroups(nil, repairer.overlayCharacterGroups(maps.Clone(requested), replacedGlyphs(requested)))

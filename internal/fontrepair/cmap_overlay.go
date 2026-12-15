@@ -83,7 +83,10 @@ func (r *Repairer) overlayCharacterGroups(requested map[uint32]uint16, replaced 
 			r.ordered = sortedMappings(r.characters)
 		}
 	})
+	// GID 是 uint16；位图避免合并大型字符表时对每个字形做 map 查询。
+	var replacedBits [1024]uint64
 	for glyph := range replaced {
+		replacedBits[glyph/64] |= uint64(1) << (glyph % 64)
 		address := uint32(GlyphRune(glyph))
 		if r.characterGlyph(address) != 0 {
 			continue
@@ -107,7 +110,7 @@ func (r *Repairer) overlayCharacterGroups(requested map[uint32]uint16, replaced 
 			continue
 		}
 		if base.code < 0xf0000 {
-			if _, remove := replaced[base.glyph]; remove {
+			if replacedBits[base.glyph/64]&(uint64(1)<<(base.glyph%64)) != 0 {
 				continue
 			}
 		}
