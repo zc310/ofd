@@ -1,6 +1,6 @@
 # 第三方许可清单
 
-本清单依据当前 `go.mod` 的 `require` 块重新整理：直接依赖 55 个、间接依赖 44 个。
+本清单依据当前 `go.mod` 的 `require` 块重新整理：直接依赖 61 个、间接依赖 42 个。
 版本取自 `go.mod`，许可依据各模块在该版本下随源码分发的 LICENSE、COPYING、NOTICE
 及源码文件头；未收录仅由依赖的测试或工具链引入、未列入 `go.mod` 的模块。
 内置源码副本和随包嵌入的数据单独列出，完整许可文本随对应目录保存。
@@ -55,15 +55,23 @@ Source: https://gioui.org/x
 License: BSD-3-Clause
 Source: https://git.wow.st/gmp/jni
 
+### github.com/BurntSushi/xgbutil v0.0.0-20190907113008-ad855c713046
+License: WTFPL-2.0
+Source: https://github.com/BurntSushi/xgbutil
+
 ### github.com/ByteArena/poly2tri-go v0.0.0-20170716161910-d102ad91854f
 License: BSD-3-Clause
 Source: https://github.com/ByteArena/poly2tri-go
 
-### github.com/Cyenoch/mygoicons v0.4.0
+### github.com/Cyenoch/mygoicons v0.5.0
 License: MIT（项目代码）；ISC 与 MIT（Lucide/Feather 图标）
 Source: https://github.com/Cyenoch/mygoicons
 
-### github.com/alecthomas/chroma/v3 v3.0.0-alpha.6
+### github.com/SeriousBug/webp-go-pure v1.2.0
+License: MIT
+Source: https://github.com/SeriousBug/webp-go-pure
+
+### github.com/alecthomas/chroma/v3 v3.1.1
 License: MIT
 Source: https://github.com/alecthomas/chroma
 
@@ -83,11 +91,11 @@ Source: https://github.com/benoitkugler/textlayout
 License: LGPL-2.1
 Source: https://github.com/benoitkugler/textprocessing
 
-### github.com/chromedp/cdproto v0.160.7
+### github.com/chromedp/cdproto v0.161.8
 License: MIT
 Source: https://github.com/chromedp/cdproto
 
-### github.com/chromedp/chromedp v0.24.0
+### github.com/chromedp/chromedp v0.24.8
 License: MIT
 Source: https://github.com/chromedp/chromedp
 
@@ -99,15 +107,15 @@ Source: https://github.com/dkrisman/gobig2
 License: Apache-2.0
 Source: https://github.com/ebitengine/purego
 
-### github.com/egoist/mygo v0.11.1
+### github.com/egoist/mygo v1.0.0-beta.13
 License: MIT
 Source: https://github.com/egoist/mygo
 
-### github.com/emmansun/gmsm v0.45.4
+### github.com/emmansun/gmsm v0.45.5
 License: MIT
 Source: https://github.com/emmansun/gmsm
 
-### github.com/go-text/typesetting v0.3.5
+### github.com/go-text/typesetting v0.3.6-0.20261212171048-72a3276dd134
 License: Unlicense OR BSD-3-Clause
 Source: https://github.com/go-text/typesetting
 
@@ -139,9 +147,13 @@ Source: https://github.com/hhrutter/tiff
 License: ISC
 Source: https://github.com/jlaffaye/ftp
 
-### github.com/klauspost/compress v1.20.5
+### github.com/klauspost/compress v1.21.0
 License: BSD-3-Clause（gzhttp 子包为 Apache-2.0）
 Source: https://github.com/klauspost/compress
+
+### github.com/klippa-app/go-pdfium v1.21.6
+License: MIT
+Source: https://github.com/klippa-app/go-pdfium
 
 ### github.com/knroy/go-xml/v2 v2.3.1
 License: MIT
@@ -171,7 +183,7 @@ Source: https://github.com/nicksnyder/go-i18n
 License: Apache-2.0
 Source: https://github.com/pdfcpu/pdfcpu
 
-### github.com/pkg/sftp v1.13.12
+### github.com/pkg/sftp v1.13.13
 License: BSD-2-Clause
 Source: https://github.com/pkg/sftp
 
@@ -187,13 +199,9 @@ Source: https://github.com/spf13/cobra
 License: BSD-3-Clause
 Source: https://github.com/spf13/pflag
 
-### github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
+### github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
 License: BSD-3-Clause
 Source: https://github.com/srwiley/rasterx
-
-### github.com/srwiley/scanx v0.0.0-20190309010443-e94503791388
-License: FreeType License OR GPL-2.0-or-later（模块未附 LICENSE，依据 scan.go 文件头）
-Source: https://github.com/srwiley/scanx
 
 ### github.com/stretchr/testify v1.12.1
 License: MIT
@@ -219,11 +227,19 @@ Source: https://github.com/tdewolff/parse
 License: MIT
 Source: https://github.com/tdewolff/test
 
+### github.com/tetratelabs/wazero v1.12.0
+License: Apache-2.0
+Source: https://github.com/tetratelabs/wazero
+
+### github.com/valyala/bytebufferpool v1.0.0
+License: MIT
+Source: https://github.com/valyala/bytebufferpool
+
 ### github.com/wailsapp/wails/v3 v3.1.0
 License: MIT
 Source: https://github.com/wailsapp/wails
 
-### github.com/woozymasta/png v1.2.0
+### github.com/woozymasta/png v1.3.0
 License: BSD-3-Clause
 Source: https://github.com/woozymasta/png
 
@@ -231,11 +247,11 @@ Source: https://github.com/woozymasta/png
 License: BSD-3-Clause
 Source: https://github.com/xuri/excelize
 
-### github.com/yuin/goldmark/v2 v2.1.16
+### github.com/yuin/goldmark/v2 v2.1.17
 License: MIT
 Source: https://github.com/yuin/goldmark
 
-### go.etcd.io/bbolt v1.5.0
+### go.etcd.io/bbolt v1.5.1
 License: MIT
 Source: https://github.com/etcd-io/bbolt
 
@@ -243,27 +259,27 @@ Source: https://github.com/etcd-io/bbolt
 License: MIT（libyaml 派生文件）与 Apache-2.0（其余文件）混合
 Source: https://github.com/go-yaml/yaml
 
-### golang.org/x/crypto v0.59.0
+### golang.org/x/crypto v0.61.0
 License: BSD-3-Clause
 Source: https://github.com/golang/crypto
 
-### golang.org/x/exp/shiny v0.0.0-20261120182113-8801fbdfac81
+### golang.org/x/exp/shiny v0.0.0-20261214193729-c46b427933ef
 License: BSD-3-Clause
 Source: https://github.com/golang/exp
 
-### golang.org/x/image v0.48.0
+### golang.org/x/image v0.49.0
 License: BSD-3-Clause
 Source: https://github.com/golang/image
 
-### golang.org/x/net v0.63.0
+### golang.org/x/net v0.65.0
 License: BSD-3-Clause
 Source: https://github.com/golang/net
 
-### golang.org/x/sys v0.50.0
+### golang.org/x/sys v0.51.0
 License: BSD-3-Clause
 Source: https://github.com/golang/sys
 
-### golang.org/x/text v0.44.0
+### golang.org/x/text v0.45.0
 License: BSD-3-Clause
 Source: https://github.com/golang/text
 
@@ -293,10 +309,6 @@ Source: https://github.com/BurntSushi/graphics-go
 License: BSD-3-Clause
 Source: https://github.com/BurntSushi/xgb
 
-### github.com/BurntSushi/xgbutil v0.0.0-20190907113008-ad855c713046
-License: WTFPL-2.0
-Source: https://github.com/BurntSushi/xgbutil
-
 ### github.com/akavel/rsrc v0.10.2
 License: MIT
 Source: https://github.com/akavel/rsrc
@@ -304,6 +316,10 @@ Source: https://github.com/akavel/rsrc
 ### github.com/cespare/xxhash/v2 v2.3.0
 License: MIT
 Source: https://github.com/cespare/xxhash
+
+### github.com/cloudflare/circl v1.6.5
+License: BSD-3-Clause
+Source: https://github.com/cloudflare/circl
 
 ### github.com/clipperhouse/uax29/v2 v2.7.0
 License: MIT
@@ -317,7 +333,7 @@ Source: https://github.com/coder/websocket
 License: MIT
 Source: https://github.com/dchest/jsmin
 
-### github.com/dlclark/regexp2/v2 v2.13.0
+### github.com/dlclark/regexp2/v2 v2.14.0
 License: MIT
 Source: https://github.com/dlclark/regexp2
 
@@ -344,6 +360,10 @@ Source: https://github.com/google/uuid
 ### github.com/inconshreveable/mousetrap v1.1.0
 License: Apache-2.0
 Source: https://github.com/inconshreveable/mousetrap
+
+### github.com/jolestar/go-commons-pool/v2 v2.1.2
+License: Apache-2.0
+Source: https://github.com/jolestar/go-commons-pool
 
 ### github.com/josephspurrier/goversioninfo v1.7.0
 License: MIT
@@ -385,11 +405,11 @@ Source: https://github.com/minio/md5-simd
 License: MIT
 Source: https://github.com/philhofer/fwd
 
-### github.com/randall77/makefat v0.0.0-20260406194835-1b91746796b7
+### github.com/randall77/makefat v0.0.0-20261123224909-984af5037a54
 License: Unlicense
 Source: https://github.com/randall77/makefat
 
-### github.com/richardlehane/mscfb v1.0.9
+### github.com/richardlehane/mscfb v1.0.10
 License: Apache-2.0
 Source: https://github.com/richardlehane/mscfb
 
@@ -404,14 +424,6 @@ Source: https://github.com/rs/xid
 ### github.com/rwcarlsen/goexif v0.0.0-20190401172101-9e8deecbddbd
 License: BSD-2-Clause
 Source: https://github.com/rwcarlsen/goexif
-
-### github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
-License: BSD-3-Clause
-Source: https://github.com/srwiley/oksvg
-
-### github.com/srwiley/scanFT v0.0.0-20220128184157-0d1ee492111f
-License: BSD-3-Clause
-Source: https://github.com/srwiley/scanFT
 
 ### github.com/tiendc/go-deepcopy v1.7.2
 License: MIT
@@ -433,7 +445,7 @@ Source: https://github.com/xuri/efp
 License: BSD-3-Clause
 Source: https://github.com/xuri/nfp
 
-### github.com/zeebo/xxh3 v1.1.0
+### github.com/zeebo/xxh3 v1.2.0
 License: BSD-2-Clause
 Source: https://github.com/zeebo/xxh3
 
@@ -441,7 +453,7 @@ Source: https://github.com/zeebo/xxh3
 License: MIT（libyaml 派生文件）与 Apache-2.0（其余文件）混合
 Source: https://github.com/go-yaml/yaml
 
-### golang.org/x/term v0.48.0
+### golang.org/x/term v0.49.0
 License: BSD-3-Clause
 Source: https://github.com/golang/term
 
@@ -469,10 +481,10 @@ internal/pdf2ofd/cmaps/README.md and SHA256SUMS.
 
 - `github.com/benoitkugler/textprocessing` 使用 LGPL-2.1；分发包含该模块的产品时
   应遵守其完整条款，文本见模块 `LICENSE`。
-- `github.com/golang/freetype`、`github.com/BurntSushi/freetype-go` 与
-  `github.com/srwiley/scanx` 声明可在 FreeType License 与 GPL-2.0-or-later 之间择一。
-  `scanx` 的模块归档未包含 LICENSE 文件，其 FreeType/GPL 声明仅见于 `scan.go` 文件头，
-  再分发前建议向上游核实。
+- `github.com/golang/freetype`、`github.com/BurntSushi/freetype-go` 与内置的
+  `scanx` 副本声明可在 FreeType License 与 GPL-2.0-or-later 之间择一。
+  `scanx` 的上游归档未包含 LICENSE 文件，其 FreeType/GPL 声明仅见于 `scan.go`
+  文件头，再分发前建议向上游核实。
 - `go.yaml.in/yaml/v3`、`go.yaml.in/yaml/v4` 与 `github.com/klauspost/compress`
   包含按文件区分的许可：libyaml 派生文件或 gzhttp 子包适用不同条款，详见各模块的
   NOTICE 与子目录许可文件。

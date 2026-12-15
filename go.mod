@@ -6,19 +6,20 @@ require (
 	gioui.org v0.10.4-0.20261119190453-13b373adddb7
 	gioui.org/x v0.10.4-0.20261102211548-77d3e1d5b4e2
 	git.wow.st/gmp/jni v0.0.0-20260821030830-2b2c1e0034f1
+	github.com/BurntSushi/xgbutil v0.0.0-20190907113008-ad855c713046
 	github.com/ByteArena/poly2tri-go v0.0.0-20170716161910-d102ad91854f
-	github.com/Cyenoch/mygoicons v0.4.0
+	github.com/Cyenoch/mygoicons v0.5.0
 	github.com/SeriousBug/webp-go-pure v1.2.0
 	github.com/alecthomas/chroma/v3 v3.1.1
 	github.com/andybalholm/brotli v1.3.0
 	github.com/beevik/etree v1.8.1
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
-	github.com/chromedp/cdproto v0.161.7
+	github.com/chromedp/cdproto v0.161.8
 	github.com/chromedp/chromedp v0.24.8
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.12
+	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/emmansun/gmsm v0.45.5
 	github.com/go-text/typesetting v0.3.6-0.20261212171048-72a3276dd134
 	github.com/goccy/go-json v0.12.0
@@ -28,7 +29,7 @@ require (
 	github.com/hack-pad/safejs v0.1.1
 	github.com/hhrutter/tiff v1.0.8
 	github.com/jlaffaye/ftp v0.2.4
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/klippa-app/go-pdfium v1.21.6
 	github.com/knroy/go-xml/v2 v2.3.1
 	github.com/kovidgoyal/imaging v1.9.0
@@ -41,7 +42,6 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
-	github.com/srwiley/scanx v0.0.0-20190309010443-e94503791388
 	github.com/stretchr/testify v1.12.1
 	github.com/studio-b12/gowebdav v0.13.0
 	github.com/swaggo/files/v2 v2.0.2
@@ -57,7 +57,7 @@ require (
 	go.etcd.io/bbolt v1.5.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.61.0
-	golang.org/x/exp/shiny v0.0.0-20261211212107-2c960c75c82f
+	golang.org/x/exp/shiny v0.0.0-20261214193729-c46b427933ef
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
@@ -71,7 +71,6 @@ require (
 	github.com/BurntSushi/freetype-go v0.0.0-20160129220410-b763ddbfe298 // indirect
 	github.com/BurntSushi/graphics-go v0.0.0-20160129215708-b43f31a4a966 // indirect
 	github.com/BurntSushi/xgb v0.0.0-20210121224620-deaf085860bc // indirect
-	github.com/BurntSushi/xgbutil v0.0.0-20190907113008-ad855c713046 // indirect
 	github.com/akavel/rsrc v0.10.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
@@ -101,8 +100,6 @@ require (
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rs/xid v1.6.0 // indirect
 	github.com/rwcarlsen/goexif v0.0.0-20190401172101-9e8deecbddbd // indirect
-	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
-	github.com/srwiley/scanFT v0.0.0-20220128184157-0d1ee492111f // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/xdg-go/stringprep v1.0.4 // indirect
