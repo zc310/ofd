@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"strings"
 	"testing"
 
@@ -71,6 +72,58 @@ func TestSVGClippedImageUsesClipPath(t *testing.T) {
 	}
 	if !strings.Contains(s, `<image width="20" height="10"`) {
 		t.Fatalf("clipped SVG should retain the source image: %s", s)
+	}
+}
+
+func TestSVGReusesJPEGAcrossClippedAndOrdinaryImages(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 20, 10)), nil); err != nil {
+		t.Fatal(err)
+	}
+	first, err := cimage.NewJPEGImageFromBytes(encoded.Bytes(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := cimage.NewJPEGImageFromBytes(bytes.Clone(encoded.Bytes()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := renderSVG(func(ctx *canvas.Context) {
+		ctx.RenderImage(first, canvas.Identity.Translate(10, 20))
+		ctx.RenderClippedImage(first, canvas.Identity.Translate(30, 40), canvas.Rectangle(8, 10))
+		ctx.RenderImage(second, canvas.Identity.Translate(50, 60))
+	})
+	if strings.Count(output, "data:image/jpeg;base64,") != 1 || strings.Count(output, `<use `) != 3 {
+		t.Fatalf("JPEG 应只内嵌一次并被引用三次: %s", output)
+	}
+	if !strings.Contains(output, `clip-path="url(#clip0)"`) || !strings.Contains(output, `transform="`) {
+		t.Fatal("复用图片丢失裁剪或变换")
+	}
+}
+
+func TestSVGClippedPathPreservesTransformStrokeAndClipScope(t *testing.T) {
+	path := canvas.MustParseSVGPath("M0 0L10 10")
+	clip := canvas.Rectangle(5, 4)
+	matrix := canvas.Identity.Translate(2, 8).Rotate(15)
+	style := canvas.Style{
+		Stroke:      canvas.Paint{Color: color.RGBA{R: 255, A: 255}},
+		StrokeWidth: 2, StrokeCapper: canvas.RoundCap, StrokeJoiner: canvas.RoundJoin,
+	}
+	output := renderSVG(func(ctx *canvas.Context) {
+		ctx.RenderClippedPath(path, style, matrix, clip)
+		ctx.RenderPath(canvas.Rectangle(2, 2), canvas.DefaultStyle, canvas.Identity)
+	})
+	clipSVG := clip.Copy().Transform(canvas.Identity.Translate(0, 100).ReflectY().Mul(matrix)).ToSVG()
+	for _, fragment := range []string{`<path d="` + clipSVG + `"`, `clip-path="url(#clip0)"`, `stroke:#f00`, `stroke-linecap:round`} {
+		if !strings.Contains(output, fragment) {
+			t.Fatalf("SVG 裁剪路径缺少 %q: %s", fragment, output)
+		}
+	}
+	if strings.Index(output, `</g>`) > strings.LastIndex(output, `<path`) {
+		t.Fatal("裁剪范围影响了后续路径")
+	}
+	if !clip.Equals(canvas.Rectangle(5, 4)) || !path.Equals(canvas.MustParseSVGPath("M0 0L10 10")) {
+		t.Fatal("SVG 输出修改了共享路径")
 	}
 }
 

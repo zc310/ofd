@@ -98,6 +98,11 @@ func (r svgTextRenderer) RenderPath(path *canvas.Path, style canvas.Style, matri
 	r.SVG.RenderPath(path, style, matrix)
 }
 
+func (r svgTextRenderer) RenderClippedPath(path *canvas.Path, style canvas.Style, matrix canvas.Matrix, clip *canvas.Path) {
+	style = canvasconv.MinimumStrokeStyle(style, matrix, geom.DefaultResolution)
+	r.SVG.RenderClippedPath(path, style, matrix, clip)
+}
+
 func (r svgTextRenderer) RenderClippedImage(img image.Image, matrix canvas.Matrix, clip *canvas.Path) {
 	if img == nil || clip == nil || clip.Empty() {
 		return

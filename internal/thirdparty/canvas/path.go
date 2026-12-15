@@ -278,12 +278,10 @@ func (p *Path) Copy() *Path {
 
 // CopyTo returns a copy of p, using the memory of path q.
 func (p *Path) CopyTo(q *Path) *Path {
-	if q == nil || len(q.d) < len(p.d) {
-		q.d = make([]float64, len(p.d))
-	} else {
-		q.d = q.d[:len(p.d)]
+	if q == nil {
+		return p.Copy()
 	}
-	copy(q.d, p.d)
+	q.d = append(q.d[:0], p.d...)
 	return q
 }
 
@@ -2204,20 +2202,30 @@ func (p *Path) String() string {
 
 // ToSVG returns a string that represents the path in the SVG path data format with minification.
 func (p *Path) ToSVG() string {
+	var buf [128]byte
+	return string(p.AppendSVG(buf[:0]))
+}
+
+// AppendSVG appends minified SVG path data to dst.
+func (p *Path) AppendSVG(dst []byte) []byte {
 	if p.Empty() {
-		return ""
+		return dst
 	}
 
 	var last byte
-	sb := strings.Builder{}
-	appendField := func(s string) {
-		if last != 0 && '0' <= last && last <= '9' && '0' <= s[0] && s[0] <= '9' {
-			sb.WriteByte(' ')
-		}
-		sb.WriteString(s)
-		last = s[len(s)-1]
+	var buf [32]byte
+	appendCommand := func(cmd byte) {
+		dst = append(dst, cmd)
+		last = 0
 	}
-	appendNum := func(f float64) { appendField(num(f).String()) }
+	appendNum := func(f float64) {
+		number := formatNum(buf[:0], f)
+		if '0' <= last && last <= '9' && '0' <= number[0] && number[0] <= '9' {
+			dst = append(dst, ' ')
+		}
+		dst = append(dst, number...)
+		last = number[len(number)-1]
+	}
 
 	var x, y float64
 	for i := 0; i < len(p.d); {
@@ -2225,7 +2233,7 @@ func (p *Path) ToSVG() string {
 		switch cmd {
 		case MoveToCmd:
 			x, y = p.d[i+1], p.d[i+2]
-			appendField("M")
+			appendCommand('M')
 			appendNum(x)
 			appendNum(y)
 		case LineToCmd:
@@ -2234,26 +2242,26 @@ func (p *Path) ToSVG() string {
 			if Equal(x, xStart) && Equal(y, yStart) {
 				// nothing
 			} else if Equal(x, xStart) {
-				appendField("V")
+				appendCommand('V')
 				appendNum(y)
 			} else if Equal(y, yStart) {
-				appendField("H")
+				appendCommand('H')
 				appendNum(x)
 			} else {
-				appendField("L")
+				appendCommand('L')
 				appendNum(x)
 				appendNum(y)
 			}
 		case QuadToCmd:
 			x, y = p.d[i+3], p.d[i+4]
-			appendField("Q")
+			appendCommand('Q')
 			appendNum(p.d[i+1])
 			appendNum(p.d[i+2])
 			appendNum(x)
 			appendNum(y)
 		case CubeToCmd:
 			x, y = p.d[i+5], p.d[i+6]
-			appendField("C")
+			appendCommand('C')
 			appendNum(p.d[i+1])
 			appendNum(p.d[i+2])
 			appendNum(p.d[i+3])
@@ -2265,35 +2273,33 @@ func (p *Path) ToSVG() string {
 			rot := p.d[i+3] * 180.0 / math.Pi
 			large, sweep := toArcFlags(p.d[i+4])
 			x, y = p.d[i+5], p.d[i+6]
-			sLarge := "0"
+			largeFlag, sweepFlag := byte('0'), byte('0')
 			if large {
-				sLarge = "1"
+				largeFlag = '1'
 			}
-			sSweep := "0"
 			if sweep {
-				sSweep = "1"
+				sweepFlag = '1'
 			}
 			if 90.0 <= rot {
 				rx, ry = ry, rx
 				rot -= 90.0
 			}
-			appendField("A")
+			appendCommand('A')
 			appendNum(rx)
 			appendNum(ry)
 			appendNum(rot)
-			appendField(" ")
-			appendField(sLarge + sSweep)
-			// 圆弧标志之间和终点坐标之前允许直接相连。
+			// Arc flags can be adjacent to each other and to the first endpoint coordinate.
+			dst = append(dst, ' ', largeFlag, sweepFlag)
 			last = 0
-			appendNum(p.d[i+5])
-			appendNum(p.d[i+6])
+			appendNum(x)
+			appendNum(y)
 		case CloseCmd:
 			x, y = p.d[i+1], p.d[i+2]
-			appendField("z")
+			appendCommand('z')
 		}
 		i += cmdLen(cmd)
 	}
-	return sb.String()
+	return dst
 }
 
 // ToPS returns a string that represents the path in the PostScript data format.

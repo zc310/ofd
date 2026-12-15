@@ -2,11 +2,9 @@ package svg
 
 import (
 	"bytes"
-	"encoding/xml"
-	"errors"
 	"fmt"
-	"io"
 	"math"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -57,7 +55,7 @@ func TestFontStylePreservesCSSSeparators(t *testing.T) {
 	}
 }
 
-func TestClippedTextCacheTracksGeometryAndTransform(t *testing.T) {
+func TestSVGReusesPageClipOnlyWhenTransformedGeometryMatches(t *testing.T) {
 	family := canvas.NewFontFamily("clip-cache-test")
 	if err := family.LoadFont(goregular.TTF, 0, canvas.FontRegular); err != nil {
 		t.Fatal(err)
@@ -67,19 +65,26 @@ func TestClippedTextCacheTracksGeometryAndTransform(t *testing.T) {
 	var output bytes.Buffer
 	renderer := New(&output, 100, 100, nil)
 	clip := canvas.Rectangle(5, 4)
+	path := canvas.Rectangle(6, 8)
+	translated := canvas.Identity.Translate(10, 20)
+	flip := canvas.Identity.Translate(0, 100).ReflectY()
 	transforms := []canvas.Matrix{
-		canvas.Identity, canvas.Identity, canvas.Identity.Translate(10, 20),
-		canvas.Identity.Scale(2, 3), canvas.Identity.Rotate(15),
+		canvas.Identity, canvas.Identity, translated, translated, canvas.Identity.Rotate(15),
 	}
-	expected := make([]string, 0, len(transforms))
+	expected := make([]string, 0, len(transforms)-1)
 	for index, matrix := range transforms {
 		if index == 3 {
-			// 原对象就地变化后必须重新序列化，不能仅按指针身份缓存。
+			// Changing the geometry alone must invalidate the previous definition.
 			clip.Translate(2, 3)
 		}
 		before := clip.ToSVG()
-		expected = append(expected, clip.Copy().Transform(canvas.Identity.Translate(0, 100).ReflectY().Mul(matrix)).ToSVG())
-		renderer.RenderClippedText(line, matrix, clip)
+		if index == 1 {
+			// A path and a text run can share a clip even when they have separate copies.
+			renderer.RenderClippedPath(path, canvas.DefaultStyle, matrix, clip.Copy())
+		} else {
+			expected = append(expected, clip.Copy().Transform(flip.Mul(matrix)).ToSVG())
+			renderer.RenderClippedText(line, matrix, clip)
+		}
 		if clip.ToSVG() != before {
 			t.Fatal("复用裁剪缓冲区修改了调用者的路径")
 		}
@@ -87,31 +92,25 @@ func TestClippedTextCacheTracksGeometryAndTransform(t *testing.T) {
 	if err := renderer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	decoder := xml.NewDecoder(&output)
-	index := 0
-	for {
-		token, err := decoder.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		start, ok := token.(xml.StartElement)
-		if !ok || start.Name.Local != "path" {
-			continue
-		}
-		for _, attribute := range start.Attr {
-			if attribute.Name.Local == "d" {
-				if index >= len(expected) || attribute.Value != expected[index] {
-					t.Fatalf("第 %d 个裁剪路径错误：%s", index, attribute.Value)
-				}
-				index++
-			}
+	clips := regexp.MustCompile(`<clipPath id="([^"]+)"[^>]*><path d="([^"]*)"`).FindAllStringSubmatch(output.String(), -1)
+	if len(clips) != len(expected) {
+		t.Fatalf("裁剪定义数 = %d，期望 %d", len(clips), len(expected))
+	}
+	for i, clip := range clips {
+		if clip[2] != expected[i] {
+			t.Fatalf("第 %d 个裁剪路径 = %q，期望 %q", i, clip[2], expected[i])
 		}
 	}
-	if index != len(expected) {
-		t.Fatalf("裁剪路径数 = %d，期望 %d", index, len(expected))
+	refs := regexp.MustCompile(`clip-path="url\(#([^)]*)\)"`).FindAllStringSubmatch(output.String(), -1)
+	wantRefs := []int{0, 0, 1, 2, 3}
+	if len(refs) != len(wantRefs) {
+		t.Fatalf("裁剪组数 = %d，期望 %d", len(refs), len(wantRefs))
+	}
+	for i, index := range wantRefs {
+		want := clips[index][1]
+		if refs[i][1] != want {
+			t.Fatalf("第 %d 个裁剪引用 = %q，期望 %q", i, refs[i][1], want)
+		}
 	}
 }
 

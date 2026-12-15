@@ -132,3 +132,21 @@ func TestRender_SVG_intro_page15KeepsSimpleCompositesVector(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(output.String(), "<image "))
 	assert.Contains(t, output.String(), `fill-opacity=".4"`)
 }
+
+func TestRender_SVG_zsbkPage2ReusesJPEG(t *testing.T) {
+	const input = "../../testdata/ofdrw/zsbk.ofd"
+	requireRenderFixture(t, input)
+	var output bytes.Buffer
+	err := Image(t.Context(), input, SVG(), Page(2), Writer(func(int) (io.WriteCloser, error) {
+		return nopWriteCloser{&output}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count := strings.Count(output.String(), "data:image/jpeg;base64,"); count != 1 {
+		t.Fatalf("第二页 JPEG 内嵌 %d 次，期望一次", count)
+	}
+	if count := strings.Count(output.String(), `<use `); count != 2 {
+		t.Fatalf("第二页 JPEG 引用 %d 次，期望两次", count)
+	}
+}

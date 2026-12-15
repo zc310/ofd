@@ -2,6 +2,7 @@ package svg
 
 import (
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/xml"
 	"fmt"
@@ -50,10 +51,13 @@ type SVG struct {
 	customStyle   string
 	opts          *Options
 	scratch       []byte
-	clipScratch   canvas.Path
-	// 相邻的裁剪文字常复用同一裁剪区，缓存上次序列化结果避免重复格式化路径。
+	pathScratch   canvas.Path
+	// Consecutive paths and text often share a page-space clip.
 	clipCachePath []float64
-	clipCacheSVG  string
+	clipCacheID   string
+	images        map[embeddedJPEGKey]string
+	lastJPEG      *cimage.Image
+	lastJPEGID    string
 }
 
 // New returns a scalable vector graphics (SVG) renderer.
@@ -185,10 +189,9 @@ func (r *SVG) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix)
 	fillPaint, fillOpacity := r.writePaint(style.Fill, m)
 	strokePaint, strokeOpacity := r.writePaint(style.Stroke, m)
 
-	stroke := path
-	path = path.Copy().Transform(canvas.Identity.ReflectYAbout(r.height / 2.0).Mul(m))
+	pageMatrix := canvas.Identity.ReflectYAbout(r.height / 2.0).Mul(m)
 	_, _ = io.WriteString(r.w, `<path d="`)
-	_, _ = io.WriteString(r.w, path.ToSVG())
+	r.writePathData(path.CopyTo(&r.pathScratch).Transform(pageMatrix))
 
 	strokeUnsupported := false
 	if arcs, ok := style.StrokeJoiner.(canvas.ArcsJoiner); ok && math.IsNaN(arcs.Limit) {
@@ -310,13 +313,13 @@ func (r *SVG) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix)
 
 	if style.HasStroke() && strokeUnsupported {
 		// stroke settings unsupported by SVG, draw stroke explicitly
+		stroke := path
 		if style.IsDashed() {
 			stroke = stroke.Dash(style.DashOffset, style.Dashes...)
 		}
 		stroke = stroke.Stroke(style.StrokeWidth, style.StrokeCapper, style.StrokeJoiner, canvas.Tolerance)
-		stroke = stroke.Transform(canvas.Identity.ReflectYAbout(r.height / 2.0).Mul(m))
 		_, _ = io.WriteString(r.w, `<path d="`)
-		_, _ = io.WriteString(r.w, stroke.ToSVG())
+		r.writePathData(stroke.Transform(pageMatrix))
 		if !style.Stroke.IsColor() || style.Stroke.Color != canvas.Black {
 			_, _ = io.WriteString(r.w, `" fill="`)
 			_, _ = io.WriteString(r.w, strokePaint)
@@ -331,6 +334,11 @@ func (r *SVG) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix)
 		r.writeClasses(r.w)
 		_, _ = io.WriteString(r.w, `"/>`)
 	}
+}
+
+func (r *SVG) writePathData(path *canvas.Path) {
+	r.scratch = path.AppendSVG(r.scratch[:0])
+	_, _ = r.w.Write(r.scratch)
 }
 
 func (r *SVG) writeFontStyle(face, faceMain *canvas.FontFace, rtl bool, fill string, fillOpacity float64) {
@@ -541,6 +549,13 @@ func (r *SVG) RenderImage(img image.Image, m canvas.Matrix) {
 		img = ink.Image
 	}
 	size := img.Bounds().Size()
+	if id := r.embeddedJPEG(img); id != "" {
+		m = m.Translate(0, float64(size.Y))
+		fmt.Fprintf(r.w, `<use transform="%s" xlink:href="#%s`, m.ToSVG(r.height), id)
+		r.writeClasses(r.w)
+		_, _ = io.WriteString(r.w, `"/>`)
+		return
+	}
 	writeTo, refMask, mimetype := r.encodableImage(img)
 
 	m = m.Translate(0.0, float64(size.Y))
@@ -587,6 +602,15 @@ func (r *SVG) RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix) {
 	r.WithDarken(func() { scene.RenderViewTo(r, matrix) })
 }
 
+// RenderClippedPath preserves the path and stroke under a native SVG clip.
+// The clip and path share the object transform (GB/T 33190—2016 §8.4 and §8.5, Table 34).
+func (r *SVG) RenderClippedPath(path *canvas.Path, style canvas.Style, matrix canvas.Matrix, clip *canvas.Path) {
+	if path == nil || path.Empty() || clip == nil || clip.Empty() || matrix.Det() == 0 {
+		return
+	}
+	r.withClip(matrix, clip, func() { r.RenderPath(path, style, matrix) })
+}
+
 // RenderClippedText draws native text under a clipPath in SVG page coordinates.
 func (r *SVG) RenderClippedText(text *canvas.Text, m canvas.Matrix, clip *canvas.Path) {
 	r.RenderClippedTextWith(text, m, clip, func() { r.RenderText(text, m) })
@@ -598,28 +622,35 @@ func (r *SVG) RenderClippedTextWith(text *canvas.Text, matrix canvas.Matrix, cli
 	if text == nil || text.Empty() || clip == nil || clip.Empty() {
 		return
 	}
+	r.withClip(matrix, clip, draw)
+}
 
-	clipID := "clip" + strconv.Itoa(r.clipID)
-	r.clipID++
+func (r *SVG) withClip(matrix canvas.Matrix, clip *canvas.Path, draw func()) {
 	flip := canvas.Identity.Translate(0, r.height).ReflectY()
-	path := clip.CopyTo(&r.clipScratch).Transform(flip.Mul(matrix))
-	// 同一裁剪区内的多行文字会连续产生相同的裁剪路径，复用上次序列化结果。
-	if len(r.clipCacheSVG) == 0 || !slices.Equal(path.Data(), r.clipCachePath) {
+	path := clip.CopyTo(&r.pathScratch).Transform(flip.Mul(matrix))
+	if r.clipCacheID == "" || !slices.Equal(path.Data(), r.clipCachePath) {
 		r.clipCachePath = append(r.clipCachePath[:0], path.Data()...)
-		r.clipCacheSVG = path.ToSVG()
+		r.clipCacheID = r.defineClip(path)
 	}
 
-	_, _ = io.WriteString(r.w, `<defs><clipPath id="`)
-	_, _ = io.WriteString(r.w, clipID)
-	_, _ = io.WriteString(r.w, `" clipPathUnits="userSpaceOnUse"><path d="`)
-	_, _ = io.WriteString(r.w, r.clipCacheSVG)
-	_, _ = io.WriteString(r.w, `"/></clipPath></defs><g clip-path="url(#`)
-	_, _ = io.WriteString(r.w, clipID)
+	_, _ = io.WriteString(r.w, `<g clip-path="url(#`)
+	_, _ = io.WriteString(r.w, r.clipCacheID)
 	_, _ = io.WriteString(r.w, `)">`)
 
 	draw()
 
 	_, _ = io.WriteString(r.w, `</g>`)
+}
+
+func (r *SVG) defineClip(path *canvas.Path) string {
+	id := "clip" + strconv.Itoa(r.clipID)
+	r.clipID++
+	_, _ = io.WriteString(r.w, `<defs><clipPath id="`)
+	_, _ = io.WriteString(r.w, id)
+	_, _ = io.WriteString(r.w, `" clipPathUnits="userSpaceOnUse"><path d="`)
+	r.writePathData(path)
+	_, _ = io.WriteString(r.w, `"/></clipPath></defs>`)
+	return id
 }
 
 // RenderClippedImage embeds an image with a vector clip path in image-local coordinates.
@@ -637,10 +668,17 @@ func (r *SVG) RenderClippedImage(img image.Image, m canvas.Matrix, clip *canvas.
 		img = ink.Image
 	}
 	size := img.Bounds().Size()
+	imageID := r.embeddedJPEG(img)
+	if imageID != "" {
+		id := r.defineClip(clip)
+		m = m.Translate(0, float64(size.Y))
+		fmt.Fprintf(r.w, `<g transform="%s" clip-path="url(#%s)"><use xlink:href="#%s`, m.ToSVG(r.height), id, imageID)
+		r.writeClasses(r.w)
+		_, _ = io.WriteString(r.w, `"/></g>`)
+		return
+	}
 	writeTo, refMask, mimetype := r.encodableImage(img)
-	id := fmt.Sprintf("clip%d", r.clipID)
-	r.clipID++
-	fmt.Fprintf(r.w, `<defs><clipPath id="%s" clipPathUnits="userSpaceOnUse"><path d="%s"/></clipPath></defs>`, id, clip.ToSVG())
+	id := r.defineClip(clip)
 	m = m.Translate(0, float64(size.Y))
 	fmt.Fprintf(r.w, `<g transform="%s" clip-path="url(#%s)"><image width="%d" height="%d" xlink:href="data:%s;base64,`, m.ToSVG(r.height), id, size.X, size.Y, mimetype)
 	encoder := base64.NewEncoder(base64.StdEncoding, r.w)
@@ -655,6 +693,49 @@ func (r *SVG) RenderClippedImage(img image.Image, m canvas.Matrix, clip *canvas.
 	}
 	r.writeClasses(r.w)
 	fmt.Fprintf(r.w, `"/></g>`)
+}
+
+type embeddedJPEGKey struct {
+	digest        [32]byte
+	width, height int
+}
+
+// embeddedJPEG 仅复用保留原始字节且无需额外掩码的 JPEG，缓存随单页写出结束释放。
+// 内容摘要也用作 ID，使多个内联 SVG 中的同名引用始终指向相同数据。
+func (r *SVG) embeddedJPEG(img image.Image) string {
+	cimg, ok := img.(*cimage.Image)
+	if !ok || cimg.Mimetype != "image/jpeg" || cimg.Mask != nil {
+		return ""
+	}
+	// Repeated placements of the same immutable image can skip hashing its bytes.
+	if cimg == r.lastJPEG {
+		return r.lastJPEGID
+	}
+	key := embeddedJPEGKey{digest: sha256.Sum256(cimg.Bytes), width: cimg.Width, height: cimg.Height}
+	if id := r.images[key]; id != "" {
+		r.lastJPEG, r.lastJPEGID = cimg, id
+		return id
+	}
+	// 限制每页的索引大小；超出后保留原来的直接写出方式。
+	if len(r.images) >= 1024 {
+		return ""
+	}
+	if r.images == nil {
+		r.images = make(map[embeddedJPEGKey]string)
+	}
+	id := fmt.Sprintf("ofd-img-%x-%d-%d", key.digest, key.width, key.height)
+	r.images[key] = id
+	fmt.Fprintf(r.w, `<defs><image id="%s" width="%d" height="%d" xlink:href="data:image/jpeg;base64,`, id, cimg.Width, cimg.Height)
+	encoder := base64.NewEncoder(base64.StdEncoding, r.w)
+	if _, err := encoder.Write(cimg.Bytes); err != nil {
+		panic(err)
+	}
+	if err := encoder.Close(); err != nil {
+		panic(err)
+	}
+	_, _ = io.WriteString(r.w, `"/></defs>`)
+	r.lastJPEG, r.lastJPEGID = cimg, id
+	return id
 }
 
 // return a WriterTo, a refMask and a mimetype

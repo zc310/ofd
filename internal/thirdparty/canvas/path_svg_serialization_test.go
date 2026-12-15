@@ -14,9 +14,13 @@ func TestToSVGPreservesNumberSeparatorsAndArcFlags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			got := MustParseSVGPath(tt.input).ToSVG()
-			if got != tt.want {
+			path := MustParseSVGPath(tt.input)
+			if got := path.ToSVG(); got != tt.want {
 				t.Fatalf("ToSVG() = %q，期望 %q", got, tt.want)
+			}
+			const prefix = `<path d="`
+			if got := string(path.AppendSVG([]byte(prefix))); got != prefix+tt.want {
+				t.Fatalf("AppendSVG() = %q，期望 %q", got, prefix+tt.want)
 			}
 		})
 	}
