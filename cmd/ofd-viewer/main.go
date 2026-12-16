@@ -149,6 +149,8 @@ type viewer struct {
 }
 
 func run(window *app.Window, filename string, th *material.Theme) error { //nolint:maintidx // Gio 主事件循环集中协调各后台会话。
+	var windowIcon viewerWindowIcon
+	defer windowIcon.close()
 	settings, settingsPath := loadViewerSettings()
 	startup := windowStartup{maximize: rememberWindowGeometry() && settings.WindowMaximized}
 	window.Option(initialWindowOptions(th, settings)...)
@@ -266,6 +268,7 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 		case app.DestroyEvent:
 			return e.Err
 		case app.ViewEvent:
+			windowIcon.set(e)
 			if isWaylandView(e) && !v.titlebar.wayland {
 				v.titlebar.wayland = true
 				window.Option(app.Decorated(false))

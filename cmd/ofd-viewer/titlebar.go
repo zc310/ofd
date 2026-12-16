@@ -1,9 +1,15 @@
 package main
 
 import (
+	"image"
+	"image/color"
+
 	"gioui.org/app"
 	"gioui.org/io/system"
 	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -16,6 +22,7 @@ type viewerTitlebar struct {
 	wayland, custom bool
 	title           string
 	decorations     widget.Decorations
+	icon            *paint.ImageOp
 }
 
 func (t *viewerTitlebar) configure(config app.Config) {
@@ -47,7 +54,21 @@ func (t *viewerTitlebar) layout(gtx layout.Context, th *material.Theme) layout.D
 		return layout.Dimensions{}
 	}
 	actions := system.ActionMinimize | system.ActionMaximize | system.ActionUnmaximize | system.ActionClose | system.ActionMove
-	style := material.Decorations(th, &t.decorations, actions, t.title)
+	style := material.Decorations(th, &t.decorations, actions, "\u2003\u2003"+t.title)
+	style.Background = color.NRGBA{R: 243, G: 244, B: 246, A: 255}
+	style.Foreground = color.NRGBA{R: 45, G: 49, B: 56, A: 255}
+	style.Title.Color = style.Foreground
 	style.Title.MaxLines = 1
-	return style.Layout(gtx)
+	dims := style.Layout(gtx)
+	if t.icon == nil {
+		icon := loadViewerIcon()
+		t.icon = &icon
+	}
+	size := gtx.Dp(unit.Dp(22))
+	offset := op.Offset(image.Pt(gtx.Dp(unit.Dp(10)), (dims.Size.Y-size)/2)).Push(gtx.Ops)
+	iconContext := gtx
+	iconContext.Constraints = layout.Exact(image.Pt(size, size))
+	(widget.Image{Src: *t.icon, Fit: widget.Contain}).Layout(iconContext)
+	offset.Pop()
+	return dims
 }
