@@ -61,8 +61,7 @@ type Server struct {
 	startedAt time.Time
 	// apiKey 是访问 /v1/* 的令牌，按字节保存以配合定长比较。
 	apiKey []byte
-	// convert 供 stream 输出的同步转换使用；异步路径用的是 runner 手上的
-	// 那一个，两者是不同的 Service 实例但共用同一个 TempDir。
+	// convert 供同步转换使用，并与 runner 共用，以共享外部后端的并发限制。
 	convert   *convertersvc.Service
 	inlineRun func(context.Context, convertersvc.Spec) (convertersvc.Result, error)
 	// inlineFast 与 inlineHeavy 限制同步转换的并发，按通道分开。

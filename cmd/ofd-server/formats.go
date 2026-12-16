@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/zc310/ofd/pkg/converter"
 )
@@ -15,32 +16,49 @@ type formatInfo struct {
 	Kind       string   `json:"kind,omitempty"`
 	// Stream 仅对输出格式有意义：逐页图像必须落盘，不能用 stream。
 	Stream bool `json:"stream,omitzero"`
+	// OutputFormats 限定仅由外部路由提供的输入格式可转换的目标。
+	OutputFormats []string `json:"output_formats,omitempty"`
 }
 
 type formatsView struct {
-	Input  []formatInfo `json:"input"`
-	Output []formatInfo `json:"output"`
+	Input          []formatInfo `json:"input"`
+	Output         []formatInfo `json:"output"`
+	ExternalRoutes []string     `json:"external_routes,omitempty"`
 }
 
-// handleFormats 返回服务实际注册的输入/输出格式，而不是 README 里那张可能
-// 过时的静态表。转换库通过 init() 注册格式，这里读的是同一份注册表。
+// handleFormats 返回服务注册的输入/输出格式及已配置的外部路由。
 func (s *Server) handleFormats(w http.ResponseWriter, _ *http.Request) {
 	view := formatsView{
 		Input:  []formatInfo{{Name: "ofd", Extensions: []string{".ofd"}, MIME: "application/ofd", Kind: "document"}},
 		Output: []formatInfo{{Name: "ofd", Extensions: []string{".ofd"}, MIME: "application/ofd", Kind: "document", Stream: true}},
 	}
 	inputSeen := map[string]bool{"ofd": true}
+	extensionSeen := map[string]bool{".ofd": true}
 	for _, name := range converter.ImportFormats() {
 		imp, ok := converter.ImporterByName(name)
 		if !ok || inputSeen[imp.Name()] {
 			continue
 		}
 		inputSeen[imp.Name()] = true
+		for _, extension := range imp.Extensions() {
+			extensionSeen[strings.ToLower(extension)] = true
+		}
 		view.Input = append(view.Input, formatInfo{
 			Name:       imp.Name(),
 			Extensions: imp.Extensions(),
 			MIME:       imp.MIME(),
 			Kind:       "document",
+		})
+	}
+	view.ExternalRoutes = s.convert.ExternalConfig.Extensions()
+	for _, extension := range view.ExternalRoutes {
+		if extensionSeen[extension] {
+			continue
+		}
+		name := strings.TrimPrefix(extension, ".")
+		view.Input = append(view.Input, formatInfo{
+			Name: name, Extensions: []string{extension}, Kind: "document",
+			OutputFormats: []string{"pdf", "ofd"},
 		})
 	}
 	outputSeen := map[string]bool{"ofd": true}

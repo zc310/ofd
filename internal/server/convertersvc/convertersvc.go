@@ -3,11 +3,8 @@
 // 它解决的是 pkg/converter 留给调用方的三件事：输入从哪来、结果写到哪里、
 // 以及"能不能安全地把调用方的输入变成转换库的输入"。
 //
-// 关键取舍是**不采信调用方给的文件名扩展名**。转换库按扩展名区分 docx/xlsx/pptx/
-// html——这些格式的魔数都是 ZIP 或纯文本，靠嗅探分不开。如果直接拿调用方的
-// "report.docx" 去转换，一个 .docx 内容配 .html 名字就会被送进 HTML 导入器，
-// 既可能报错，也可能解析出完全错误的东西。因此这里先由服务端解析出可信的
-// 输入格式，再用该格式的规范扩展名给临时文件命名，转换库的输入路径由我们生成。
+// 服务按显式格式、文件名扩展名或魔数选择输入格式，并生成临时文件路径。
+// docx/xlsx/pptx/html 等格式不能仅靠魔数区分，调用方需提供正确的格式或文件名。
 package convertersvc
 
 import (
@@ -26,6 +23,7 @@ import (
 	"github.com/zc310/ofd/internal/server/allowlist"
 	"github.com/zc310/ofd/internal/server/transfer"
 	"github.com/zc310/ofd/pkg/converter"
+	"github.com/zc310/ofd/pkg/converter/import/external"
 
 	// 服务需要支持全部已注册格式，导入器靠 init() 注册，必须显式链接：
 	// 否则 ImporterByName 查不到 docx/pdf/html，请求会以"无法识别输入格式"被拒。
@@ -194,6 +192,8 @@ type Service struct {
 	URLTimeout time.Duration
 	// DefaultOptions 是每个任务都会附加的可选项。
 	DefaultOptions []converter.Option
+	// ExternalConfig 在服务实例中共享外部路由和后端并发限制。
+	ExternalConfig *external.Config
 	// FTPTargets 是服务端预注册的 FTP 目标，按名字索引。
 	FTPTargets map[string]*transfer.FTPSink
 	// S3Targets 是预注册的对象存储目标。
@@ -218,13 +218,13 @@ func New(tempDir string, list *allowlist.List) *Service {
 // Run 执行一次转换。
 func (s *Service) Run(ctx context.Context, spec Spec) (result Result, runErr error) {
 	started := time.Now()
-	inputFormat, inExt, err := resolveInputFormat(spec.Input)
-	if err != nil {
-		return Result{}, err
-	}
 	outFormat, ok := serviceOutputFormat(spec.Output.Format)
 	if !ok {
 		return Result{}, fmt.Errorf("%w: 未知输出格式 %s", ErrUnsupported, spec.Output.Format)
+	}
+	inputFormat, inExt, externalRoute, err := s.resolveInputFormat(spec.Input, outFormat.Name)
+	if err != nil {
+		return Result{}, err
 	}
 	if err := ValidateHTMLFormat(spec.Output); err != nil {
 		return Result{}, err
@@ -288,6 +288,9 @@ func (s *Service) Run(ctx context.Context, spec Spec) (result Result, runErr err
 		return Result{}, err
 	}
 	opts := append(s.options(spec), converter.WithFormat(outFormat.Name))
+	if externalRoute {
+		opts = append(opts, converter.WithExternalPDFRoutes(s.ExternalConfig.Route))
+	}
 	written := map[string]int64{}
 	// locations 记录每个文件实际写到了哪里。远端目标的完整路径由 Sink 拼出
 	// （含配置的 BasePrefix/BaseDir/base_dir），不能拿请求里的 prefix 顶替——
@@ -431,6 +434,10 @@ func rollbackPublished(ctx context.Context, sink transfer.Sink, writers []*sinkW
 // 外部程序、URL 输入以及开启 OCR 的图片导入走重通道，
 // 避免识别和等待远程 OCR 额度占用快速任务的 worker。
 func (s *Service) Lane(spec Spec) Lane {
+	target, ok := serviceOutputFormat(spec.Output.Format)
+	if ok && s.ExternalConfig.HasRoute(spec.Input.Format, spec.Input.FileName, target.Name) {
+		return LaneHeavy
+	}
 	if IsHeavy(spec.Input, spec.Output.Format) {
 		return LaneHeavy
 	}
@@ -447,6 +454,20 @@ func (s *Service) Lane(spec Spec) Lane {
 		}
 	}
 	return LaneFast
+}
+
+// resolveInputFormat 先按原始格式或扩展名匹配外部路由，再回退到内置格式识别。
+func (s *Service) resolveInputFormat(in Input, to string) (string, string, bool, error) {
+	if s.ExternalConfig.HasRoute(in.Format, in.FileName, to) {
+		name := in.Format
+		if strings.TrimSpace(name) == "" {
+			name = filepath.Ext(in.FileName)
+		}
+		name = strings.TrimPrefix(normalize(name), ".")
+		return name, "." + name, true, nil
+	}
+	name, extension, err := resolveInputFormat(in)
+	return name, extension, false, err
 }
 
 // IsHeavy 报告该输入输出组合是否属于重通道。

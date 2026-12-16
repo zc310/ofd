@@ -2,6 +2,7 @@ package external_test
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -21,6 +22,14 @@ routes:
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got, want := config.Extensions(), []string{".docx", ".epub"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Extensions() = %v，期望 %v", got, want)
+	}
+	extensions := config.Extensions()
+	extensions[0] = ".changed"
+	if !config.HasRoute("docx", "", "pdf") {
+		t.Fatal("修改扩展名快照不应改变路由")
+	}
 	for _, test := range []struct {
 		from, filename, to string
 		match              bool
@@ -35,6 +44,23 @@ routes:
 			t.Errorf("Route(%q, %q, %q) 匹配 = %t，期望 %t", test.from, test.filename, test.to, match, test.match)
 		}
 	}
+}
+
+func ExampleConfig_Extensions() {
+	config, err := external.ParseConfig(strings.NewReader(`
+providers:
+  calibre:
+    command: ebook-convert
+    args: ['{input}', '{output}']
+routes:
+  .mobi: calibre
+  .epub: calibre
+`))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(config.Extensions())
+	// Output: [.epub .mobi]
 }
 
 func TestExternalPDFConfigRejectsInvalidSettings(t *testing.T) {

@@ -102,6 +102,7 @@
   "soffice_path": "",
   "chrome_path": "",
   "xpstopdf_path": "",
+  "external_converter_config": "",
   "ocr": {
     "mode": "off",
     "language": "chi_sim+eng",

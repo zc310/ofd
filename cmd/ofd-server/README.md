@@ -150,8 +150,10 @@ X-OFD-Api-Key: <api_key>            # 浏览器页面
 
 ### `GET /v1/formats`
 
-返回服务实际注册的输入与输出格式，需要令牌。格式来自转换库的注册表，不是
-README 里的静态表。
+返回服务实际支持的输入与输出格式，需要令牌。格式来自转换库注册表和服务端配置的外部路由。
+配置外部路由时，`external_routes` 列出相应输入扩展名；仅由外部路由提供的输入格式
+通过 `output_formats` 标明可用目标为 PDF/OFD。已有输入格式仍可使用其内置转换能力，
+其中命中外部路由的 PDF/OFD 转换优先执行外部命令。
 
 ```jsonc
 {
@@ -577,6 +579,7 @@ curl -sS -H "$AUTH" -H 'Content-Type: application/octet-stream' \
 | `allow_insecure_ftp`           | `false`              | 允许明文 FTP                                             |
 | `allow_insecure_s3`            | `false`              | 允许 http 的对象存储                                     |
 | `soffice_path` / `chrome_path` / `xpstopdf_path` | 自动探测 | 外部转换程序路径                         |
+| `external_converter_config`    | 空（关闭）           | 外部命令转换路由的 YAML 文件，见下                       |
 | `ocr`                          | 关闭                 | 图片转 OFD 的 OCR 后端，见下                             |
 | `pdf_max_operations`         | 1,000,000,000         | PDF→OFD 处理量上限，0 使用默认值                      |
 | `chrome_no_sandbox`            | `false`              | 给 Chrome 加 `--no-sandbox`；容器内非 root 运行时需要    |
@@ -584,6 +587,52 @@ curl -sS -H "$AUTH" -H 'Content-Type: application/octet-stream' \
 环境变量可覆盖 `listen`、`db_path`、`temp_dir`、`output_dir`、`log_level`、
 `max_upload_bytes`（前缀 `OFD_SERVER_`）；`OFD_SERVER_OCR_API_KEY` 覆盖 OCR 密钥。配置里没有的项不要靠环境变量补，
 它们不会被校验。
+
+### 外部命令转 PDF 和 OFD
+
+服务端可以使用与 `ofd-converter --config` 相同的 YAML 配置，按输入扩展名调用本机程序生成 PDF，
+并可继续转换为 OFD。例如，在服务配置中添加：
+
+```json
+{"external_converter_config": "converters.yaml"}
+```
+
+在同一目录下创建 `converters.yaml`：
+
+```yaml
+providers:
+  calibre:
+    command: ebook-convert
+    args: ['{input}', '{output}']
+    timeout: 120s
+    max_concurrency: 1
+routes:
+  .epub: calibre
+  .mobi: calibre
+```
+
+安装配置中指定的程序后，用 `--check-config -c ofd-server.json` 检查配置，再启动服务。
+相对 YAML 路径以服务 JSON 配置文件所在目录为基准。服务启动时读取一次 YAML；
+修改后需重启。配置检查验证文件和路由内容，程序是否存在、可执行及其依赖是否齐全在转换时检查。
+命令的路径、参数和占位符约定见
+[ofd-converter 外部命令配置](../ofd-converter/README.md#配置外部命令生成-pdf-或-ofd)。
+命令以服务账户执行，配置和脚本应由部署方管理；容器部署需要将程序、依赖和配置放入镜像或挂载，
+并确保服务账户有读取和执行权限。
+
+调用方使用现有接口上传文件，设置 `input.file_name`（如 `book.epub`）或
+`input.format`（如 `epub`），并将 `output.format` 设为 `pdf` 或 `ofd`。JSON、multipart、
+裸上传和 URL 输入均可使用；URL 输入仍须符合白名单，且需提供文件名或显式格式。
+服务只把收到的单个输入文件写入临时目录，不会自动提供原文件的相邻资源。
+显式格式优先于文件名，匹配忽略大小写及扩展名前导点。命中的外部路由优先于内置转换，
+未命中时使用内置转换；`.pdf` 和 `.ofd` 不能配置为外部输入路由。
+后端必须生成 PDF：PDF 输出直接返回校验后的文件，OFD 输出继续经过 PDF→OFD，
+受 `pdf_max_operations` 等现有 PDF 导入限制约束。
+
+新提交的同步和异步外部转换都进入 `heavy` 通道。任务通道在提交时固定：重启时改变
+路由后，之前已排队的任务仍使用原通道。同一服务实例的所有请求共享每个后端的
+`max_concurrency`，0 或省略表示后端不额外限流；该额度独立于同步和异步各自的通道并发。
+后端 `timeout` 未设置时默认为 2 分钟，从获得后端额度后开始计算；
+等待额度和整个转换过程还受请求取消与 `job_timeout` 约束。
 
 ### 图片 OCR
 
@@ -851,7 +900,7 @@ S3/FTP/SFTP/WebDAV 上，服务端不碰，生命周期由那边的存储策略�
 ### 通道由服务端判定，请求里的 `lane` 会被拒绝
 
 `fast` 是纯 Go 的 OFD 解析与 PDF/文本/Markdown/图像输出；`heavy` 是需要拉起
-外部进程的（Office 走 LibreOffice、HTML/MHTML 走 Chrome、XPS 走 `xpstopdf`）以及 URL 输入
+外部进程的（Office 走 LibreOffice、HTML/MHTML 走 Chrome、XPS 走 `xpstopdf`，或命中配置的外部路由）以及 URL 输入
 （耗时由对端决定）。开启 OCR 的图片导入也进入 `heavy`，包括本机识别和 HTTP 识别。
 两者各有独立的 worker 数。
 

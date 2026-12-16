@@ -18,6 +18,7 @@ import (
 	"github.com/zc310/ofd/internal/server/allowlist"
 	"github.com/zc310/ofd/internal/server/notify"
 	"github.com/zc310/ofd/internal/server/transfer"
+	"github.com/zc310/ofd/pkg/converter/import/external"
 )
 
 // Duration 是能从 JSON 里读出两种写法的时长。
@@ -168,6 +169,8 @@ type Config struct {
 	OfficePath   string `json:"soffice_path"`
 	ChromePath   string `json:"chrome_path"`
 	XpstopdfPath string `json:"xpstopdf_path"`
+	// ExternalConverterConfig 是外部 PDF 转换路由的 YAML 文件路径。
+	ExternalConverterConfig string `json:"external_converter_config"`
 	// OCR 配置图片转 OFD 时使用的文字识别，默认关闭。
 	OCR OCRConfig `json:"ocr"`
 	// PDFMaxOperations 是 PDF→OFD 阶段的处理量预算，0 使用默认 1,000,000,000。
@@ -189,6 +192,7 @@ type Config struct {
 	// 而不能改动调用方的配置。
 	allowInsecureFTP bool
 	allowInsecureS3  bool
+	externalConfig   *external.Config
 }
 
 // OCRConfig 配置服务端统一使用的图片 OCR 后端。
@@ -365,6 +369,17 @@ func LoadConfig(path string) (*Config, error) {
 	cfg.applyDefaults()
 	if err := cfg.validate(); err != nil {
 		return nil, err
+	}
+	if cfg.ExternalConverterConfig != "" {
+		externalPath := cfg.ExternalConverterConfig
+		if !filepath.IsAbs(externalPath) && path != "" {
+			externalPath = filepath.Join(filepath.Dir(path), externalPath)
+		}
+		config, err := external.LoadConfig(externalPath)
+		if err != nil {
+			return nil, fmt.Errorf("external_converter_config: %w", err)
+		}
+		cfg.externalConfig = config
 	}
 	return cfg, nil
 }

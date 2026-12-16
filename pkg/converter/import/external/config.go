@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -152,6 +153,19 @@ func validExtension(value string) bool {
 func (c *Config) HasRoute(from, filename, to string) bool {
 	_, p := c.lookup(from, filename, to)
 	return p != nil
+}
+
+// Extensions 返回已配置的输入扩展名快照，包含前导点并按字典序排列。
+func (c *Config) Extensions() []string {
+	if c == nil {
+		return nil
+	}
+	extensions := make([]string, 0, len(c.routes))
+	for extension := range c.routes {
+		extensions = append(extensions, "."+extension)
+	}
+	sort.Strings(extensions)
+	return extensions
 }
 
 // Route 选择生成 PDF 的后端，仅匹配 pdf 和 ofd 目标。显式 from 优先，否则匹配

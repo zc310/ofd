@@ -247,7 +247,7 @@ paths:
       operationId: listFormats
       tags: [转换]
       summary: 列出当前服务注册的输入和输出格式
-      description: 格式来自转换注册表。输出 stream=true 表示允许同步单文件输出；字段省略表示 false。
+      description: 格式来自转换注册表及服务端配置的外部路由。external_routes 列出外部路由的输入扩展名，仅用于 PDF/OFD 输出；仅由外部路由提供的输入格式以 output_formats 标明目标。输出 stream=true 表示允许同步单文件输出；字段省略表示 false。
       responses:
         '200':
           description: 当前注册的格式列表
@@ -928,6 +928,10 @@ components:
         stream:
           type: boolean
           description: 只对输出有意义；省略时为 false
+        output_formats:
+          type: array
+          description: 仅由外部路由提供的输入格式可转换的目标
+          items: {type: string}
     Formats:
       type: object
       required: [input, output]
@@ -941,6 +945,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FormatInfo'
+        external_routes:
+          type: array
+          description: 配置了外部路由的输入扩展名，目标为 PDF/OFD
+          items: {type: string}
     Counters:
       type: object
       required: [conversions, succeeded, failed, input_bytes, output_bytes]

@@ -33,6 +33,9 @@ func TestExternalPDFHelper(t *testing.T) {
 	case "missing":
 		fmt.Fprintln(os.Stderr, "模拟命令没有输出")
 		return
+	case "missing-large":
+		_, _ = io.WriteString(os.Stderr, strings.Repeat("x", 1<<20))
+		return
 	case "timeout":
 		time.Sleep(10 * time.Second)
 		return
@@ -119,6 +122,7 @@ func TestExternalPDFReturnsPDFAndImportsOFD(t *testing.T) {
 func TestExternalPDFRejectsMissingInvalidAndFailedCommandOutput(t *testing.T) {
 	for _, test := range []struct{ mode, want string }{
 		{"missing", "模拟命令没有输出"},
+		{"missing-large", "外部命令未生成有效的 PDF"},
 		{"invalid", "未生成有效的 PDF"},
 		{"exit", "模拟命令报错"},
 	} {
@@ -129,6 +133,9 @@ func TestExternalPDFRejectsMissingInvalidAndFailedCommandOutput(t *testing.T) {
 			err := converter.Convert(t.Context(), "epub", "pdf", input, &output, converter.WithExternalPDFRoutes(config.Route))
 			if err == nil || !strings.Contains(err.Error(), `"fake"`) || !strings.Contains(err.Error(), test.want) || output.Len() != 0 {
 				t.Fatalf("转换错误 = %v，输出长度 = %d", err, output.Len())
+			}
+			if test.mode == "missing-large" && len(err.Error()) > 70<<10 {
+				t.Fatalf("大规模命令日志未被限制，错误长度 = %d", len(err.Error()))
 			}
 		})
 	}

@@ -126,7 +126,7 @@ GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内�
 | OFD 加解密 | [ofd-crypt](cmd/ofd-crypt/README.md)：口令/证书、多接收者、按范围加密、多层解密和只读解密视图。 |
 | 完整性保护 | [`pkg/integrity`](pkg/integrity/README.md) 与 [ofd-crypt integrity](cmd/ofd-crypt/README.md)：带时间戳清单、内容覆盖及引用闭包检查。 |
 | 阅读器 | [桌面、Android 与浏览器阅读器](#阅读器)，提供独立应用、在线入口和 WASM API。 |
-| HTTP 服务 | [ofd-server](cmd/ofd-server/README.md)：同步/异步转换、ZIP 图片包合成 OFD、图片 OCR、远程产物传输与 OpenAPI 文档。 |
+| HTTP 服务 | [ofd-server](cmd/ofd-server/README.md)：同步/异步转换、可配置外部命令转 PDF/OFD、ZIP 图片包合成 OFD、图片 OCR、远程产物传输与 OpenAPI 文档。 |
 | Linux 桌面集成 | [ofd-thumbnailer](cmd/ofd-thumbnailer/README.md)：OFD 首页及 ZIP 包内图片缩略图，提供 ZIP、DEB 和 RPM 安装包。 |
 
 校验器与分析器均支持文本、Markdown、JSON、OFD、PDF 和 XLSX 报告；未执行的检查不代表通过。

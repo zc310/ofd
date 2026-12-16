@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zc310/ofd/internal/server/allowlist"
 	"github.com/zc310/ofd/internal/server/convertersvc"
 	"github.com/zc310/ofd/internal/server/jobstore"
 	"github.com/zc310/ofd/internal/server/notify"
@@ -219,7 +220,7 @@ func run(opts *options) error {
 		sink.SetLogger(log)
 	}
 
-	convert := convertersvc.New(cfg.TempDir, list)
+	convert := newConversionService(cfg, list)
 	convertOptions = append(convertOptions, ocrOptions(cfg.OCR, cfg.TempDir)...)
 	convert.FTPTargets = ftpSinks
 	convert.S3Targets = s3Sinks
@@ -265,6 +266,13 @@ func run(opts *options) error {
 		"fast_workers", cfg.FastWorkers,
 		"heavy_workers", cfg.HeavyWorkers)
 	return server.Start(ctx)
+}
+
+// newConversionService 让同步请求和队列共用同一份外部后端配置。
+func newConversionService(cfg *Config, list *allowlist.List) *convertersvc.Service {
+	service := convertersvc.New(cfg.TempDir, list)
+	service.ExternalConfig = cfg.externalConfig
+	return service
 }
 
 // ensureDirs 创建运行期需要的目录。

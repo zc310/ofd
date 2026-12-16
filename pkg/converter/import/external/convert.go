@@ -138,12 +138,22 @@ func (p *provider) run(ctx context.Context, inputPath, pdfPath string, timeout t
 	return log.String(), nil
 }
 
-type commandLog struct{ bytes.Buffer }
+type commandLog struct {
+	buffer bytes.Buffer
+}
 
 func (w *commandLog) Write(data []byte) (int, error) {
 	size := min(len(data), max(0, maxCommandLog-w.Len()))
-	_, _ = w.Buffer.Write(data[:size])
+	_, _ = w.buffer.Write(data[:size])
 	return len(data), nil
+}
+
+func (w *commandLog) Len() int {
+	return w.buffer.Len()
+}
+
+func (w *commandLog) String() string {
+	return w.buffer.String()
 }
 
 func withCommandLog(err error, log string) error {
