@@ -3,7 +3,7 @@ module github.com/zc310/ofd
 go 1.27.3
 
 require (
-	gioui.org v0.10.4-0.20261119190453-13b373adddb7
+	gioui.org v0.10.4-0.20261214160104-eec609b286b7
 	gioui.org/x v0.10.4-0.20261102211548-77d3e1d5b4e2
 	git.wow.st/gmp/jni v0.0.0-20260821030830-2b2c1e0034f1
 	github.com/BurntSushi/xgbutil v0.0.0-20190907113008-ad855c713046
@@ -15,7 +15,7 @@ require (
 	github.com/beevik/etree v1.8.1
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
-	github.com/chromedp/cdproto v0.161.8
+	github.com/chromedp/cdproto v0.161.9
 	github.com/chromedp/chromedp v0.24.8
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
@@ -53,10 +53,10 @@ require (
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/woozymasta/png v1.3.0
 	github.com/xuri/excelize/v2 v2.11.1
-	github.com/yuin/goldmark/v2 v2.1.17
+	github.com/yuin/goldmark/v2 v2.2.0
 	go.etcd.io/bbolt v1.5.1
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/exp/shiny v0.0.0-20261214193729-c46b427933ef
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
