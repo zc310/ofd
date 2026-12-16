@@ -37,7 +37,7 @@ func DefaultSystemFonts() (*SystemFonts, error) {
 
 // 每个进程按当前目录顺序重建匹配表，确保新增、删除和重名字体的优先级正确。
 func cachedSystemFonts(dirs []string, path string) (*SystemFonts, error) {
-	cache := fontScanCache{current: make(map[string]fontFileRecord)}
+	var cache fontScanCache
 	if f, err := os.Open(path); err == nil {
 		var index fontFileIndex
 		if gob.NewDecoder(f).Decode(&index) == nil && index.Version == SystemFontIndexVersion {
@@ -45,6 +45,7 @@ func cachedSystemFonts(dirs []string, path string) (*SystemFonts, error) {
 		}
 		_ = f.Close()
 	}
+	cache.current = make(map[string]fontFileRecord, len(cache.previous))
 	fonts, err := scanSystemFonts(dirs, &cache)
 	if err == nil && !maps.EqualFunc(cache.previous, cache.current, func(a, b fontFileRecord) bool {
 		return a.Size == b.Size && a.Modified == b.Modified

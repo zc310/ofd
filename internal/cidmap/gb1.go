@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"io"
 	"sync"
+	"unicode/utf8"
 )
 
 //go:generate python3 generate.py /usr/share/poppler
@@ -32,17 +33,39 @@ var gb1Values = sync.OnceValue(func() []uint16 {
 	return values
 })
 
-// gb1Reverse 优先选择与 Adobe-GB1-UCS2 提取文字一致的 CID。
+type gb1ReverseIndex struct {
+	bmp   [1 << 16]uint16
+	extra map[string]uint16
+}
+
+// 基本多文种平面的单字直接按码位索引，扩展字符及异体序列保留完整文本。
+// 按 CID 升序填充，零值表示未命中，重复映射只保留首个非零 CID。
 //
 //nolint:gochecknoglobals // 不可变的反向表惰性加载并在所有文档间共享。
-var gb1Reverse = sync.OnceValue(func() map[string]uint16 {
-	reverse := make(map[string]uint16, gb1Count)
+var gb1Reverse = sync.OnceValue(func() *gb1ReverseIndex {
+	reverse := &gb1ReverseIndex{extra: make(map[string]uint16)}
+	values := gb1Values()
 	for cid := 1; cid < gb1Count; cid++ {
-		text, ok := GB1Text(cid)
-		if ok && text != "" && text != "\uFFFD" {
-			if _, exists := reverse[text]; !exists {
-				reverse[text] = uint16(cid)
+		code := values[cid]
+		text, changed := gb1TextDifferences[cid]
+		if changed || code == 0 {
+			if !changed {
+				text, _ = GB1Text(cid)
 			}
+			if text == "" || text == "\uFFFD" {
+				continue
+			}
+			r, size := utf8.DecodeRuneInString(text)
+			if size != len(text) || r > 0xffff {
+				if reverse.extra[text] == 0 {
+					reverse.extra[text] = uint16(cid)
+				}
+				continue
+			}
+			code = uint16(r)
+		}
+		if code != 0xfffd && reverse.bmp[code] == 0 {
+			reverse.bmp[code] = uint16(cid)
 		}
 	}
 	return reverse
@@ -50,7 +73,13 @@ var gb1Reverse = sync.OnceValue(func() map[string]uint16 {
 
 // GB1CID 查询可供 PDF 字体替代使用的 Adobe-GB1 字符标识。
 func GB1CID(text string) (uint16, bool) {
-	cid, ok := gb1Reverse()[text]
+	index := gb1Reverse()
+	r, size := utf8.DecodeRuneInString(text)
+	if size == len(text) && r <= 0xffff {
+		cid := index.bmp[r]
+		return cid, cid != 0
+	}
+	cid, ok := index.extra[text]
 	return cid, ok
 }
 

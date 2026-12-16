@@ -54,6 +54,11 @@ var (
 
 func Equal(a, b float64) bool { return canvas.Equal(a, b) }
 
+// NewPath 为每条命令预留最多八个数值，限制初始分配为 64 KiB。
+func NewPath(commands int) *Path {
+	return canvas.NewPathFromData(make([]float64, 0, 8*min(commands, 1024)))
+}
+
 func Rectangle(width, height float64) *Path { return canvas.Rectangle(width, height) }
 func RoundedRectangle(width, height, radius float64) *Path {
 	return canvas.RoundedRectangle(width, height, radius)

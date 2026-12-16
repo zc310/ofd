@@ -22,13 +22,29 @@ func TestBinaryImageStreamsPreserveSubimageRowsAndTransparentColors(t *testing.T
 	if !ok {
 		t.Fatal("子图没有保留调色板")
 	}
-	indices, alpha, palette := binaryImageStreams(sub)
+	indices, alpha, palette, bits := binaryImageStreams(sub)
 	if !bytes.Equal(indices, []byte{0x80, 0x80, 0x01, 0}) {
 		t.Fatalf("索引位序或行填充错误: %x", indices)
 	}
 	rgb, wantAlpha, _ := rgbStream(struct{ image.Image }{sub}, sub.Rect.Size())
-	if !bytes.Equal(alpha, wantAlpha) || !bytes.Equal(palette[:3], rgb[3:6]) || !bytes.Equal(palette[3:], rgb[:3]) {
+	if bits != 8 || !bytes.Equal(alpha, wantAlpha) || !bytes.Equal(palette[:3], rgb[3:6]) || !bytes.Equal(palette[3:], rgb[:3]) {
 		t.Fatal("双色索引改变了透明颜色或蒙版")
+	}
+}
+
+func TestBinaryMaskPreservesRowPaddingAndOpacityOrder(t *testing.T) {
+	src := image.NewPaletted(image.Rect(0, 0, 9, 2), color.Palette{color.Transparent, color.Black})
+	src.SetColorIndex(8, 0, 1)
+	src.SetColorIndex(1, 1, 1)
+	_, alpha, _, bits := binaryImageStreams(src)
+	if bits != 1 || !bytes.Equal(alpha, []byte{0, 0x80, 0x40, 0}) {
+		t.Fatalf("软蒙版位深 %d，行数据 %x", bits, alpha)
+	}
+	src.Palette = color.Palette{color.Black, color.Transparent}
+	_, alpha, _, bits = binaryImageStreams(src)
+	_, want, _ := rgbStream(struct{ image.Image }{src}, src.Rect.Size())
+	if bits != 8 || !bytes.Equal(alpha, want) {
+		t.Fatal("调色板次序颠倒时透明度错误")
 	}
 }
 

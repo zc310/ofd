@@ -33,6 +33,18 @@ func TestDecimalPreservesLegacyPrecisionAndRounding(t *testing.T) {
 	}
 }
 
+func TestPathToPDFRepeatedCoordinatesMatchIndependentFormatting(t *testing.T) {
+	negativeZero := math.Copysign(0, -1)
+	path := &Path{}
+	path.MoveTo(0, 1)
+	path.LineTo(negativeZero, 2)
+	path.CubeTo(3.125, 2, 3.125, 4, 5, 4)
+	want := fmt.Sprintf("%s 1 m %s 2 l 3.125 2 3.125 4 5 4 c", dec(0), dec(negativeZero))
+	if got := path.ToPDF(); got != want {
+		t.Fatalf("路径输出=%q，期望 %q", got, want)
+	}
+}
+
 func TestPathToPDFPreservesOperatorsCoordinatesAndSource(t *testing.T) {
 	path := &Path{}
 	path.MoveTo(.5, -.5)

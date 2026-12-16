@@ -9,6 +9,20 @@ import (
 	"testing"
 )
 
+func TestPathCoordinateMatchesFiniteFloat(t *testing.T) {
+	for _, token := range []string{
+		"0", "-0", "595.275", "0001.20", "999999999999999", "0.0000000000001",
+		"9007199254740993", ".5", "1.", "+3", "-0.1", "1e-12", "1e400",
+		"", ".", "1..2", "3-4", "NaN", "Inf",
+	} {
+		got, err := parsePathCoordinate(token, "x坐标")
+		want, wantErr := parseFiniteFloat(token, "x坐标")
+		if math.Float64bits(got) != math.Float64bits(want) || fmt.Sprint(err) != fmt.Sprint(wantErr) {
+			t.Fatalf("%q 解析为 %v, %v，期望 %v, %v", token, got, err, want, wantErr)
+		}
+	}
+}
+
 func TestParsePathDataRejectsNonFiniteValues(t *testing.T) {
 	for _, data := range []string{
 		"M NaN 0",

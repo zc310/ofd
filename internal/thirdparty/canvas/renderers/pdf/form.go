@@ -51,6 +51,10 @@ func (r *PDF) RenderCanvasWith(scene *canvas.Canvas, m canvas.Matrix, draw func(
 	ref, ok := writer.forms[scene]
 	if !ok {
 		form := writer.newContentWriter(scene.W, scene.H)
+		// 只根据直接写入模板的路径预留空间，避免将图片和嵌套模板计入。
+		if n := scene.PathDataLen(); n >= 1024 {
+			form.Grow(12 * min(n, (1<<20)/12))
+		}
 		// Forms inherit the caller's graphics state. Establish the defaults that
 		// the independent content writer assumes, including text spacing and alpha.
 		form.WriteString(" 0 g 0 G 1 w 0 J 0 j 10 M [] 0 d BT 0 Tc 0 Tr ET")
@@ -77,7 +81,12 @@ func (r *PDF) RenderCanvasWith(scene *canvas.Canvas, m canvas.Matrix, draw func(
 		if writer.compress {
 			dict["Filter"] = pdfFilterFlate
 		}
-		ref = writer.writeObject(pdfStream{dict: dict, stream: form.Bytes()})
+		// 大型矢量模板包含大量路径坐标，使用快速无损压缩减少逐页编码耗时。
+		ref = writer.writeObject(pdfStream{
+			dict:      dict,
+			stream:    form.Bytes(),
+			fastFlate: form.Len() >= 256<<10,
+		})
 		// Bound both retained scene pointers and drawing memory. Evicted Forms
 		// remain valid PDF objects; large scenes are written without retention.
 		weight := scene.MemorySize()

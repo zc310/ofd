@@ -2363,23 +2363,37 @@ func (p *Path) ToPDF() string {
 	p = p.ReplaceArcs()
 
 	sb := strings.Builder{}
+	// 按路径数据长度估算 PDF 坐标文本大小，减少长曲线序列化时的反复扩容。
+	sb.Grow(6 * len(p.d))
+	// 相邻点常共享横坐标或纵坐标。按位比较以区分正负零，缓存仅在本路径内使用。
+	var bx, by [32]byte
+	var lastX, lastY uint64
+	var sx, sy []byte
+	writePoint := func(x, y float64) {
+		if sx == nil || math.Float64bits(x) != lastX {
+			sx = formatDec(bx[:0], x)
+			lastX = math.Float64bits(x)
+		}
+		if sy == nil || math.Float64bits(y) != lastY {
+			sy = formatDec(by[:0], y)
+			lastY = math.Float64bits(y)
+		}
+		sb.WriteByte(' ')
+		sb.Write(sx)
+		sb.WriteByte(' ')
+		sb.Write(sy)
+	}
 	var x, y float64
 	for i := 0; i < len(p.d); {
 		cmd := p.d[i]
 		switch cmd {
 		case MoveToCmd:
 			x, y = p.d[i+1], p.d[i+2]
-			sb.WriteByte(' ')
-			sb.WriteString(dec(x).String())
-			sb.WriteByte(' ')
-			sb.WriteString(dec(y).String())
+			writePoint(x, y)
 			sb.WriteString(" m")
 		case LineToCmd:
 			x, y = p.d[i+1], p.d[i+2]
-			sb.WriteByte(' ')
-			sb.WriteString(dec(x).String())
-			sb.WriteByte(' ')
-			sb.WriteString(dec(y).String())
+			writePoint(x, y)
 			sb.WriteString(" l")
 		case QuadToCmd, CubeToCmd:
 			var start, cp1, cp2 Point
@@ -2392,18 +2406,9 @@ func (p *Path) ToPDF() string {
 				cp2 = Point{p.d[i+3], p.d[i+4]}
 				x, y = p.d[i+5], p.d[i+6]
 			}
-			sb.WriteByte(' ')
-			sb.WriteString(dec(cp1.X).String())
-			sb.WriteByte(' ')
-			sb.WriteString(dec(cp1.Y).String())
-			sb.WriteByte(' ')
-			sb.WriteString(dec(cp2.X).String())
-			sb.WriteByte(' ')
-			sb.WriteString(dec(cp2.Y).String())
-			sb.WriteByte(' ')
-			sb.WriteString(dec(x).String())
-			sb.WriteByte(' ')
-			sb.WriteString(dec(y).String())
+			writePoint(cp1.X, cp1.Y)
+			writePoint(cp2.X, cp2.Y)
+			writePoint(x, y)
 			sb.WriteString(" c")
 		case ArcToCmd:
 			panic("arcs should have been replaced")

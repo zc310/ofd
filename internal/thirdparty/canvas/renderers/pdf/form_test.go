@@ -88,6 +88,34 @@ func TestPDFFormSupportsNestedCanvasesAndBoundsCache(t *testing.T) {
 	}
 }
 
+func TestPDFLargeFormPreservesContentAcrossCompressionLevelChanges(t *testing.T) {
+	var output bytes.Buffer
+	r := New(&output, 20, 20, &Options{Compress: true})
+	for _, count := range []int{1, 20000, 1} {
+		start := output.Len()
+		commands := bytes.Repeat([]byte(" 1 2 m 3 4 l S"), count)
+		r.RenderCanvasWith(formScene(), canvas.Identity, func() {
+			_, _ = r.w.Write(commands)
+		})
+		_, stream, ok := bytes.Cut(output.Bytes()[start:], []byte("stream\n"))
+		if !ok {
+			t.Fatal("未找到模板内容流")
+		}
+		reader, err := zlib.NewReader(bytes.NewReader(stream))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(reader)
+		reader.Close()
+		if err != nil || !bytes.HasSuffix(got, commands) {
+			t.Fatalf("模板指令未完整保留，重复次数 %d，错误 %v", count, err)
+		}
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPDFCompressionReusesWriterAndProducesIndependentStreams(t *testing.T) {
 	var output bytes.Buffer
 	w := newPDFWriter(&output)

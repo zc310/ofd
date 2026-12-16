@@ -94,6 +94,7 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 
 	var stream []byte
 	var streamMask []byte
+	maskBits := 8
 
 	size := img.Bounds().Size()
 	filters, filtersMask := flateFilters(w.pdf.compress)
@@ -204,7 +205,7 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 		}
 	} else {
 		if indexed, ok := img.(*image.Paletted); ok && len(indexed.Palette) == 2 {
-			stream, streamMask, palette = binaryImageStreams(indexed)
+			stream, streamMask, palette, maskBits = binaryImageStreams(indexed)
 		} else {
 			stream, streamMask, _ = rgbStream(img, size)
 		}
@@ -234,7 +235,7 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 				"Width":            size.X,
 				"Height":           size.Y,
 				"ColorSpace":       pdfName("DeviceGray"),
-				"BitsPerComponent": 8,
+				"BitsPerComponent": maskBits,
 				"Interpolate":      true,
 				"Filter":           filtersMask,
 			},
@@ -252,26 +253,41 @@ func (w *pdfPageWriter) embedImageWithBounds(img image.Image, enc cimage.ImageEn
 
 // binaryImageStreams 按行从高位开始打包双色索引。只对调色板做反预乘，
 // 保留 rgbStream 的透明黑和半透明舍入，避免缩放插值改变印章边缘。
-func binaryImageStreams(src *image.Paletted) ([]byte, []byte, []byte) {
+func binaryImageStreams(src *image.Paletted) ([]byte, []byte, []byte, int) {
 	swatch := &image.Paletted{Pix: []byte{0, 1}, Stride: 2, Rect: image.Rect(0, 0, 2, 1), Palette: src.Palette}
 	palette, opacity, _ := rgbStream(swatch, swatch.Rect.Size())
 	size := src.Rect.Size()
 	stride := (size.X + 7) / 8
 	indices := make([]byte, stride*size.Y)
 	var alpha []byte
-	if opacity != nil {
+	// 索引 0 全透明、1 全不透明时，索引本身就是 1 位 DeviceGray 软蒙版。
+	// 两者的行填充和位序相同，可共享只读数据，省去逐像素展开。
+	binaryMask := opacity != nil && opacity[0] == 0 && opacity[1] == 255
+	if opacity != nil && !binaryMask {
 		alpha = make([]byte, size.X*size.Y)
 	}
 	for y := range size.Y {
 		row := src.Pix[y*src.Stride : y*src.Stride+size.X]
+		dst := indices[y*stride : (y+1)*stride]
+		// 无需展开透明度时，每八个索引直接合成一个字节，行尾不足八位再逐位补齐。
+		if alpha == nil {
+			for len(row) >= 8 {
+				dst[0] = row[0]<<7 | row[1]<<6 | row[2]<<5 | row[3]<<4 |
+					row[4]<<3 | row[5]<<2 | row[6]<<1 | row[7]
+				row, dst = row[8:], dst[1:]
+			}
+		}
 		for x, index := range row {
-			indices[y*stride+x/8] |= index << (7 - x%8)
+			dst[x/8] |= index << (7 - x%8)
 			if alpha != nil {
 				alpha[y*size.X+x] = opacity[index]
 			}
 		}
 	}
-	return indices, alpha, palette
+	if binaryMask {
+		return indices, indices, palette, 1
+	}
+	return indices, alpha, palette, 8
 }
 
 // alphaGray 提取 8 位透明通道，并报告是否存在非不透明像素。

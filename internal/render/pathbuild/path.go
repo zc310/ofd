@@ -53,10 +53,10 @@ func Object(object spec.PathObject, parentCTM *spec.CTM) *geom.Path {
 // New 按给定仿射坐标变换构造路径，跳过参数缺失或坐标非有限的命令。
 // 圆弧的半径、轴向及扫掠方向与端点一起变换。
 func New(cp *spec.CtPath, transform func(pt spec.StPos) (float64, float64)) *geom.Path {
-	pa := &geom.Path{}
 	if cp == nil || transform == nil {
-		return pa
+		return &geom.Path{}
 	}
+	pa := geom.NewPath(len(cp.AbbreviatedData))
 	var current, start spec.StPos
 	for _, cmd := range cp.AbbreviatedData {
 		switch cmd.Type {

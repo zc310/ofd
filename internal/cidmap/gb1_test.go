@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+func TestGB1CIDMatchesFirstExtractableText(t *testing.T) {
+	want := make(map[string]uint16)
+	for cid := 1; cid < gb1Count; cid++ {
+		text, ok := GB1Text(cid)
+		if ok && text != "" && text != "\uFFFD" && want[text] == 0 {
+			want[text] = uint16(cid)
+		}
+	}
+	check := func(text string) {
+		t.Helper()
+		expected, found := want[text]
+		if got, ok := GB1CID(text); got != expected || ok != found {
+			t.Fatalf("%q 反查得到 (%d, %t)，期望 (%d, %t)", text, got, ok, expected, found)
+		}
+	}
+	for text := range want {
+		check(text)
+	}
+	for r := rune(0); r <= 0xffff; r++ {
+		check(string(r))
+	}
+	for _, text := range []string{"", "\xff", "中文", "中\U000E01EF"} {
+		check(text)
+	}
+}
+
 func TestGB1CompleteMappingFingerprints(t *testing.T) {
 	glyphHash, textHash := sha256.New(), sha256.New()
 	var word [4]byte

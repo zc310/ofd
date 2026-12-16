@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -321,18 +322,30 @@ func (s *SystemFonts) Save(filename string) error {
 }
 
 func (s *SystemFonts) Add(metadata FontMetadata) {
-	// 族名、本地化名称和 PostScript 名称共享同一个只读字体面记录。
+	s.addFace(metadata, false)
+}
+
+func (s *SystemFonts) addFace(metadata FontMetadata, shareAliases bool) {
+	// 默认查询索引中，同一字体面的各个名称可共享只有一个样式的只读表。
+	// 新增第二种样式时单独建表，避免将该样式泄漏给其他别名。
+	var single map[Style]*FontMetadata
 	add := func(key string) {
 		styles := s.Fonts[key]
-		if styles == nil {
-			styles = make(map[Style]*FontMetadata)
-			s.Fonts[key] = styles
+		previous := styles[metadata.Style]
+		if previous != nil && (isFontCollection(metadata.Filename) && !isFontCollection(previous.Filename) ||
+			metadata.Filename == previous.Filename && previous.Index < metadata.Index) {
+			return
 		}
-		if previous := styles[metadata.Style]; previous != nil {
-			if isFontCollection(metadata.Filename) && !isFontCollection(previous.Filename) ||
-				metadata.Filename == previous.Filename && previous.Index < metadata.Index {
-				return
+		if len(styles) == 0 || len(styles) == 1 && previous != nil {
+			if single == nil || !shareAliases {
+				single = map[Style]*FontMetadata{metadata.Style: &metadata}
 			}
+			s.Fonts[key] = single
+			return
+		}
+		if len(styles) == 1 {
+			styles = maps.Clone(styles)
+			s.Fonts[key] = styles
 		}
 		styles[metadata.Style] = &metadata
 	}
@@ -529,7 +542,7 @@ func addSystemFontBatch(fonts *SystemFonts, paths []string, cache *fontScanCache
 		}
 		for _, metadata := range record.Faces {
 			metadata.Filename = paths[i]
-			fonts.Add(metadata)
+			fonts.addFace(metadata, cache != nil)
 		}
 	}
 }
@@ -539,9 +552,18 @@ func FindSystemFonts(dirs []string) (*SystemFonts, error) {
 }
 
 func scanSystemFonts(dirs []string, cache *fontScanCache) (*SystemFonts, error) {
+	// 用上次扫描的字体族及别名数估算匹配表容量，减少重建索引时的扩容。
+	names := 0
+	if cache != nil {
+		for _, record := range cache.previous {
+			for _, face := range record.Faces {
+				names += 1 + len(face.Aliases)
+			}
+		}
+	}
 	fonts := &SystemFonts{
 		Version: SystemFontIndexVersion,
-		Fonts:   map[string]map[Style]*FontMetadata{},
+		Fonts:   make(map[string]map[Style]*FontMetadata, names),
 	}
 	walkedDirs := map[string]bool{}
 	walkDir := func(dir string) error {

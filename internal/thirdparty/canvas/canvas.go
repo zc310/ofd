@@ -905,6 +905,19 @@ func (c *Canvas) MemorySize() int64 {
 	return c.memorySize(make(map[*Canvas]bool), make(map[image.Image]bool))
 }
 
+// PathDataLen 统计当前画布直接绘制的路径数据长度，供矢量输出预估缓冲区大小。
+func (c *Canvas) PathDataLen() int {
+	n := 0
+	for _, layers := range c.layers {
+		for i := range layers {
+			if path := layers[i].path; path != nil {
+				n += len(path.d)
+			}
+		}
+	}
+	return n
+}
+
 func (c *Canvas) memorySize(scenes map[*Canvas]bool, images map[image.Image]bool) int64 {
 	if scenes[c] {
 		return 0

@@ -11,6 +11,21 @@ import (
 	"golang.org/x/image/font/gofont/goregular"
 )
 
+func TestSharedFontAliasesKeepIndependentStylesAndFilePriority(t *testing.T) {
+	fonts := &SystemFonts{Fonts: make(map[string]map[Style]*FontMetadata)}
+	fonts.addFace(FontMetadata{Family: "Demo", Aliases: []string{"示例", "Demo-Regular"}, Filename: "base.ttc", Style: Regular}, true)
+	fonts.addFace(FontMetadata{Family: "Demo", Filename: "bold.ttf", Style: Bold}, true)
+	fonts.Add(FontMetadata{Family: "示例", Filename: "other.ttf", Style: Regular})
+	fonts.addFace(FontMetadata{Family: "示例", Filename: "later.ttc", Style: Regular}, true)
+	for name, want := range map[string]string{
+		"Demo": "bold.ttf", "demo": "bold.ttf", "Demo-Regular": "base.ttc", "示例": "other.ttf",
+	} {
+		if got, ok := fonts.Match(name, Bold); !ok || got.Filename != want {
+			t.Errorf("%s 请求粗体得到 %q，期望 %q", name, got.Filename, want)
+		}
+	}
+}
+
 func TestCachedSystemFontsTracksChangesAndRecovers(t *testing.T) {
 	dir := t.TempDir()
 	index := filepath.Join(t.TempDir(), "ofd", "fonts.gob")

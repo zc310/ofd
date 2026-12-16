@@ -126,6 +126,10 @@ func (s *pathScanner) next() string {
 		i++
 	} else {
 		for i < len(data) {
+			if data[i]-'0' <= 9 || data[i] == '.' {
+				i++
+				continue
+			}
 			if data[i] < utf8.RuneSelf {
 				if isPathSeparator(data[i]) || isPathCommand(data[i]) {
 					break
@@ -291,6 +295,32 @@ func parseArcCommand(scanner *pathScanner) (PathCommand, error) {
 	}, nil
 }
 
+// 短十进制坐标的整数尾数和分母都能用 float64 精确表示，只在除法时舍入。
+// 其他写法和异常输入仍交给原解析器，保留精度和错误信息。
+func parsePathCoordinate(token, name string) (float64, error) {
+	if len(token) == 0 || len(token) > 15 {
+		return parseFiniteFloat(token, name)
+	}
+	var digits uint64
+	scale := uint64(1)
+	fraction := false
+	for i := 0; i < len(token); i++ {
+		d := token[i] - '0'
+		switch {
+		case d <= 9:
+			digits = digits*10 + uint64(d)
+			if fraction {
+				scale *= 10
+			}
+		case token[i] == '.' && !fraction && i > 0:
+			fraction = true
+		default:
+			return parseFiniteFloat(token, name)
+		}
+	}
+	return float64(digits) / float64(scale), nil
+}
+
 // parsePathPoints 将指定数量的坐标点追加到整条路径的坐标缓冲区。
 //
 //nolint:err113 // 迁移时保留既有路径解析错误文本。
@@ -305,12 +335,12 @@ func parsePathPoints(scanner *pathScanner, firstToken string, numPoints int, poi
 		if xToken == "" || yToken == "" {
 			return nil, fmt.Errorf("需要%d个点，但只找到%d个坐标", numPoints, n*2)
 		}
-		x, err := parseFiniteFloat(xToken, "x坐标")
+		x, err := parsePathCoordinate(xToken, "x坐标")
 		if err != nil {
 			return nil, err
 		}
 
-		y, err := parseFiniteFloat(yToken, "y坐标")
+		y, err := parsePathCoordinate(yToken, "y坐标")
 		if err != nil {
 			return nil, err
 		}
