@@ -46,9 +46,18 @@ func Repair(data []byte) ([]byte, error) {
 	if !sfntSignature(data) {
 		return data, nil
 	}
+	d, changed, err := repairDirectory(data)
+	if err != nil || !changed {
+		return data, err
+	}
+	return d.encode(), nil
+}
+
+// 直接保留修复后的表，补字时可一次性编码，无需重新解析中间字体。
+func repairDirectory(data []byte) (directory, bool, error) {
 	d, err := readDirectory(data)
 	if err != nil {
-		return data, err
+		return directory{}, false, err
 	}
 	changed := false
 	if cff := d.get("CFF "); cff != nil {
@@ -82,16 +91,13 @@ func Repair(data []byte) ([]byte, error) {
 		if count != 0 && !hasGlyphAddress(d.get("cmap")) {
 			body, err := withGlyphAddresses(d.get("cmap"), count)
 			if err != nil {
-				return data, fmt.Errorf("repair cmap: %w", err)
+				return directory{}, false, fmt.Errorf("repair cmap: %w", err)
 			}
 			d.put("cmap", body)
 			changed = true
 		}
 	}
-	if !changed {
-		return data, nil
-	}
-	return d.encode(), nil
+	return d, changed, nil
 }
 
 // Repairer 缓存只读的字体表和字符映射，供同一字体反复修复时复用。
@@ -108,12 +114,20 @@ type Repairer struct {
 }
 
 func NewRepairer(data []byte) *Repairer {
-	r := &Repairer{}
-	r.base, r.err = Repair(data)
-	if r.err != nil || !sfntSignature(r.base) {
-		return r
+	r := &Repairer{base: data}
+	if sfntSignature(data) {
+		var changed bool
+		r.font, changed, r.err = repairDirectory(data)
+		if changed {
+			r.base = nil
+		}
+	} else {
+		r.base, r.err = Repair(data)
+		if r.err != nil || !sfntSignature(r.base) {
+			return r
+		}
+		r.font, r.err = readDirectory(r.base)
 	}
-	r.font, r.err = readDirectory(r.base)
 	if r.err == nil {
 		if ordered, ok := orderedCmapCharacters(r.font.get("cmap")); ok {
 			r.ordered = ordered
@@ -166,6 +180,14 @@ func (r *Repairer) WithGlyphReferences(mappings []GlyphMapping) ([]byte, error) 
 	return r.WithGlyphs(resolved)
 }
 
+// 未补字时也返回独立的字节切片，避免调用方修改共享表。
+func (r *Repairer) baseBytes() []byte {
+	if r.base == nil && r.font.tables != nil {
+		return r.font.encode()
+	}
+	return slices.Clone(r.base)
+}
+
 func (r *Repairer) WithGlyphs(mappings []GlyphMapping) ([]byte, error) {
 	if r == nil {
 		return nil, fmt.Errorf("nil font repairer")
@@ -174,7 +196,7 @@ func (r *Repairer) WithGlyphs(mappings []GlyphMapping) ([]byte, error) {
 		return r.base, r.err
 	}
 	if r.characters == nil && r.ordered == nil || len(mappings) == 0 {
-		return slices.Clone(r.base), nil
+		return r.baseBytes(), nil
 	}
 	requested := make(map[uint32]uint16, len(mappings))
 	var glyphCount uint16
@@ -187,7 +209,7 @@ func (r *Repairer) WithGlyphs(mappings []GlyphMapping) ([]byte, error) {
 		}
 	}
 	if len(requested) == 0 {
-		return slices.Clone(r.base), nil
+		return r.baseBytes(), nil
 	}
 	// 先移除显式指定字形的旧别名，再统一应用全部请求映射，
 	// 避免 map 遍历顺序影响结果。
@@ -199,7 +221,7 @@ func (r *Repairer) WithGlyphs(mappings []GlyphMapping) ([]byte, error) {
 	d.tables = slices.Clone(d.tables)
 	entries, err := encodings(d.get("cmap"))
 	if err != nil {
-		return slices.Clone(r.base), err
+		return r.baseBytes(), err
 	}
 	// 保留异体选择符子表。其他编码可能让字体消费者在回退查询时命中旧别名，
 	// 因此将权威映射统一写入一个 Unicode 子表。

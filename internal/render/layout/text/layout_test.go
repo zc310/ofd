@@ -40,6 +40,27 @@ func (runPositionFace) GlyphIndex(rune) uint16              { return 1 }
 func (runPositionFace) IsCFF() bool                         { return false }
 func (runPositionFace) VerticalMetrics() (float64, float64) { return .8, .2 }
 
+func TestWalkMappedTextMatchesFullGlyphPositioning(t *testing.T) {
+	code := spec.TextCode{Value: "A中𠀀", X: 2, Y: 3, DeltaX: []float64{2}, DeltaY: []float64{0, 1}}
+	tr := spec.CTCGTransform{CodePosition: 4, CodeCount: 3, GlyphCount: 3, Glyphs: []int{1, 2, 3}}
+	walk := func(transforms ...spec.CTCGTransform) []Run {
+		var runs []Run
+		var object spec.TextObject
+		object.CGTransform = transforms
+		WalkRuns(runPositionFace{}, object, code, 4, func(run Run) { runs = append(runs, run) })
+		return runs
+	}
+	// 追加范围外的变换，让对照组走完整的逐字形定位。
+	if got, want := walk(tr), walk(tr, spec.CTCGTransform{CodePosition: 9}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("一字一形定位结果 %v，期望 %v", got, want)
+	}
+	for _, value := range []string{"ab", "a\u0301b", "a\U000f0001b", "a\nb"} {
+		if canWalkMappedText(runPositionFace{}, value, tr, 4) {
+			t.Errorf("%q 应走完整字形选择", value)
+		}
+	}
+}
+
 func TestWalkRunsPreservesSmallExplicitAdvancesBeforeCTM(t *testing.T) {
 	for _, delta := range []float64{.975, 1.025, 0, -.1} {
 		code := spec.TextCode{Value: "方案的人工智能公司。", Y: .835}

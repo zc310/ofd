@@ -152,9 +152,18 @@ func TestAnoOrderedCmapRepairMatchesLegacyBytes(t *testing.T) {
 			if repairer.err != nil {
 				t.Fatal(repairer.err)
 			}
+			// 对照先输出完整修复字体、再读回目录并补字的两阶段流程。
+			base, err := Repair(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := readDirectory(base)
+			if err != nil {
+				t.Fatal(err)
+			}
 			reference := &Repairer{
-				base: repairer.base, font: repairer.font,
-				characters: cmapCharacters(repairer.font.get("cmap")),
+				base: base, font: parsed,
+				characters: cmapCharacters(parsed.get("cmap")),
 			}
 			for _, mappings := range [][]GlyphMapping{
 				nil, {{'文', 1}, {'字', 2}}, {{GlyphRune(1), 2}, {'中', count - 1}, {'A', 20}},

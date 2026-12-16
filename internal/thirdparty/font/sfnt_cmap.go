@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 
@@ -53,20 +54,17 @@ func (subtable *cmapFormat4) Get(r rune) (uint16, bool) {
 		return 0, false
 	}
 	n := len(subtable.StartCode)
-	for i := 0; i < n; i++ {
-		if subtable.StartCode[i] <= uint16(r) && uint16(r) <= subtable.EndCode[i] {
-			if subtable.IdRangeOffset[i] == 0 {
-				// is modulo 65536 with the idDelta cast and addition overflow
-				return uint16(subtable.IdDelta[i]) + uint16(r), true
-			}
-			// idRangeOffset/2  ->  offset value to index of words
-			// r-startCode  ->  difference of rune with startCode
-			// -(n-1)  ->  subtract offset from the current idRangeOffset item
-			index := int(subtable.IdRangeOffset[i]/2) + int(uint16(r)-subtable.StartCode[i]) - (n - i)
-			return subtable.GlyphIdArray[index], true // index is always valid
-		}
+	code := uint16(r)
+	i, _ := slices.BinarySearch(subtable.EndCode, code)
+	if i == n || code < subtable.StartCode[i] {
+		return 0, false
 	}
-	return 0, false
+	if subtable.IdRangeOffset[i] == 0 {
+		return uint16(subtable.IdDelta[i]) + code, true
+	}
+	// OpenType cmap Format 4 的偏移量以当前 idRangeOffset 字段为基准。
+	index := int(subtable.IdRangeOffset[i]/2) + int(code-subtable.StartCode[i]) - (n - i)
+	return subtable.GlyphIdArray[index], true
 }
 
 func (subtable *cmapFormat4) ToUnicode(glyphID uint16) []rune {
@@ -129,10 +127,12 @@ func (subtable *cmapFormat12) Get(r rune) (uint16, bool) {
 	if r < 0 {
 		return 0, false
 	}
-	for i := 0; i < len(subtable.StartCharCode); i++ {
-		if subtable.StartCharCode[i] <= uint32(r) && uint32(r) <= subtable.EndCharCode[i] {
-			return uint16((uint32(r) - subtable.StartCharCode[i]) + subtable.StartGlyphID[i]), true
-		}
+	// OpenType cmap Format 12 解析时已验证各段有序且不重叠。
+	// 找到首个终点不小于目标的段，再排除段间空隙。
+	code := uint32(r)
+	i, _ := slices.BinarySearch(subtable.EndCharCode, code)
+	if i < len(subtable.StartCharCode) && subtable.StartCharCode[i] <= code {
+		return uint16(code - subtable.StartCharCode[i] + subtable.StartGlyphID[i]), true
 	}
 	return 0, false
 }

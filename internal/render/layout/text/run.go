@@ -1,6 +1,8 @@
 package text
 
 import (
+	"unicode"
+
 	"github.com/zc310/ofd/internal/fontrepair"
 	"github.com/zc310/ofd/pkg/spec"
 )
@@ -31,6 +33,10 @@ func WalkRuns(face Face, object spec.TextObject, code spec.TextCode, codePositio
 			walkPositionedText(face, object, code, visit)
 			return
 		}
+	} else if len(object.CGTransform) == 1 && DirectionsZero(object) &&
+		canWalkMappedText(face, code.Value, object.CGTransform[0], codePosition) {
+		walkPositionedText(face, object, code, visit)
+		return
 	}
 	glyphs := CodeGlyphs(face, []rune(code.Value), object.CGTransform, codePosition)
 	if len(glyphs) == 0 {
@@ -85,6 +91,23 @@ func WalkRuns(face Face, object spec.TextObject, code spec.TextCode, codePositio
 	}
 	flushSemanticRun()
 	flushRun()
+}
+
+// 仅在整个 TextCode 一字一形且 CodeGlyphs 会逐字选用原文时省去字形数组。
+// CFF、组合符号及私有字形地址仍交给完整的字形选择流程。
+func canWalkMappedText(face Face, value string, tr spec.CTCGTransform, position int) bool {
+	if tr.CodePosition != position || tr.CodeCount != tr.GlyphCount || tr.GlyphCount != len(tr.Glyphs) || face.IsCFF() {
+		return false
+	}
+	i := 0
+	for _, r := range value {
+		if i >= len(tr.Glyphs) || tr.Glyphs[i] < 0 || tr.Glyphs[i] > 0xffff ||
+			!RenderableRune(r) || unicode.IsMark(r) || r >= fontrepair.GlyphRune(0) || !CanRenderRune(face, r) {
+			return false
+		}
+		i++
+	}
+	return i == tr.CodeCount
 }
 
 // 普通横排文字的每个码位恰好消费一个定位增量。直接按 UTF-8 边界切段，
