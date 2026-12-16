@@ -27,20 +27,35 @@ func (p encoderBufferPool) Put(buffer *wpng.EncoderBuffer) {
 
 // EncodePNG 使用默认压缩级别和池化的 PNG 编码缓冲区写出图像。
 func EncodePNG(w io.Writer, img image.Image) error {
-	return encodePNG(w, img, wpng.DefaultCompression)
+	return encodePNG(w, img, wpng.DefaultCompression, false)
 }
 
 // EncodePNGLevel 使用指定压缩级别和池化缓冲区写出图像。
 func EncodePNGLevel(w io.Writer, img image.Image, level int) error {
-	return encodePNG(w, img, wpng.CompressionLevel(level))
+	return encodePNG(w, img, wpng.CompressionLevel(level), false)
 }
 
-func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel) error {
+// EncodePNGCompact 为默认压缩路径选择紧凑无损编码：按需使用索引色和重复行复用，
+// 压缩级别保持编码器默认值。重复行复用仅在 amd64 AVX2/SSSE3 快速路径支持的
+// 尺寸范围内启用，其他情况使用通用编码路径。
+func EncodePNGCompact(w io.Writer, img image.Image) error {
+	return encodePNG(w, img, wpng.DefaultCompression, true)
+}
+
+func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel, repeatedRows bool) error {
 	if rgba, ok := img.(*image.RGBA); ok && level >= 0 && level <= 9 {
+		// 级别 1 优先速度，不额外扫描少色页面。
+		if level != 1 {
+			if palette := compactPNGPalette(rgba); palette != nil {
+				return encodeZlibPNG(w, int(level), func(e *pngStream) error {
+					return palette.writeImage(e, rgba)
+				})
+			}
+		}
 		fast := supportsFastPNG(rgba)
 		gray, opaque := classifyRGBA(rgba, fast)
 		if fast && opaque {
-			return encodeOpaquePNG(w, rgba, int(level), gray)
+			return encodeOpaquePNG(w, rgba, int(level), gray, repeatedRows)
 		}
 		if gray {
 			img = extractGray(rgba)

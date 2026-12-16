@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/png"
 	"io"
@@ -13,7 +14,77 @@ import (
 	"testing"
 
 	wpng "github.com/woozymasta/png"
+	"github.com/zc310/ofd/internal/media"
+	"github.com/zc310/ofd/pkg/creator"
 )
+
+func TestPNGPageUsesCompactEncodingOnlyForDefaultLevel(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 640, 480))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	for _, level := range []int{0, 1, 6, 7, 9} {
+		var got, want bytes.Buffer
+		conv := newConverter(t.Context(), PNGCompressionLevel(level))
+		if err := conv.encodePNGPage(&got, img); err != nil {
+			t.Fatal(err)
+		}
+		if level == 0 {
+			if err := media.EncodePNGCompact(&want, img); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := media.EncodePNGLevel(&want, img, level); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			t.Fatalf("PNG 压缩级别 %d 未正确传递", level)
+		}
+	}
+}
+
+func TestPNGIndexedFewColorsThroughSerialAndParallelConversion(t *testing.T) {
+	document := creator.Document{
+		ID:       "png-few-colors",
+		PageSize: creator.PageSize{Width: 90, Height: 90},
+		Pages:    []creator.Page{{}, {}},
+	}
+	input, err := creator.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, parallel := range []bool{false, true} {
+		var reference []*image.RGBA
+		for _, level := range []int{1, 0} {
+			var outputs []*bytes.Buffer
+			err := Image(t.Context(), input, PNG(), DPI(25.4), BgColor(color.NRGBA{R: 0, G: 140, B: 207, A: 255}),
+				ParallelRendering(parallel), PNGCompressionLevel(level), Writer(func(page int) (io.WriteCloser, error) {
+					if page != len(outputs)+1 {
+						t.Fatalf("输出页码 %d 不连续", page)
+					}
+					buf := new(bytes.Buffer)
+					outputs = append(outputs, buf)
+					return &nopWriteCloser{buf}, nil
+				}))
+			if err != nil || len(outputs) != 2 {
+				t.Fatalf("parallel=%t level=%d：输出 %d 页，错误 %v", parallel, level, len(outputs), err)
+			}
+			for i, output := range outputs {
+				if level == 0 && (output.Len() < 26 || output.Bytes()[25] != 3) {
+					t.Fatalf("parallel=%t：第 %d 页应使用索引 PNG", parallel, i+1)
+				}
+				decoded, err := png.Decode(bytes.NewReader(output.Bytes()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := image.NewRGBA(decoded.Bounds())
+				draw.Draw(got, got.Bounds(), decoded, decoded.Bounds().Min, draw.Src)
+				if level == 1 {
+					reference = append(reference, got)
+				} else if !bytes.Equal(got.Pix, reference[i].Pix) {
+					t.Fatalf("parallel=%t：第 %d 页的调色板改变了像素", parallel, i+1)
+				}
+			}
+		}
+	}
+}
 
 func TestPNGParallelPreservesPageOrderAndBytes(t *testing.T) {
 	const count = 9
@@ -66,7 +137,7 @@ func TestPNGParallelStopsOpeningWritersAfterCancelOrFailure(t *testing.T) {
 	}
 }
 
-// 两条渲染路径与各公开入口都应传递压缩级别，默认使用编码器默认值，解码像素无损。
+// 两条渲染路径与各公开入口都应传递压缩级别，默认按页面内容采用紧凑无损编码，解码像素无损。
 func TestPNGCompressionLevelsPreservePixelsAcrossEntryPointsAndBackends(t *testing.T) {
 	input := conversionOutputFixture(t, 1)
 	documents, ofd, err := parseRenderDocuments(input, newConverter(t.Context()))
@@ -122,16 +193,16 @@ func TestPNGCompressionLevelsPreservePixelsAcrossEntryPointsAndBackends(t *testi
 				if !bytes.Equal(outputs[-1], outputs[0]) {
 					t.Fatal("省略压缩级别应与设置 0 的输出一致")
 				}
-				decoded, err := png.Decode(bytes.NewReader(outputs[0]))
+				decoded, err := png.Decode(bytes.NewReader(outputs[6]))
 				if err != nil {
 					t.Fatal(err)
 				}
 				var expected bytes.Buffer
-				if err := (&wpng.Encoder{}).Encode(&expected, decoded); err != nil {
+				if err := (&wpng.Encoder{CompressionLevel: 6}).Encode(&expected, decoded); err != nil {
 					t.Fatal(err)
 				}
-				if !bytes.Equal(outputs[0], expected.Bytes()) {
-					t.Fatal("级别 0 应使用 PNG 编码器的默认压缩级别")
+				if !bytes.Equal(outputs[6], expected.Bytes()) {
+					t.Fatal("显式级别 6 应使用 PNG 编码器的 6 级压缩")
 				}
 				if bytes.Equal(outputs[1], outputs[9]) {
 					t.Fatal("级别 1 与 9 的输出完全相同，压缩选项可能未传递到编码器")

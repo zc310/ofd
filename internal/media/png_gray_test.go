@@ -34,6 +34,42 @@ func ihdrColorType(t *testing.T, data []byte) byte {
 	return data[25]
 }
 
+func TestClassifyRGBAFindsEveryChannelAcrossGroupBoundaries(t *testing.T) {
+	for width := 1; width <= 13; width++ {
+		img := image.NewRGBA(image.Rect(0, 0, width, 2))
+		for i := range img.Pix {
+			img.Pix[i] = 255
+		}
+		for i := range img.Stride {
+			img.Pix[img.Stride+i] = 254
+			gray, opaque := classifyRGBA(img, true)
+			if gray || opaque != (i%4 != 3) {
+				t.Fatalf("宽度 %d，偏移 %d：灰度 %t，不透明 %t", width, i, gray, opaque)
+			}
+			img.Pix[0] = 0
+			if _, got := classifyRGBA(img, true); got != opaque {
+				t.Fatalf("宽度 %d，偏移 %d：彩色首行改变透明度判断", width, i)
+			}
+			img.Pix[0], img.Pix[img.Stride+i] = 255, 255
+		}
+	}
+}
+
+func TestClassifyRGBAChecksChangesAfterRepeatedRows(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 320, 200))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	img.Pix[100*img.Stride-4] = 0
+	if gray, opaque := classifyRGBA(img, true); gray || !opaque {
+		t.Fatal("未识别重复灰度行之后的彩色像素")
+	}
+	clear(img.Pix[len(img.Pix)-4:])
+	if gray, opaque := classifyRGBA(img, true); gray || opaque {
+		t.Fatal("未识别重复行之后的透明像素")
+	}
+}
+
 func TestOpaqueGrayEncodesAsGrayscaleAndRoundTrips(t *testing.T) {
 	img := grayFixture(320, 200, true)
 	for _, level := range []int{0, 7} {

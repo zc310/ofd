@@ -18,7 +18,7 @@ func init() {
 
 type pngEncoder struct{}
 
-var errPNGCompressionLevel = errors.New("PNG 压缩级别必须为 0-9（0 使用编码器默认级别）")
+var errPNGCompressionLevel = errors.New("PNG 压缩级别必须为 0-9（0 使用紧凑无损编码）")
 
 var (
 	errImageOutput = errors.New("未设置图像输出参数")

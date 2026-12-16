@@ -49,7 +49,8 @@ ofd-converter --help
 | `--config`            | 加载 YAML 配置，按输入扩展名调用外部命令生成 PDF 或 OFD |
 | `-html-format`         | HTML 页面格式: `png`, `jpg`, `webp` 或 `svg`，默认 `png` |
 | `-dpi`                 | 输出分辨率 (1-1200)，默认 150                                                                                                                         |
-| `-png-compression-level` | PNG 无损压缩级别 `1-9`；`1` 优先速度，`9` 优先压缩率，默认 `0` 使用编码器的默认级别 |
+| `-png-compression-level` | PNG 无损压缩级别 `1-9`；`1` 优先速度，`9` 优先压缩率；默认 `0` 使用紧凑无损编码（索引色与重复行复用），压缩级别为编码器默认值 |
+| `--parallel-rendering` | 并行渲染 PDF 和多页 PNG，按页序写出，默认关闭 |
 | `-raster-backend`      | PNG/JPG/WebP 栅格后端：`canvas`（默认） |
 | `-page`                | 指定全局页码 (从 1 开始)，0 表示全部文档体的页面；OFD 输入的 PDF/PS/TeX/文本/Markdown/图片等输出使用此页码                                                      |
 | `-bg`                  | 背景颜色: `transparent`, `white`, `black`，默认 `white`                                                                                               |
@@ -591,6 +592,25 @@ ofd-converter --input-dir ./docs --output-dir ./ofd --format ofd --external-work
 `output/nested/demo/page-0001.png` 等页面文件。批量转换不会覆盖输入目录中的同名文件；如果有文件转换失败，
 命令会在所有任务完成后返回退出码 `1`，并列出失败文件及错误原因。默认直接覆盖已有输出；使用
 `-overwrite=false` 时，已有输出会记为失败且不会覆盖；使用 `-skip-existing` 时，已有输出会跳过且不计为失败。
+
+### PNG 压缩和 PDF、PNG 并行渲染
+
+PNG 输出保持像素无损。默认设置下，适合的少色不透明页面会使用索引色；在支持 AVX2 和
+SSSE3 的 amd64 平台上，宽度 `256-16384`、高度 `64-1048576` 的不透明 RGBA 页面若同时
+命中大量同色与重复行采样，还会使用未滤波（None）行数据并复用重复行 DEFLATE 块。以上
+紧凑策略均保持编码器默认压缩级别，其他平台或尺寸回退到通用编码路径。显式指定 `1-9` 时
+跳过重复行优化，使用对应压缩级别与通用页面策略；除 1 级外，适合的少色不透明页面还会
+使用索引色。需要优先转换速度时可使用 1 级。
+
+OFD 转 PDF 或多页 PNG 时可用 `--parallel-rendering` 并行渲染，最多同时处理 4 页。
+PNG 仅在默认渲染后端启用并行，支持目录和 ZIP 输出，大页回退到串行处理。
+并行渲染会增加内存占用，批量转换时每个 `--workers` 任务单独计算。
+
+```bash
+ofd-converter --format png --page 1 --png-compression-level 1 input.ofd output.png
+ofd-converter --format png --parallel-rendering input.ofd pages.zip
+ofd-converter --format pdf --parallel-rendering input.ofd output.pdf
+```
 
 ### 输出到标准输出
 

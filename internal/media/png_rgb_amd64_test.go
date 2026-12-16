@@ -82,7 +82,10 @@ func TestPNGDefaultRecoversAfterIDATWriteFailure(t *testing.T) {
 		img.Pix[i] = 255
 	}
 	checkIDATRecovery(t, img, extractGray(img))
-	img.Pix[0] = 254
+	// 超过调色板上限，确保继续验证快速 RGB 编码器的错误恢复。
+	for x := range 5 {
+		img.Pix[x*4] = byte(254 - x)
+	}
 	checkIDATRecovery(t, img, img)
 }
 

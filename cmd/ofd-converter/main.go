@@ -101,6 +101,7 @@ type options struct {
 	noHTMLTextLayer         bool
 	dpi                     int
 	pngCompressionLevel     int
+	parallelRendering       bool
 	pdfLossyImages          bool
 	pdfEmbedExternalFonts   bool
 	rasterBackend           string
@@ -249,7 +250,8 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVar(&opts.htmlFormat, "html-format", opts.htmlFormat, "HTML 页面格式: png, jpg, webp, svg")
 	flags.BoolVar(&opts.noHTMLTextLayer, "no-html-text-layer", false, "OFD 转 HTML 时不输出透明文字层（默认输出，文字因此可选中、可查找、可朗读）")
 	flags.IntVar(&opts.dpi, "dpi", opts.dpi, "输出分辨率 (1-1200)")
-	flags.IntVar(&opts.pngCompressionLevel, "png-compression-level", 0, "PNG 无损压缩级别 (1-9；1 优先速度，9 优先压缩率；0 使用编码器默认级别)")
+	flags.IntVar(&opts.pngCompressionLevel, "png-compression-level", 0, "PNG 无损压缩级别 (1-9；1 优先速度，9 优先压缩率；0 使用紧凑无损编码，压缩级别为默认值)")
+	flags.BoolVar(&opts.parallelRendering, "parallel-rendering", false, "并行渲染 PDF 和多页 PNG，按页序写出，增加内存占用")
 	flags.BoolVar(&opts.pdfLossyImages, "pdf-lossy-images", false, "OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 75），透明蒙版仍无损保存；默认关闭")
 	flags.BoolVar(&opts.pdfEmbedExternalFonts, "pdf-embed-external-fonts", false, "OFD 转 PDF 时嵌入系统或注册的回退字体；默认仅嵌入 OFD 内嵌字体")
 	flags.StringVar(&opts.rasterBackend, "raster-backend", "", "PNG/JPG/WebP 栅格后端: canvas；缺省 canvas(矢量表面光栅化)")
@@ -361,6 +363,7 @@ func normalizeConverterArgs(args []string) []string {
 		"dpi":    true, "page": true, "bg": true, "dir": true, "workers": true,
 		"raster-backend":           true,
 		"png-compression-level":    true,
+		"parallel-rendering":       true,
 		"pdf-lossy-images":         true,
 		"pdf-embed-external-fonts": true,
 		"external-workers":         true, "soffice": true, "xpstopdf": true, "office-timeout": true,
@@ -395,7 +398,7 @@ func normalizeConverterArgs(args []string) []string {
 
 func run(opts *options) error {
 	if opts.pngCompressionLevel < 0 || opts.pngCompressionLevel > 9 {
-		return usageErrorf("png-compression-level 必须为 0-9（0 使用编码器默认级别）")
+		return usageErrorf("png-compression-level 必须为 0-9（0 使用紧凑无损编码，压缩级别为默认值）")
 	}
 	if _, err := opts.csvOptions.Normalize(); err != nil {
 		return usageError(err)
@@ -1094,7 +1097,8 @@ func convertToPagedDocument(opts *options, format string) error {
 	if format == "ps" || format == "tex" {
 		option = append(option, converter.DPI(float64(opts.dpi)), converter.BgColor(parseBgColor(opts.bg)))
 	} else {
-		option = append(option, converter.PDFLossyImages(opts.pdfLossyImages), converter.PDFEmbedExternalFonts(opts.pdfEmbedExternalFonts))
+		option = append(option, converter.ParallelRendering(opts.parallelRendering),
+			converter.PDFLossyImages(opts.pdfLossyImages), converter.PDFEmbedExternalFonts(opts.pdfEmbedExternalFonts))
 	}
 	if opts.page > 0 {
 		option = append(option, converter.Page(opts.page))
@@ -1143,6 +1147,7 @@ func convertToImage(opts *options, format string) error {
 	option := []converter.Option{
 		converter.DPI(float64(opts.dpi)),
 		converter.PNGCompressionLevel(opts.pngCompressionLevel),
+		converter.ParallelRendering(opts.parallelRendering),
 		converter.BgColor(parseBgColor(opts.bg)),
 		imageFormatOption(format),
 	}

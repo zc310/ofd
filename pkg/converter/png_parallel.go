@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/zc310/ofd/internal/contextio"
-	"github.com/zc310/ofd/internal/media"
 	"github.com/zc310/ofd/internal/render"
 )
 
@@ -23,7 +22,7 @@ func (s *pngSlot) start(c *Converter, surface render.VectorSurface) {
 	s.done.Go(func() {
 		img := surface.Rasterize(c.dpi, &s.img)
 		if c.checkCancelled() == nil {
-			s.err = media.EncodePNGLevel(contextio.Writer(c.Context(), &s.buf), img, c.pngCompressionLevel)
+			s.err = c.encodePNGPage(contextio.Writer(c.Context(), &s.buf), img)
 		}
 	})
 }

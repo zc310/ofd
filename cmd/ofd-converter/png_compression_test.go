@@ -8,12 +8,62 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/zc310/ofd/pkg/converter"
 )
+
+func TestPNGParallelPreservesPageOrderAndContents(t *testing.T) {
+	input := "../../testdata/ofdrw/999.ofd"
+	if _, err := os.Stat(input); errors.Is(err, os.ErrNotExist) {
+		t.Skipf("缺少 %s", input)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	var expected [][]byte
+	for _, flag := range []string{"", "--parallel-rendering", "-parallel-rendering"} {
+		path := filepath.Join(t.TempDir(), "pages.zip")
+		args := []string{"--format=png", "--dpi=36"}
+		if flag != "" {
+			args = append(args, flag)
+		}
+		opts, err := parseArgs(append(args, input, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opts.parallelRendering != (flag != "") {
+			t.Fatalf("并行参数解析错误 %q", flag)
+		}
+		if err := run(opts); err != nil {
+			t.Fatal(err)
+		}
+		archive, err := zip.OpenReader(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer archive.Close()
+		if len(archive.File) < 2 || (flag != "" && len(archive.File) != len(expected)) {
+			t.Fatalf("页数异常 %d", len(archive.File))
+		}
+		for i, entry := range archive.File {
+			if entry.Name != fmt.Sprintf("page-%04d.png", i+1) {
+				t.Fatalf("第 %d 个条目名称错误 %q", i+1, entry.Name)
+			}
+			data, err := fs.ReadFile(archive, entry.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if flag == "" {
+				expected = append(expected, data)
+			} else if !bytes.Equal(data, expected[i]) {
+				t.Fatalf("并行渲染改变了 %s", entry.Name)
+			}
+		}
+	}
+}
 
 func TestPNGCompressionFlagDefaultsAndLegacySyntax(t *testing.T) {
 	defaults, err := parseArgs([]string{"input.ofd"})

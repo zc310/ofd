@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"io"
 	"runtime"
 
 	"github.com/kovidgoyal/imaging"
@@ -90,7 +91,7 @@ func (c *Converter) renderPage(pageNumber int, page render.VectorSurface, reusab
 			if err := c.checkCancelled(); err != nil {
 				return err
 			}
-			if err := media.EncodePNGLevel(output, img, c.pngCompressionLevel); err != nil {
+			if err := c.encodePNGPage(output, img); err != nil {
 				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
 			}
 		case "jpeg", "jpg":
@@ -157,7 +158,7 @@ func (c *Converter) renderRasterPage(pageNumber int, img image.Image) (err error
 
 		switch c.format {
 		case "png":
-			if err := media.EncodePNGLevel(output, img, c.pngCompressionLevel); err != nil {
+			if err := c.encodePNGPage(output, img); err != nil {
 				return fmt.Errorf("写入第%d页失败: %w", pageNumber, err)
 			}
 		case "webp":
@@ -208,6 +209,13 @@ func (c *Converter) validateConfig() error {
 		return errors.New("未设置图像输出参数")
 	}
 	return nil
+}
+
+func (c *Converter) encodePNGPage(w io.Writer, img image.Image) error {
+	if c.pngCompressionLevel == 0 {
+		return media.EncodePNGCompact(w, img)
+	}
+	return media.EncodePNGLevel(w, img, c.pngCompressionLevel)
 }
 
 func (c *Converter) renderDocument(doc *render.Document) error {
