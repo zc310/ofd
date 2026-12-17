@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/xml"
 	"reflect"
 	"strings"
@@ -8,6 +9,60 @@ import (
 
 	"github.com/zc310/ofd/pkg/spec"
 )
+
+func TestPageElementTextPreservesFragmentsWithoutModifyingInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"单段", "M 1 2 L 3 4 C", "M 1 2 L 3 4 C"},
+		{"多段", "M 1<!--注释--><![CDATA[ 2 L]]> 3 4 C", "M 1 2 L 3 4 C"},
+		{"忽略子元素", "M 1<Unknown>忽略</Unknown> 2", "M 1 2"},
+		{"空片段", "<![CDATA[]]>M 1 2<![CDATA[]]>", "M 1 2"},
+		{"空文本", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := "<AbbreviatedData>" + tc.body + "</AbbreviatedData>"
+			input := make([]byte, len(source), len(source)+1)
+			copy(input, source)
+			before := bytes.Clone(input)
+			p := newPageLexer(input)
+			p.Next()
+			got, err := p.parseElementText()
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("元素文本 = %q, %v；期望 %q", got, err, tc.want)
+			}
+			if !bytes.Equal(input, before) {
+				t.Fatal("拼接文本修改了输入 XML")
+			}
+		})
+	}
+}
+
+func TestPagePathAndResourceRemainValidAfterInputChanges(t *testing.T) {
+	for _, body := range []string{
+		"M 1 2 L 3 4 C",
+		"M 1<!--分段--><![CDATA[ 2 L]]> 3 4 C",
+	} {
+		source := `<Page><PageRes>Res/Page&amp;One.xml</PageRes><Content><Layer>` +
+			`<PathObject><AbbreviatedData>` + body + `</AbbreviatedData></PathObject>` +
+			`</Layer></Content></Page>`
+		input := make([]byte, len(source), len(source)+1)
+		copy(input, source)
+		page, err := ParsePageContentXML(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(input)
+		if len(page.PageRes) != 1 || string(page.PageRes[0]) != "Res/Page&One.xml" {
+			t.Fatalf("输入修改影响了页面资源：%v", page.PageRes)
+		}
+		path := page.Content.Layer[0].Items[0].Path.AbbreviatedData
+		want, err := spec.ParsePathData("M 1 2 L 3 4 C")
+		if err != nil || !reflect.DeepEqual(path, want) {
+			t.Fatalf("输入修改影响了路径：%v / %v", path, err)
+		}
+	}
+}
 
 func TestParseTextCodePreservesMixedTextAndCDATA(t *testing.T) {
 	for _, tc := range []struct {

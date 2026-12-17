@@ -1084,27 +1084,42 @@ func (p *pageLexer) parseCompositeObject() (*spec.CompositeObject, error) {
 	}
 }
 
-// parseElementText 读取元素文本并返回，消费到匹配的结束标记。
+// parseElementText 读取元素文本并消费到结束标记。单段文本可能引用输入，
+// 调用方须立即解析，不能修改或直接保存返回的字节。
 func (p *pageLexer) parseElementText() ([]byte, error) {
 	void, err := p.ReadAttrs(func(_, _ []byte) error { return nil })
 	if err != nil || void {
 		return nil, err
 	}
-	var text []byte
+	var first, text []byte
+	parts := 0
 	for {
 		tt, buf, start := p.Next()
 		switch tt {
 		case txml.ErrorToken:
 			return nil, p.Err()
-		case txml.TextToken:
-			text = append(text, buf...)
-		case txml.CDATAToken:
-			text = append(text, p.CData()...)
+		case txml.TextToken, txml.CDATAToken:
+			if tt == txml.CDATAToken {
+				buf = p.CData()
+			}
+			if parts == 0 {
+				first = buf
+			} else {
+				if parts == 1 {
+					text = make([]byte, 0, len(first)+len(buf))
+					text = append(text, first...)
+				}
+				text = append(text, buf...)
+			}
+			parts++
 		case txml.StartTagToken:
 			if _, err := p.SpanElement(start); err != nil {
 				return nil, err
 			}
 		case txml.EndTagToken:
+			if parts == 1 {
+				return first, nil
+			}
 			return text, nil
 		}
 	}
