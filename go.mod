@@ -15,7 +15,7 @@ require (
 	github.com/beevik/etree v1.8.1
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
-	github.com/chromedp/cdproto v0.161.9
+	github.com/chromedp/cdproto v0.162.1
 	github.com/chromedp/chromedp v0.24.8
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
@@ -30,7 +30,7 @@ require (
 	github.com/hhrutter/tiff v1.0.8
 	github.com/jlaffaye/ftp v0.2.4
 	github.com/klauspost/compress v1.21.0
-	github.com/klippa-app/go-pdfium v1.21.6
+	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/knroy/go-xml/v2 v2.3.1
 	github.com/kovidgoyal/imaging v1.9.0
 	github.com/minio/minio-go/v7 v7.4.1
@@ -57,7 +57,7 @@ require (
 	go.etcd.io/bbolt v1.5.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
-	golang.org/x/exp/shiny v0.0.0-20261214193729-c46b427933ef
+	golang.org/x/exp/shiny v0.0.0-20261216152054-b7a3c825e62f
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
