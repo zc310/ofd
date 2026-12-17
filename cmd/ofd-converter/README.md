@@ -256,6 +256,11 @@ ofd-converter --pdf-image-mode compact --pdf-jpeg-quality 90 input.pdf compact.o
 ofd-converter --pdf-save-repaired-fonts input.pdf repaired-fonts.ofd
 ```
 
+PDF 的创建和修改时间按源时间的年月日写入 OFD 的 `DocInfo`；时分秒及
+时区不会写入这两个日期字段。源日期缺失或无法解析时省略，不使用文件系统时间
+或转换时间。PDF `/Info` 与 XMP 的元数据按 PDF 解析器的校验结果读取。
+OFD 包内 ZIP 条目使用固定时间。
+
 JPX 图片统一使用纯 Go 的 `seehuhn.de/go/jpx` 解码，无需 CGO、额外开发库或构建标签。
 支持范围见 [PDF 支持清单](../../docs/PDF-SUPPORT.md)。
 
@@ -429,6 +434,14 @@ ofd-converter --chrome-no-sandbox --allow-remote page.html page.pdf
 ```
 
 ### OFD 转 PDF
+
+输出页属于单个 OFD 文档体时，PDF 创建和修改日期沿用该文档体的 `DocInfo` 日期；
+缺省字段省略。输出页跨多个文档体时省略这两个日期。源日期只有年月日；
+若源日期显式包含时区，PDF 按日期当天零点及该时区编码，零点不表示源文档的实际创建时刻。
+阅读器可能按自身时区显示日期。转换不会用文件系统时间或当前时间填充缺省日期。
+
+OFD 与 PDF 互转时，相同输入在转换器版本、选项和所需字体等环境相同时以输出字节
+可复现为目标；文件内容之外的工具版本、字体和外部转换程序可能影响结果。
 
 默认只嵌入 OFD 中实际加载的内嵌字体。没有内嵌的字体，以及内嵌字体无法加载时
 使用的系统或注册回退字体，不会作为字体程序写入 PDF。PDF 引用 OFD 声明的字体名，

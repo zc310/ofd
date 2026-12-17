@@ -27,11 +27,24 @@ func (e *pdfEncoder) Encode(input any, output io.Writer, conv *Converter) error 
 
 // pdfRenderOptions 是 PDF 输出选项：压缩内容流、子集化 TrueType 字体。
 // 默认不新增有损压缩；显式开启时图片颜色可转 JPEG，透明蒙版仍无损保存。
-func pdfRenderOptions(conv *Converter) render.PDFOptions {
+func pdfRenderOptions(conv *Converter, pages []documentPage) render.PDFOptions {
+	var source *render.Document
+	for _, page := range pages {
+		if source == nil {
+			source = page.document
+		} else if source != page.document {
+			source = nil
+			break
+		}
+	}
+	creation, modification := render.PDFDocumentDates(source)
 	return render.PDFOptions{
 		Compress: true, SubsetFonts: true, LossyImages: conv.pdfLossyImages,
 		EmbedExternalFonts: conv.pdfEmbedExternalFonts,
 		Producer:           "zc310/ofd v" + version.Version,
+		CreationDate:       creation,
+		ModDate:            modification,
+		OmitCreationDate:   true,
 	}
 }
 
@@ -86,7 +99,7 @@ func pdfDocumentsSerial(documents []*render.Document, output io.Writer, conv *Co
 	pages = pages[pageStart:pageEnd]
 
 	writer := &outputErrorRecorder{output: output}
-	pdfDoc, err := render.NewPDFDocument(writer, pdfRenderOptions(conv))
+	pdfDoc, err := render.NewPDFDocument(writer, pdfRenderOptions(conv, pages))
 	if err != nil {
 		return err
 	}
@@ -169,8 +182,9 @@ func pdfDocumentsWithWorkersConv(documents []*render.Document, output io.Writer,
 		return err
 	}
 
+	pages := collectSelectedPages(documents, pageStart, pageEnd)
 	writer := &outputErrorRecorder{output: output}
-	pdfDoc, err := render.NewPDFDocument(writer, pdfRenderOptions(conv))
+	pdfDoc, err := render.NewPDFDocument(writer, pdfRenderOptions(conv, pages))
 	if err != nil {
 		return err
 	}
@@ -179,7 +193,7 @@ func pdfDocumentsWithWorkersConv(documents []*render.Document, output io.Writer,
 		return writer.err
 	}
 	// 跳转目标必须换算成输出页序，因此映射在写页之前建好。
-	resolvers := newPageLinkResolvers(collectSelectedPages(documents, pageStart, pageEnd))
+	resolvers := newPageLinkResolvers(pages)
 	workers = max(1, min(workers, pageEnd-pageStart))
 	type pageJob struct {
 		page     documentPage

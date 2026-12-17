@@ -3,7 +3,10 @@ package converter_test
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/zc310/ofd/internal/testutil"
 	"github.com/zc310/ofd/pkg/converter"
@@ -26,6 +29,30 @@ func TestPDFImportOptionsReachBothPublicEntrypoints(t *testing.T) {
 		var limit *converter.PDFImportLimitError
 		if !errors.Is(err, converter.ErrPDFImportLimitExceeded) || !errors.As(err, &limit) || limit.Resource != "input_bytes" || output.Len() != 0 {
 			t.Fatalf("error=%v output=%d", err, output.Len())
+		}
+	}
+}
+
+func TestPDFImportIgnoresInputFileSystemTimes(t *testing.T) {
+	input := testutil.MinimalPDF([]byte("BT /F1 12 Tf 10 20 Td (Hello) Tj ET"), 100, 100)
+	path := filepath.Join(t.TempDir(), "source.pdf")
+	if err := os.WriteFile(path, input, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var baseline bytes.Buffer
+	if err := converter.Convert(t.Context(), "pdf", "ofd", input, &baseline); err != nil {
+		t.Fatal(err)
+	}
+	for _, modified := range []time.Time{time.Date(2018, 1, 2, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)} {
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		if err := pdfimport.Convert(t.Context(), path, &output, pdfimport.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(baseline.Bytes(), output.Bytes()) {
+			t.Fatal("文件路径或修改时间改变了 OFD 输出")
 		}
 	}
 }

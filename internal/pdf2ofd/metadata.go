@@ -13,12 +13,8 @@ import (
 // converterName 写入 OFD DocInfo/Creator，标识转换工具本身。
 const converterName = "zc310/ofd"
 
-// converterVersion 写入 OFD DocInfo/CreatorVersion，取自 internal/version，与
-// --version 输出、报告里的 tool.version 同源。
-//
-// 此前写死 "0.0.1"，转换产物的元数据因此长期显示着一个早已不存在的版本。代价是
-// 同一份 PDF 用不同版本转换会得到不同的 CreatorVersion——这本来就是事实，隐藏
-// 它只会让溯源信息失真；需要逐字节可复现的输出用 `--deterministic`。
+// converterVersion 将项目版本写入 OFD DocInfo/CreatorVersion，
+// 与命令行版本及报告版本保持一致。
 var converterVersion = version.Version
 
 // pdfDocumentMetadata 生成 OFD 文档的创建者信息与自定义元数据。

@@ -16,6 +16,9 @@ type Options struct {
 	SubsetFonts       bool
 	OmitExternalFonts bool
 	Producer          string
+	CreationDate      string
+	ModDate           string
+	OmitCreationDate  bool
 }
 
 var DefaultOptions = Options{
@@ -46,6 +49,9 @@ func New(w io.Writer, width, height float64, opts *Options) *PDF {
 	page.pdf.SetFontSubsetting(opts.SubsetFonts)
 	page.pdf.omitExternalFonts = opts.OmitExternalFonts
 	page.pdf.SetProducer(opts.Producer)
+	page.pdf.creationDate = opts.CreationDate
+	page.pdf.modDate = opts.ModDate
+	page.pdf.omitCreationDate = opts.OmitCreationDate
 	return &PDF{
 		w:      page,
 		width:  width,

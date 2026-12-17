@@ -304,6 +304,9 @@ type PDFOptions struct {
 	EmbedExternalFonts bool   // 将文档外部的回退字体嵌入 PDF
 	LossyImages        bool   // 图片使用有损编码
 	Producer           string // PDF 元数据中的 Producer；为空时使用写入器默认值
+	CreationDate       string // PDF 创建日期字符串
+	ModDate            string // PDF 修改日期字符串；空值表示省略
+	OmitCreationDate   bool   // 未指定创建日期时不写当前时间
 }
 
 // DestType 是内部跳转目标的位置类型，与 OFD 的 Dest@Type 一一对应。

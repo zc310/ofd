@@ -205,7 +205,7 @@ func pdfToOFDBytes(gctx context.Context, data []byte, output io.Writer, password
 	if err := control.check(); err != nil {
 		return err
 	}
-	return creator.CreateWithOptions(document, output, creator.CreateOptions{PreserveEmbeddedFonts: true})
+	return creator.CreateWithOptions(document, output, creator.CreateOptions{Deterministic: true, PreserveEmbeddedFonts: true})
 }
 
 func readPDFContext(gctx context.Context, data []byte, conf *model.Configuration) (ctx *model.Context, err error, panicked bool) {

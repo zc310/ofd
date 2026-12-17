@@ -21,6 +21,15 @@ func ExampleOFD() {
 	// /Doc_0/Document.xml
 }
 
+func ExampleDateTime_HasTimeZone() {
+	var date spec.DateTime
+	if err := xml.Unmarshal([]byte(`<Date>2026-01-02+08:00</Date>`), &date); err != nil {
+		panic(err)
+	}
+	fmt.Println(date.Format("2006-01-02"), date.HasTimeZone())
+	// Output: 2026-01-02 true
+}
+
 func ExampleBool() {
 	var value spec.Bool
 	fmt.Println(value.IsSet(), value.Value(true))

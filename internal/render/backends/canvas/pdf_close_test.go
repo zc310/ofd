@@ -52,3 +52,22 @@ func TestPDFClosePreservesFirstError(t *testing.T) {
 		t.Fatal("重复关闭没有保留首次输出错误")
 	}
 }
+
+func TestPDFCreationDateDefaultCanBeOmitted(t *testing.T) {
+	for _, omit := range []bool{false, true} {
+		var output bytes.Buffer
+		doc, err := newCanvasPDFDocument(&output, drawing.PDFOptions{OmitCreationDate: omit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := doc.AddPage(newCanvasVectorSurface(10, 10, nil), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := doc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if present := bytes.Contains(output.Bytes(), []byte("/CreationDate")); present == omit {
+			t.Fatalf("省略创建日期=%v，实际存在=%v", omit, present)
+		}
+	}
+}

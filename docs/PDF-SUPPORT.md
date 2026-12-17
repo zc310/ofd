@@ -60,7 +60,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | PDF 对象结构 | 经典 xref、压缩对象流。 |
 | 内容流分词 | 按 PDF 空白和分隔符划分指令、数值及名称，支持紧邻 token 的 `%` 注释、NUL 和换页符。 |
 | 常见损坏结构 | 尝试修复 xref/free-list 异常、解析异常和损坏的 Info 日期；修复失败仍返回错误。 |
-| 元数据 | Title、Author、Subject；记录源格式和 Producer（缺失时退回 Creator），写入当前转换器版本。 |
+| 元数据 | Title、Author、Subject；源创建和修改时间保留源年月日，缺失或无法解析时省略，不补转换时间。记录源格式和 Producer（缺失时退回 Creator），写入当前转换器版本。 |
 | 链接 | `/Subtype /Link` 以及带可转换动作的 `/Subtype /Widget`；支持 Dest、GoTo、URI，保留点击热区和页面跳转位置。单页注解最多 65,536 条，注解和链接都计入处理量预算，链接计入输出对象预算。超限时返回资源限制错误。 |
 | 大纲与书签 | Outlines 层级、展开状态、命名目标、GoTo/URI、PageMode UseOutlines，以及 XYZ/Fit/FitH/FitV/FitR 目标；XYZ 的已指定坐标与缺省状态随页面旋转换轴，FitB 系列按对应 Fit 类型近似。 |
 

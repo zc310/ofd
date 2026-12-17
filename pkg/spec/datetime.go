@@ -14,6 +14,13 @@ var errDateTime = errors.New("无法解析时间")
 // 零值表示未设置；除标准日期和RFC3339格式外，保留既有非规范日期格式的兼容解析。
 type DateTime struct {
 	time.Time
+	hasTimeZone bool
+}
+
+// HasTimeZone 表示从 XML 解码的非零日期是否显式声明了时区。
+// 使用 DateTime{Time: t} 构造时返回 false；之后修改 Time 不会更新该状态。
+func (t DateTime) HasTimeZone() bool {
+	return t.hasTimeZone
 }
 
 // UnmarshalXML 解析日期或日期时间元素。
@@ -38,6 +45,7 @@ func (t *DateTime) parseTime(v string) error {
 	}
 	formats := []string{
 		"2006-01-02",
+		"2006-01-02Z07:00",
 		"2006-01-02T15:04:05",
 		"2006-01-02 15:04:05",
 		time.RFC3339,
@@ -65,7 +73,15 @@ func (t *DateTime) parseTime(v string) error {
 	}
 	for _, format := range formats {
 		if parsedTime, err := time.Parse(format, v); err == nil {
-			*t = DateTime{parsedTime}
+			hasTimeZone := strings.HasSuffix(v, "Z")
+			if len(v) >= 6 {
+				offset := v[len(v)-6:]
+				hasTimeZone = hasTimeZone || (offset[0] == '+' || offset[0] == '-') && offset[3] == ':'
+			}
+			if parsedTime.IsZero() {
+				hasTimeZone = false
+			}
+			*t = DateTime{Time: parsedTime, hasTimeZone: hasTimeZone}
 			return nil
 		}
 	}

@@ -81,7 +81,9 @@ XML 优先使用解码时的原文；修改通道时应重新解码新文本，�
 不能删除它来改变声明。`PrintSettings` 的 XML 解码应用 `Printable=true, Copies=-1`
 缺省值；直接构造时应显式填写，零值表示禁止打印。
 
-`DateTime{Time: t}` 可构造日期，解码保留既有 UTC 缺省、时区和纳秒精度。
+`DateTime{Time: t}` 可构造日期，解码保留既有 UTC 缺省、时区和纳秒精度；
+`HasTimeZone()` 表示非零 XML 日期是否显式声明时区；直接构造时返回 false，
+修改 `Time` 不会更新该状态。
 `Permissions.Clone()` 深拷贝可变字段并保留 nil，不缓存授权结果。
 业务检查使用 [`pkg/permission`](../permission/README.md)，检查期间不得并发修改共享声明。
 

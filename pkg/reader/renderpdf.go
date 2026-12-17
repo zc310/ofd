@@ -60,9 +60,16 @@ func (r *Reader) RenderPDF(ctx context.Context, output io.Writer, indices []int,
 		return fmt.Errorf("DPI 必须在 1 到 %d 之间", maxDPI)
 	}
 	// PDF 写出器逐字体选择子集化；多 FD CFF 保留该字体面的完整程序。
+	documents := r.distinctDocuments(indices)
+	var source *render.Document
+	if len(documents) == 1 {
+		source = documents[0]
+	}
+	creation, modification := render.PDFDocumentDates(source)
 	writer := &renderWriter{ctx: ctx, out: output}
 	pdfDoc, err := render.NewPDFDocument(writer, render.PDFOptions{
 		Compress: true, SubsetFonts: true, EmbedExternalFonts: options.PDFEmbedExternalFonts,
+		CreationDate: creation, ModDate: modification, OmitCreationDate: true,
 	})
 	if err != nil {
 		return err

@@ -55,6 +55,9 @@ type pdfWriter struct {
 	author            string
 	creator           string
 	producer          string
+	creationDate      string
+	modDate           string
+	omitCreationDate  bool
 	lang              string
 
 	// Gradient functions depend only on the function dictionary, not geometry or
@@ -190,9 +193,14 @@ func (w *pdfWriter) Close() error {
 	if producer == "" {
 		producer = "tdewolff/canvas"
 	}
-	info := pdfDict{
-		"Producer":     producer,
-		"CreationDate": time.Now().Format("D:20060102150405Z0700"),
+	info := pdfDict{"Producer": producer}
+	if w.creationDate != "" {
+		info["CreationDate"] = w.creationDate
+	} else if !w.omitCreationDate {
+		info["CreationDate"] = time.Now().Format("D:20060102150405Z0700")
+	}
+	if w.modDate != "" {
+		info["ModDate"] = w.modDate
 	}
 
 	if w.title != "" {

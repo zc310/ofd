@@ -183,6 +183,9 @@ func newCanvasPDFDocument(w io.Writer, options drawing.PDFOptions) (drawing.PDFD
 			OmitExternalFonts: !options.EmbedExternalFonts,
 			ImageEncoding:     imageEncoding,
 			Producer:          options.Producer,
+			CreationDate:      options.CreationDate,
+			ModDate:           options.ModDate,
+			OmitCreationDate:  options.OmitCreationDate,
 		},
 	}, nil
 }

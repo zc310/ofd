@@ -69,3 +69,38 @@ func TestDateTimeRetainsExistingCompatibilityFormatsAndRejectsInvalidInput(t *te
 		}
 	}
 }
+
+func TestDateTimePreservesWhetherXMLExplicitlyDeclaredTimeZone(t *testing.T) {
+	for _, tc := range []struct {
+		text        string
+		hasTimeZone bool
+		offset      int
+	}{
+		{"", false, 0},
+		{"2026-01-02", false, 0},
+		{"2026-01-02Z", true, 0},
+		{"2026-01-02+08:00", true, 8 * 3600},
+		{"2026-01-02-05:30", true, -(5*3600 + 30*60)},
+		{"2026-01-02T03:04:05", false, 0},
+		{"2026-01-02T03:04:05Z", true, 0},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			var element spec.DateTime
+			if err := xml.Unmarshal([]byte("<Date>"+tc.text+"</Date>"), &element); err != nil {
+				t.Fatal(err)
+			}
+			var attribute struct {
+				Date spec.DateTime `xml:"Date,attr"`
+			}
+			if err := xml.Unmarshal([]byte(`<Value Date="`+tc.text+`"/>`), &attribute); err != nil {
+				t.Fatal(err)
+			}
+			for _, value := range []spec.DateTime{element, attribute.Date} {
+				_, offset := value.Zone()
+				if value.HasTimeZone() != tc.hasTimeZone || offset != tc.offset {
+					t.Fatalf("时区声明=%v，偏移=%d；期望 %v、%d", value.HasTimeZone(), offset, tc.hasTimeZone, tc.offset)
+				}
+			}
+		})
+	}
+}

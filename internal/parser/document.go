@@ -16,6 +16,8 @@ import (
 type Document struct {
 	spec.Document
 
+	// DocInfo 来自同一文档体，供页面导出保留文档级元数据。
+	DocInfo         spec.DocInfo
 	BaseLoc         spec.StLoc
 	FileCache       *container.Package
 	Pages           []*Page
@@ -104,6 +106,7 @@ func (p *Document) parse(body spec.DocBody) error {
 		return err
 	}
 	p.Document = *document
+	p.DocInfo = body.DocInfo
 	p.parsePages()
 	if err = p.parseTemplates(); err != nil {
 		return err
