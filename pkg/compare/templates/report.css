@@ -31,6 +31,7 @@ label{display:inline-flex;align-items:center;gap:6px}.hidden{display:none!import
 .region-view{padding:12px;background:#f4f8fa;border-radius:6px;margin:12px 0}.region-controls{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:10px 0}
 .region-scroll{overflow:auto;max-height:460px;border:1px solid #dce4e9;background:#fff;min-height:48px}.region-scroll canvas{display:block;image-rendering:pixelated;max-width:none}
 footer{padding:20px;color:#526b7c}
+.report-generator{margin:12px 0 0;font-size:13px}.report-generator a{color:inherit;text-underline-offset:2px}
 @media(max-width:700px){.columns,.visuals{grid-template-columns:1fr}main{padding:12px}th,td{padding:6px}header{padding:20px}nav{gap:6px}.page,.file,.file-list,.file-row{scroll-margin-top:160px}.file-comparison th:last-child{width:80px}.xml-number-col{width:32px}}
 .text-region-map{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .text-region-map rect{fill:rgba(220,40,60,.12);stroke:#dc283c;stroke-width:.35}

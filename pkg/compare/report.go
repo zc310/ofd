@@ -31,9 +31,30 @@ var reportJS string
 //go:embed templates/pdf-ignore.js
 var pdfIgnoreJS string
 
+// HTMLReportOptions 设置 HTML 报告的导出来源。
+type HTMLReportOptions struct {
+	// GeneratorName 是导出程序名称；为空时不显示来源。
+	GeneratorName string
+	// GeneratorVersion 是可选的显示版本，包含所需的版本前缀。
+	GeneratorVersion string
+	// GeneratorURL 是可选的项目链接。
+	GeneratorURL string
+}
+
 // WriteReport 以 text、markdown、json 或 html 格式输出报告。
 // HTML 默认内嵌预览图；使用 ImageWriter 生成的报告保留外部图片相对引用。
+// 需要在 HTML 页脚标明导出程序时，使用 WriteHTMLReport。
 func WriteReport(w io.Writer, report *Report, format string) error {
+	return writeReport(w, report, format, HTMLReportOptions{})
+}
+
+// WriteHTMLReport 输出 HTML 报告，并按需在页脚显示导出程序。
+// 导出选项不修改 report，也不写入其他格式。
+func WriteHTMLReport(w io.Writer, report *Report, options HTMLReportOptions) error {
+	return writeReport(w, report, "html", options)
+}
+
+func writeReport(w io.Writer, report *Report, format string, htmlOptions HTMLReportOptions) error {
 	if report == nil {
 		return errors.New("对比报告为空")
 	}
@@ -77,7 +98,7 @@ func WriteReport(w io.Writer, report *Report, format string) error {
 	}
 	w = budgetWriter{w, &byteBudget{remaining: limit, label: "报告输出"}}
 	format = strings.ToLower(strings.TrimSpace(format))
-	view := reportView{report: report}
+	view := reportView{report: report, htmlOptions: htmlOptions}
 	switch format {
 	case "json":
 		enc := jsontext.NewEncoder(w, jsontext.WithIndent("  "))
@@ -103,9 +124,26 @@ func WriteReport(w io.Writer, report *Report, format string) error {
 }
 
 type reportView struct {
-	report    *Report
-	markdown  bool
-	localizer *comparelocalization.Localizer
+	report      *Report
+	markdown    bool
+	localizer   *comparelocalization.Localizer
+	htmlOptions HTMLReportOptions
+}
+
+func (v reportView) htmlGenerator() *htmlReportGenerator {
+	name := strings.TrimSpace(v.htmlOptions.GeneratorName)
+	if name == "" {
+		return nil
+	}
+	if version := strings.TrimSpace(v.htmlOptions.GeneratorVersion); version != "" {
+		name += " " + version
+	}
+	return &htmlReportGenerator{Name: name, URL: v.htmlOptions.GeneratorURL}
+}
+
+type htmlReportGenerator struct {
+	Name string
+	URL  string
 }
 
 func (v reportView) writeText(w io.Writer) error {
@@ -547,6 +585,7 @@ func (v reportView) writeHTML(w io.Writer) error {
 	}
 	t, err := template.New("compare").Funcs(template.FuncMap{
 		"msg":              message,
+		"generator":        v.htmlGenerator,
 		"diagnostic":       func(text string) string { return comparelocalization.Diagnostic(v.localizer.Language(), text) },
 		"coverageWarnings": v.coverageWarnings,
 		"language":         func() string { return v.localizer.Language() },

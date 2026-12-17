@@ -16,6 +16,7 @@
   "textContentHelp": "顯示整理後的正文；行號指向原文。空白和換行按內容規則合併，複製全文保留原始文字。",
   "textDocumentHelp": "頁碼指向文件原始頁，行號指向 TXT 原文；複製全文保留擷取文字。僅檢查文字，不檢查畫面或執行 OCR。",
   "textReportTitle": "文字對比報告",
+  "reportExportedBy": "由 {generator} 匯出",
   "textReview": "全文對照",
   "textsEqual": "文字內容相同",
   "textsDifferent": "發現文字差異",

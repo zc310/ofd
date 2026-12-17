@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/zc310/ofd/internal/fileutil"
+	"github.com/zc310/ofd/internal/version"
 	"github.com/zc310/ofd/pkg/compare"
 )
 
@@ -465,6 +467,14 @@ func (d *Desktop) save(id uint64, path string) error {
 	return d.saveLanguage(id, path, "")
 }
 
+func writePageDiffHTML(w io.Writer, report *compare.Report) error {
+	return compare.WriteHTMLReport(w, report, compare.HTMLReportOptions{
+		GeneratorName:    "PageDiff",
+		GeneratorVersion: "v" + version.Version,
+		GeneratorURL:     projectURL,
+	})
+}
+
 func (d *Desktop) saveLanguage(id uint64, path, language string) error {
 	d.mu.Lock()
 	if d.report == nil || id != d.id {
@@ -491,7 +501,7 @@ func (d *Desktop) saveLanguage(id uint64, path, language string) error {
 		return err
 	}
 	defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
-	if err := compare.WriteReport(f, &report, "html"); err != nil {
+	if err := writePageDiffHTML(f, &report); err != nil {
 		return err
 	}
 	if err := f.Close(); err != nil {

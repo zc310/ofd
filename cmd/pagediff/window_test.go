@@ -144,7 +144,7 @@ func TestNewGroupReturnsAfterComparison(t *testing.T) {
 func TestPendingPairExportKeepsPreviousReportAndProtectsBothInputPairs(t *testing.T) {
 	w, paths := windowWithPreviousPair(t)
 	var expected bytes.Buffer
-	if err := compare.WriteReport(&expected, w.review.report, "html"); err != nil {
+	if err := writePageDiffHTML(&expected, w.review.report); err != nil {
 		t.Fatal(err)
 	}
 	w.selectFiles(0, paths[2:])

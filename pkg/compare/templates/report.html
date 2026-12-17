@@ -318,7 +318,10 @@
     {{end}}
   </div>
   {{end}}
-  <footer>{{if .PageSelection}}{{msg "documentSelectionNote"}}{{else if .Image}}{{if .Image.DocumentInput}}{{msg "imageDocumentComparisonNote"}}{{else}}{{msg "imageComparisonNote"}}{{end}}{{else if .CrossFormat}}{{msg "crossFooter"}}{{else if .PDF}}{{msg "pdfFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</footer>
+  <footer>
+    <div>{{if .PageSelection}}{{msg "documentSelectionNote"}}{{else if .Image}}{{if .Image.DocumentInput}}{{msg "imageDocumentComparisonNote"}}{{else}}{{msg "imageComparisonNote"}}{{end}}{{else if .CrossFormat}}{{msg "crossFooter"}}{{else if .PDF}}{{msg "pdfFooter"}}{{else}}{{msg "ofdFooter"}}{{end}}</div>
+    {{with generator}}<p class="report-generator">{{msg "reportExportedBy" "generator" .Name}}{{with .URL}} · <a href="{{.}}">{{.}}</a>{{end}}</p>{{end}}
+  </footer>
 </main>
 <script>{{script}}</script>
 </body>

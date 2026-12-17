@@ -16,6 +16,7 @@
   "textContentHelp": "Showing normalized content with original line locations. Whitespace and line breaks follow the content rules; full-text copy retains the original text.",
   "textDocumentHelp": "Page labels refer to original document pages; line labels refer to the TXT source. Full-text copy retains extracted text. Only text is compared, without visual checks or OCR.",
   "textReportTitle": "Text comparison report",
+  "reportExportedBy": "Exported by {generator}",
   "textReview": "Full text comparison",
   "textsEqual": "Text contents match",
   "textsDifferent": "Text differences found",

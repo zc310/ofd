@@ -8,12 +8,13 @@ import (
 	"github.com/zc310/ofd/internal/version"
 )
 
+const projectURL = "https://github.com/zc310/ofd"
+
 func (w *window) about() {
 	w.showAbout.Set(true)
 }
 
 func (w *window) drawAbout() {
-	const projectURL = "https://github.com/zc310/ofd"
 	ui.Dialog(w.showAbout, func(panel ui.Element) {
 		panel.Style(s.Width(520))
 		ui.ScrollView().Style(s.Shrink(1), s.Gap(12)).Children(func() {

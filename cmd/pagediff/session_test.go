@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/zc310/ofd/internal/testutil"
-	"github.com/zc310/ofd/pkg/compare"
 )
 
 func TestExportMatchesDisplayedReportAndCannotReplaceLinkedInput(t *testing.T) {
@@ -46,7 +45,7 @@ func TestExportMatchesDisplayedReportAndCannotReplaceLinkedInput(t *testing.T) {
 		t.Fatal("原生报告缺少预览、结论，或包含输入路径")
 	}
 	var expected bytes.Buffer
-	if err := compare.WriteReport(&expected, report, "html"); err != nil {
+	if err := writePageDiffHTML(&expected, report); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(dir, "review.html")

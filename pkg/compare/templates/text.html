@@ -47,4 +47,5 @@
 {{else}}<p>{{msg "emptyTextFiles"}}</p>{{end}}
 </div></section>
 {{end}}
+{{with generator}}<footer><p class="report-generator">{{msg "reportExportedBy" "generator" .Name}}{{with .URL}} · <a href="{{.}}">{{.}}</a>{{end}}</p></footer>{{end}}
 </main><script>{{script}}</script></body></html>

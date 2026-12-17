@@ -91,11 +91,12 @@ func (v reportView) writePlainTextHTML(w io.Writer) error {
 		return comparelocalization.Text(v.localizer.Language(), id, args...)
 	}
 	t, err := template.New("text").Funcs(template.FuncMap{
-		"msg":      message,
-		"language": func() string { return v.localizer.Language() },
-		"style":    func() template.CSS { return template.CSS(plainTextCSS) },
-		"script":   func() template.JS { return template.JS(plainTextJS) },
-		"content":  textSourceContent,
+		"msg":       message,
+		"generator": v.htmlGenerator,
+		"language":  func() string { return v.localizer.Language() },
+		"style":     func() template.CSS { return template.CSS(plainTextCSS) },
+		"script":    func() template.JS { return template.JS(plainTextJS) },
+		"content":   textSourceContent,
 		"encodingLabel": func(input Input) string {
 			if input.Format != "txt" {
 				return strings.ToUpper(input.Format)

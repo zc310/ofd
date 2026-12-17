@@ -42,6 +42,62 @@ func TestReportShowsMultipleTextEditsAndRegionNavigation(t *testing.T) {
 	}
 }
 
+func TestHTMLGeneratorIsOptionalEscapedAndDoesNotMutateReport(t *testing.T) {
+	textReport, err := DocumentPair(t.Context(),
+		testTextFile(t, "before.txt", []byte("before\n")),
+		testTextFile(t, "after.txt", []byte("after\n")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	documentReport := &Report{
+		Baseline: 1, Inputs: []Input{{Name: "before.ofd"}, {Name: "after.ofd"}},
+		Comparisons: []Comparison{{Target: 2}},
+	}
+	for _, test := range []struct {
+		name   string
+		report *Report
+	}{{"文档", documentReport}, {"文本", textReport}} {
+		t.Run(test.name, func(t *testing.T) {
+			test.report.Options.Language = "en"
+			before, err := json.Marshal(test.report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var plain, empty, branded bytes.Buffer
+			if err := WriteReport(&plain, test.report, "html"); err != nil {
+				t.Fatal(err)
+			}
+			if err := WriteHTMLReport(&empty, test.report, HTMLReportOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(plain.Bytes(), empty.Bytes()) ||
+				strings.Contains(plain.String(), `class="report-generator"`) {
+				t.Fatal("未指定导出程序时不应显示来源")
+			}
+			options := HTMLReportOptions{
+				GeneratorName:    `<img src=x onerror="alert(1)">`,
+				GeneratorVersion: `v1 & "test"`,
+				GeneratorURL:     "javascript:alert(1)",
+			}
+			if err := WriteHTMLReport(&branded, test.report, options); err != nil {
+				t.Fatal(err)
+			}
+			_, footer, ok := strings.Cut(branded.String(), "<footer>")
+			footer, _, closed := strings.Cut(footer, "</footer>")
+			if !ok || !closed || !strings.Contains(footer, "Exported by &lt;img") ||
+				!strings.Contains(footer, `v1 &amp; &#34;test&#34;`) ||
+				!strings.Contains(footer, `href="#ZgotmplZ"`) ||
+				strings.Contains(footer, `<img src=x`) {
+				t.Fatalf("导出来源未正确转义：%s", footer)
+			}
+			after, err := json.Marshal(test.report)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("写入 HTML 修改了比较结果", err)
+			}
+		})
+	}
+}
+
 func TestAllReportFormatsExplainPageMatchingIncludingUnchangedPages(t *testing.T) {
 	r := &Report{Baseline: 1, Inputs: []Input{{Name: "base.ofd"}, {Name: "target.ofd"}}, Comparisons: []Comparison{{Target: 2, Pages: []PageChange{
 		{Before: 1, After: 1, Status: "unchanged", Match: PageMatchInfo{Method: "content"}},
