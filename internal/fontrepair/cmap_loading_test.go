@@ -14,6 +14,58 @@ import (
 	"testing"
 )
 
+// referenceEncodeCharacterGroups 保留优化前先构造子表、再追加到输出的编码方式。
+func referenceEncodeCharacterGroups(entries []encoding, groups []cmapGroup) []byte {
+	body := make([]byte, 16+12*len(groups))
+	be.PutUint16(body, 12)
+	be.PutUint32(body[4:], uint32(len(body)))
+	be.PutUint32(body[12:], uint32(len(groups)))
+	for i, g := range groups {
+		record := body[16+12*i:]
+		be.PutUint32(record, g.first)
+		be.PutUint32(record[4:], g.last)
+		be.PutUint32(record[8:], g.glyph)
+	}
+	kept := make([]encoding, 0, len(entries)+1)
+	for _, entry := range entries {
+		if entry.platform != 3 || entry.id != 10 {
+			kept = append(kept, entry)
+		}
+	}
+	kept = append(kept, encoding{3, 10, body})
+	slices.SortStableFunc(kept, func(a, b encoding) int {
+		if a.platform != b.platform {
+			return int(a.platform) - int(b.platform)
+		}
+		return int(a.id) - int(b.id)
+	})
+	out := make([]byte, 4+8*len(kept))
+	be.PutUint16(out[2:], uint16(len(kept)))
+	for i, entry := range kept {
+		record := out[4+8*i:]
+		be.PutUint16(record, entry.platform)
+		be.PutUint16(record[2:], entry.id)
+		be.PutUint32(record[4:], uint32(len(out)))
+		out = append(out, entry.data...) //nolint:makezero // 对照保留优化前的追加编码方式。
+	}
+	return out
+}
+
+func referenceReplaceCharacters(entries []encoding, characters map[uint32]uint16) []byte {
+	codes := make([]uint32, 0, len(characters))
+	for code, glyph := range characters {
+		if glyph != 0 {
+			codes = append(codes, code)
+		}
+	}
+	slices.Sort(codes)
+	var groups []cmapGroup
+	for _, code := range codes {
+		groups = appendCharacterGroup(groups, code, characters[code])
+	}
+	return referenceEncodeCharacterGroups(entries, groups)
+}
+
 // referenceGlyphAddresses 保留逐条写入 map 的原算法，独立核对连续段生成的字节结果。
 func referenceGlyphAddresses(b []byte, count uint16) ([]byte, error) {
 	entries, err := encodings(b)
@@ -27,7 +79,35 @@ func referenceGlyphAddresses(b []byte, count uint16) ([]byte, error) {
 	for glyph := uint32(1); glyph < uint32(count); glyph++ {
 		characters[uint32(GlyphRune(uint16(glyph)))] = uint16(glyph)
 	}
-	return replaceCharacters(entries, characters), nil
+	return referenceReplaceCharacters(entries, characters), nil
+}
+
+func TestCmapEncodingMatchesOriginalBytesForRecordOrderAndEmptyData(t *testing.T) {
+	random := rand.New(rand.NewPCG(73, 91))
+	for range 200 {
+		entries := make([]encoding, 0, 22)
+		entries = append(entries, encoding{0, 5, nil}, encoding{3, 10, []byte{1, 2}})
+		for range 20 {
+			payload := make([]byte, random.IntN(32))
+			for i := range payload {
+				payload[i] = byte(random.Uint32())
+			}
+			entries = append(entries, encoding{
+				platform: uint16(random.IntN(5)),
+				id:       uint16(random.IntN(12)),
+				data:     payload,
+			})
+		}
+		random.Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
+		groups := make([]cmapGroup, random.IntN(30))
+		for i := range groups {
+			groups[i] = cmapGroup{uint32(i * 3), uint32(i*3 + 1), uint32(i + 1)}
+		}
+		want := referenceEncodeCharacterGroups(entries, groups)
+		if got := encodeCharacterGroups(entries, groups); !bytes.Equal(got, want) {
+			t.Fatal("cmap 精确分配改变了记录顺序、偏移或子表字节")
+		}
+	}
 }
 
 func TestContinuousGlyphAddressesMatchOriginalMapExpansion(t *testing.T) {
@@ -193,6 +273,55 @@ func TestIntroOrderedFontLoadingMatchesOriginalMappingRepair(t *testing.T) {
 			}
 			if strings.HasSuffix(name, "font_938_938.ttf") && (repairer.characters != nil || len(repairer.ordered) < 50000) {
 				t.Fatal("大字体仍在展开并排序私有地址 map")
+			}
+		})
+	}
+}
+
+func TestZsbkEmbeddedFontRepairsMatchOriginalCmapAndAliases(t *testing.T) {
+	for name, data := range ofdFontSources(t, "zsbk") {
+		t.Run(name, func(t *testing.T) {
+			original, parseErr := readDirectory(data)
+			repairer := NewRepairer(data)
+			if parseErr != nil && sfntSignature(data) {
+				if repairer.err == nil {
+					t.Fatal("损坏的字体未保留原解析错误")
+				}
+				return
+			}
+			if repairer.err != nil {
+				t.Fatal(repairer.err)
+			}
+			if parseErr == nil {
+				count := be.Uint16(original.get("maxp")[4:])
+				if count > 0 && !hasGlyphAddress(original.get("cmap")) {
+					want, err := referenceGlyphAddresses(original.get("cmap"), count)
+					if err != nil || !bytes.Equal(repairer.font.get("cmap"), want) {
+						t.Fatalf("原始字体修复后的 cmap 字节不同：%v", err)
+					}
+				}
+			}
+
+			base, err := Repair(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reference, err := readDirectory(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := encodings(reference.get("cmap"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries = slices.DeleteFunc(entries, func(e encoding) bool { return be.Uint16(e.data) != 14 })
+			requested := map[uint32]uint16{'文': 1, '字': 2, uint32(GlyphRune(1)): 2}
+			characters := referenceOverlay(cmapCharacters(reference.get("cmap")), requested)
+			reference.put("cmap", referenceReplaceCharacters(entries, characters))
+			want := reference.encode()
+			got, err := repairer.WithGlyphs([]GlyphMapping{{'文', 1}, {'字', 2}, {GlyphRune(1), 2}})
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("真实字体的补字或别名处理改变了输出字节：%v", err)
 			}
 		})
 	}

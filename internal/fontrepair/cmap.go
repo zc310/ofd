@@ -266,37 +266,50 @@ func appendCharacterGroup(groups []cmapGroup, code uint32, glyph uint16) []cmapG
 
 // encodeCharacterGroups 按 OpenType cmap format 12 写出有序、不相交的连续字形段。
 func encodeCharacterGroups(entries []encoding, groups []cmapGroup) []byte {
-	body := make([]byte, 16+12*len(groups))
-	be.PutUint16(body, 12)
-	be.PutUint32(body[4:], uint32(len(body)))
-	be.PutUint32(body[12:], uint32(len(groups)))
-	for i, g := range groups {
-		r := body[16+12*i:]
-		be.PutUint32(r, g.first)
-		be.PutUint32(r[4:], g.last)
-		be.PutUint32(r[8:], g.glyph)
-	}
 	kept := make([]encoding, 0, len(entries)+1)
 	for _, e := range entries {
 		if e.platform != 3 || e.id != 10 {
 			kept = append(kept, e)
 		}
 	}
-	kept = append(kept, encoding{3, 10, body})
+	// 保留的记录中没有 [3/10]；排序后直接在输出区写入这个新子表，
+	// 避免先分配独立子表再复制到目录数据区。
+	kept = append(kept, encoding{platform: 3, id: 10})
 	slices.SortStableFunc(kept, func(a, b encoding) int {
 		if a.platform != b.platform {
 			return int(a.platform) - int(b.platform)
 		}
 		return int(a.id) - int(b.id)
 	})
-	out := make([]byte, 4+8*len(kept))
+	bodySize := 16 + 12*len(groups)
+	size := 4 + 8*len(kept) + bodySize
+	for _, e := range kept {
+		size += len(e.data)
+	}
+	out := make([]byte, size)
 	be.PutUint16(out[2:], uint16(len(kept)))
+	position := 4 + 8*len(kept)
 	for i, e := range kept {
 		r := out[4+8*i:]
 		be.PutUint16(r, e.platform)
 		be.PutUint16(r[2:], e.id)
-		be.PutUint32(r[4:], uint32(len(out)))
-		out = append(out, e.data...)
+		be.PutUint32(r[4:], uint32(position))
+		if e.platform == 3 && e.id == 10 {
+			body := out[position : position+bodySize]
+			be.PutUint16(body, 12)
+			be.PutUint32(body[4:], uint32(bodySize))
+			be.PutUint32(body[12:], uint32(len(groups)))
+			for j, g := range groups {
+				group := body[16+12*j:]
+				be.PutUint32(group, g.first)
+				be.PutUint32(group[4:], g.last)
+				be.PutUint32(group[8:], g.glyph)
+			}
+			position += bodySize
+			continue
+		}
+		copy(out[position:], e.data)
+		position += len(e.data)
 	}
 	return out
 }

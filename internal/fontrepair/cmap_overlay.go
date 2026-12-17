@@ -17,7 +17,7 @@ func sortedMappings(characters map[uint32]uint16) []cmapMapping {
 			ordered = append(ordered, cmapMapping{code: code, glyph: glyph})
 		}
 	}
-	slices.SortFunc(ordered, func(a, b cmapMapping) int { return int(a.code) - int(b.code) })
+	slices.SortFunc(ordered, func(a, b cmapMapping) int { return cmp.Compare(a.code, b.code) })
 	return ordered
 }
 

@@ -135,6 +135,55 @@ func TestOrderedFormat4MalformedSegmentsKeepLegacyFallback(t *testing.T) {
 	}
 }
 
+func TestEncodeCharacterGroupsWritesSortedDirectoryAndSingleFormat12(t *testing.T) {
+	oldFull := make([]byte, 16)
+	be.PutUint16(oldFull, 12)
+	be.PutUint32(oldFull[4:], uint32(len(oldFull)))
+	variation := make([]byte, 10)
+	be.PutUint16(variation, 14)
+	be.PutUint32(variation[2:], uint32(len(variation)))
+	bmp := testFormat4(format4Segment{first: 'A', last: 'B', glyphs: []uint16{1, 2}})
+	entries := []encoding{
+		{platform: 3, id: 10, data: oldFull},
+		{platform: 0, id: 5, data: variation},
+		{platform: 3, id: 1, data: bmp},
+	}
+	groups := []cmapGroup{{'A', 'C', 7}, {0x10000, 0x10001, 9}}
+	out := encodeCharacterGroups(entries, groups)
+	parsed, err := encodings(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 旧 [3/10] 子表应被替换，其他编码按平台/编号稳定排序后原样保留。
+	if len(parsed) != 3 || parsed[0].platform != 0 || parsed[0].id != 5 ||
+		parsed[1].platform != 3 || parsed[1].id != 1 || parsed[2].platform != 3 || parsed[2].id != 10 {
+		t.Fatalf("编码记录排序或替换不正确：%+v", parsed)
+	}
+	if !bytes.Equal(parsed[0].data, variation) || !bytes.Equal(parsed[1].data, bmp) {
+		t.Fatal("保留的 cmap 子表字节改变")
+	}
+	if bytes.Equal(parsed[2].data, oldFull) {
+		t.Fatal("旧的 [3/10] 子表未被替换")
+	}
+	got, ok := orderedCmap12(parsed[2].data)
+	want := []cmapMapping{{'A', 7}, {'B', 8}, {'C', 9}, {0x10000, 9}, {0x10001, 10}}
+	if !ok || !slices.Equal(got, want) {
+		t.Fatalf("新 format 12 字符映射不正确：%v", got)
+	}
+	// 直接写入输出区后，各子表应紧邻且偏移与长度一致。
+	position := 4 + 8*len(parsed)
+	for i, entry := range parsed {
+		offset := int(be.Uint32(out[4+8*i+4:]))
+		if offset != position || !bytes.Equal(out[offset:offset+len(entry.data)], entry.data) {
+			t.Fatalf("第 %d 个编码记录偏移不连续：%d != %d", i, offset, position)
+		}
+		position += len(entry.data)
+	}
+	if position != len(out) {
+		t.Fatalf("编码数据区末尾有多余字节：%d != %d", position, len(out))
+	}
+}
+
 func TestAnoOrderedCmapRepairMatchesLegacyBytes(t *testing.T) {
 	for name, data := range ofdFontSources(t, "ano") {
 		t.Run(name, func(t *testing.T) {
