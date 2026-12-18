@@ -205,6 +205,7 @@ type pdfInterpreter struct {
 	type3Uncolored     bool
 	transparency       *pdfTransparencyGroup
 	parseDepth         int
+	patternBase        *[6]float64
 	transparencyShape  *image.NRGBA
 	transparencyRaster *image.NRGBA
 }

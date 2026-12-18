@@ -90,6 +90,9 @@ func (p *pdfInterpreter) resolvePattern(resources types.Dict, name string) *pdfP
 		if matrix := pdfNumberArray(p.ctx, dict["Matrix"]); len(matrix) == 6 {
 			shading.matrix = [6]float64{matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]}
 		}
+		if p.patternBase != nil {
+			shading.matrix = multiplyPDFMatrix(*p.patternBase, shading.matrix)
+		}
 		return &pdfPatternPaint{shading: shading}
 	case 1:
 		if stream == nil || p.decodeStream(stream, 0) != nil || len(stream.Content) == 0 {
@@ -102,6 +105,9 @@ func (p *pdfInterpreter) resolvePattern(resources types.Dict, name string) *pdfP
 		}
 		if matrix := pdfNumberArray(p.ctx, dict["Matrix"]); len(matrix) == 6 {
 			tiling.matrix = [6]float64{matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]}
+		}
+		if p.patternBase != nil {
+			tiling.matrix = multiplyPDFMatrix(*p.patternBase, tiling.matrix)
 		}
 		if bbox := pdfNumberArray(p.ctx, dict["BBox"]); len(bbox) == 4 {
 			tiling.bbox = [4]float64{bbox[0], bbox[1], bbox[2], bbox[3]}
@@ -261,7 +267,7 @@ func pdfPatternDeviceColor(operator string, operands []any) (pdfColor, bool) {
 
 // emitTilingFill 把平铺图案填充展开为若干图片对象，实现 PDF PatternType 1
 // 背景图的转换。仅支持单元内容为单个图像且页面未旋转的情形。
-func (p *pdfInterpreter) emitTilingFill(pattern *pdfTilingPattern, fillCommands []pdfPathCommand, fillBounds [4]float64) bool {
+func (p *pdfInterpreter) emitTilingFill(pattern *pdfTilingPattern, fillCommands []pdfPathCommand, fillBounds [4]float64, rule string) bool {
 	if pattern != nil {
 		previousSource := p.source
 		p.source = pattern.source
@@ -275,6 +281,9 @@ func (p *pdfInterpreter) emitTilingFill(pattern *pdfTilingPattern, fillCommands 
 	}
 	placement, ok := singlePatternImage(pattern.content, p.control)
 	if !ok {
+		if p.emitVectorTiling(pattern, fillCommands, fillBounds, rule) {
+			return true
+		}
 		p.report("pattern.tiling", "平铺图案包含路径、文字或多图片，当前无法完整保留")
 		return false
 	}

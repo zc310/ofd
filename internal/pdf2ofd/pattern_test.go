@@ -54,7 +54,7 @@ func TestConvertEmitsImageForTilingPatternFill(t *testing.T) {
 	}
 }
 
-func TestUncoloredVectorPatternReportsUnsupportedFill(t *testing.T) {
+func TestUncoloredVectorPatternPreservesBaseColorAndClips(t *testing.T) {
 	pattern := "0 0 m 10 10 l S"
 	content := "/PCS cs 0.6 0.4 0.2 /P1 scn 0 0 100 100 re f"
 	pdf := assemblePDF([]string{
@@ -68,20 +68,13 @@ func TestUncoloredVectorPatternReportsUnsupportedFill(t *testing.T) {
 		var output bytes.Buffer
 		var diagnostics []Diagnostic
 		err := ConvertWithOptions(t.Context(), pdf, &output, "", Options{Strict: strict, OnDiagnostic: func(d Diagnostic) { diagnostics = append(diagnostics, d) }})
-		if (err != nil) != strict {
+		if err != nil {
 			t.Fatalf("严格模式 %v: 转换错误 %v", strict, err)
 		}
-		found := false
 		for _, d := range diagnostics {
 			if d.Code == "pattern.tiling" {
-				found = true
+				t.Fatalf("严格模式 %v: 不应报告图案不支持: %+v", strict, diagnostics)
 			}
-		}
-		if !found {
-			t.Fatalf("严格模式 %v: 缺少图案诊断: %+v", strict, diagnostics)
-		}
-		if strict {
-			continue
 		}
 		ofd, err := parser.NewOFD(output.Bytes())
 		if err != nil {
@@ -93,16 +86,37 @@ func TestUncoloredVectorPatternReportsUnsupportedFill(t *testing.T) {
 			t.Fatal(err)
 		}
 		paths := layerPaths(page.Content().Layer[0])
-		if len(paths) != 1 || paths[0].FillColor == nil || paths[0].FillColor.Value == nil {
+		if len(paths) < 100 || len(paths) > 121 || paths[0].StrokeColor == nil || paths[0].StrokeColor.Value == nil || paths[0].Clips == nil {
 			ofd.Close()
-			t.Fatal("缺少近似填充颜色")
+			t.Fatalf("矢量图块、基础颜色或裁剪缺失，图块数 %d", len(paths))
 		}
-		c := paths[0].FillColor.Value
+		c := paths[0].StrokeColor.Value
 		if c.R != 153 || c.G != 102 || c.B != 51 {
 			ofd.Close()
-			t.Fatalf("近似颜色 = %v, 预期 RGB(153, 102, 51)", c)
+			t.Fatalf("描边颜色 = %v, 预期 RGB(153, 102, 51)", c)
 		}
 		ofd.Close()
+	}
+}
+
+func TestVectorTilingPatternKeepsNestedShading(t *testing.T) {
+	content := "/Pattern cs /P scn 0 0 20 10 re f"
+	cell := "/Pattern cs /S scn 0 0 10 10 re f"
+	pdf := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 10] /Resources << /Pattern << /P 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << /Pattern << /S 6 0 R >> >> /Length " + itoa(len(cell)) + " >>\nstream\n" + cell + "\nendstream",
+		"<< /Type /Pattern /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 10 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>",
+	})
+	var output bytes.Buffer
+	if err := ConvertWithOptions(t.Context(), pdf, &output, "", Options{Strict: true}); err != nil {
+		t.Fatal(err)
+	}
+	xml := extractPageContent(t, output.Bytes())
+	if strings.Count(xml, "<ofd:AxialShd") < 2 || strings.Contains(xml, "ImageObject") {
+		t.Fatalf("嵌套渐变应按图块输出为矢量：%s", xml)
 	}
 }
 

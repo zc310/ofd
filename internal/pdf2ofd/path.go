@@ -173,7 +173,7 @@ func (p *pdfInterpreter) paintPath(stroke, fill bool, rule string) {
 			}
 		} else if tiling := p.state.fillPaint.tiling; tiling != nil {
 			// 平铺图案以图片对象形式展开，不再用纯色填充路径。
-			if p.emitTilingFill(tiling, p.path, [4]float64{minX, minY, maxX, maxY}) {
+			if p.emitTilingFill(tiling, p.path, [4]float64{minX, minY, maxX, maxY}, rule) {
 				fill = false
 				path.Fill = false
 			}
