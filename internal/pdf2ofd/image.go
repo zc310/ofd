@@ -74,6 +74,9 @@ func (p *pdfInterpreter) paintXObject(object types.Object, name string, resource
 		p.report("resource.invalid", fmt.Sprintf("无法读取 XObject: %v", err))
 		return err
 	}
+	if optional, found := stream.Find("OC"); found && !p.xobjectVisible(optional) {
+		return nil
+	}
 	subtype := stream.NameEntry("Subtype")
 	if subtype == nil {
 		return nil
