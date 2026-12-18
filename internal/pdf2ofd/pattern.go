@@ -296,7 +296,14 @@ func (p *pdfInterpreter) emitTilingFill(pattern *pdfTilingPattern, fillCommands 
 		return false
 	}
 	stream, _, err := p.ctx.XRefTable.DereferenceStreamDict(object)
-	if err != nil || stream == nil || stream.NameEntry("Subtype") == nil || *stream.NameEntry("Subtype") != "Image" {
+	if err != nil || stream == nil || stream.NameEntry("Subtype") == nil {
+		return false
+	}
+	if *stream.NameEntry("Subtype") != "Image" {
+		if p.emitVectorTiling(pattern, fillCommands, fillBounds, rule) {
+			return true
+		}
+		p.report("pattern.tiling", "平铺图案包含非图片 XObject，当前无法完整保留")
 		return false
 	}
 	maskColor := p.state.fill

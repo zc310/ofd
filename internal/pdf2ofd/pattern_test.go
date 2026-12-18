@@ -120,6 +120,28 @@ func TestVectorTilingPatternKeepsNestedShading(t *testing.T) {
 	}
 }
 
+func TestTilingPatternWithSingleFormPreservesVectorContent(t *testing.T) {
+	content := "/Pattern cs /P scn 0 0 100 100 re f"
+	cell := "/Fm Do"
+	form := "1 0 0 rg 2 2 6 6 re f"
+	pdf := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Pattern << /P 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << /XObject << /Fm 6 0 R >> >> /Length " + itoa(len(cell)) + " >>\nstream\n" + cell + "\nendstream",
+		"<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << >> /Length " + itoa(len(form)) + " >>\nstream\n" + form + "\nendstream",
+	})
+	ofd, page, data := transparencyConvert(t, pdf)
+	xml := extractPageContent(t, data)
+	if strings.Contains(xml, "ImageObject") || strings.Count(xml, "PathObject") < 100 {
+		t.Fatal("Form 图案应保留为矢量图块")
+	}
+	img := textFidelityRaster(t, ofd, page)
+	transparencyCompareSource(t, pdf, img, "source")
+	transparencyCompareSource(t, textFidelityPDFOutput(t, ofd, page), img, "roundtrip")
+}
+
 func TestConvertSupportsClipWrappedTilingPatternImage(t *testing.T) {
 	// Ghostscript 导出的建筑图纸把图案单元写成「裁剪矩形包住一张图」：
 	//   q <rect> re W n q <ctm> cm /Im1 Do Q Q
