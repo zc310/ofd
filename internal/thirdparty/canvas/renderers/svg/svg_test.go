@@ -62,6 +62,28 @@ func TestSVGTextPreservesWhitespace(t *testing.T) {
 	}
 }
 
+func TestSVGEnlargedTinyImageUsesNearestSampling(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		size  int
+		scale float64
+		want  bool
+	}{
+		{"放大的极小图片", 2, 5, true},
+		{"未放大的极小图片", 2, 0.1, false},
+		{"普通图片", 65, 5, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := renderSVG(func(ctx *canvas.Context) {
+				ctx.RenderImage(image.NewNRGBA(image.Rect(0, 0, tc.size, 1)), canvas.Identity.Scale(tc.scale, tc.scale))
+			})
+			if got := strings.Contains(output, "image-rendering:pixelated"); got != tc.want {
+				t.Fatalf("像素化采样 = %v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSVGClippedImageUsesClipPath(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 20, 10))
 	s := renderSVG(func(ctx *canvas.Context) {

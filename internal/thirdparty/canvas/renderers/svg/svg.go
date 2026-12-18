@@ -549,9 +549,17 @@ func (r *SVG) RenderImage(img image.Image, m canvas.Matrix) {
 		img = ink.Image
 	}
 	size := img.Bounds().Size()
+	// 与默认 96 DPI 栅格输出一致：显著放大的极小图片使用最近邻采样。
+	// SVG 可以任意缩放，浏览器按 image-rendering 自行选择采样实现。
+	pixelated := size.X > 0 && size.Y > 0 && size.X <= 64 && size.Y <= 64/size.X &&
+		math.Min(math.Hypot(m[0][0], m[1][0]), math.Hypot(m[0][1], m[1][1]))*96/25.4 >= 4
+	sampling := ""
+	if pixelated {
+		sampling = ` style="image-rendering:pixelated"`
+	}
 	if id := r.embeddedJPEG(img); id != "" {
 		m = m.Translate(0, float64(size.Y))
-		fmt.Fprintf(r.w, `<use transform="%s" xlink:href="#%s`, m.ToSVG(r.height), id)
+		fmt.Fprintf(r.w, `<use transform="%s"%s xlink:href="#%s`, m.ToSVG(r.height), sampling, id)
 		r.writeClasses(r.w)
 		_, _ = io.WriteString(r.w, `"/>`)
 		return
@@ -559,8 +567,8 @@ func (r *SVG) RenderImage(img image.Image, m canvas.Matrix) {
 	writeTo, refMask, mimetype := r.encodableImage(img)
 
 	m = m.Translate(0.0, float64(size.Y))
-	fmt.Fprintf(r.w, `<image transform="%s" width="%d" height="%d" xlink:href="data:%s;base64,`,
-		m.ToSVG(r.height), size.X, size.Y, mimetype)
+	fmt.Fprintf(r.w, `<image transform="%s" width="%d" height="%d"%s xlink:href="data:%s;base64,`,
+		m.ToSVG(r.height), size.X, size.Y, sampling, mimetype)
 
 	encoder := base64.NewEncoder(base64.StdEncoding, r.w)
 	err := writeTo(encoder)
