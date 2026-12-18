@@ -36,6 +36,19 @@ type pdfShading struct {
 // 线性插值，采样越密越接近 PDF 的函数渐变。
 const shadingSampleCount = 32
 
+// 限制采样型函数生成的矢量色标数量，防止畸形资源造成无界输出。
+const maxSampledShadingIntervals = 8192
+
+func shadingIntervals(shading *pdfShading) int {
+	count := shadingSampleCount
+	for _, function := range shading.functions {
+		if function.fnType == 0 && len(function.size) == 1 && function.size[0] > count+1 {
+			count = min(function.size[0]-1, maxSampledShadingIntervals)
+		}
+	}
+	return count
+}
+
 // functionShadingGrid 是 Type 1 着色的二维采样网格，转换为格构高洛德渐变。
 const functionShadingGrid = 32
 
@@ -483,9 +496,22 @@ func (p *pdfInterpreter) shadingColor(shading *pdfShading, originX, originY floa
 		// 网格图案填充暂不支持。
 		return nil
 	}
-	stops := make([]creator.ColorStop, 0, shadingSampleCount+1)
-	for index := 0; index <= shadingSampleCount; index++ {
-		position := float64(index) / shadingSampleCount
+	count := shadingIntervals(shading)
+	for _, function := range shading.functions {
+		if function.fnType == 0 && len(function.size) == 1 && function.size[0]-1 > maxSampledShadingIntervals {
+			p.report("shading.sample_limit", "采样函数超过渐变色标上限，按有限密度近似")
+			if p.control != nil && p.control.check() != nil {
+				return nil
+			}
+			break
+		}
+	}
+	if p.control != nil && p.control.consumeOperations(int64(count+1)) != nil {
+		return nil
+	}
+	stops := make([]creator.ColorStop, 0, count+1)
+	for index := 0; index <= count; index++ {
+		position := float64(index) / float64(count)
 		color, ok := shading.colorAt(position)
 		if !ok {
 			return nil

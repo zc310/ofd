@@ -34,6 +34,45 @@ func TestShadingColorAtUsesComponentFunctions(t *testing.T) {
 	}
 }
 
+func TestSampledAxialShadingPreservesHighFrequencyStops(t *testing.T) {
+	samples := make([]byte, 129)
+	for i := range samples {
+		if i%2 == 1 {
+			samples[i] = 255
+		}
+	}
+	content := "/Sh sh"
+	input := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Shading << /Sh 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 100 0] /Function 6 0 R >>",
+		"<< /FunctionType 0 /Domain [0 1] /Range [0 1] /Size [129] /BitsPerSample 8 /Length 129 >>\nstream\n" + string(samples) + "\nendstream",
+	})
+	var output bytes.Buffer
+	if err := Convert(t.Context(), input, &output, ""); err != nil {
+		t.Fatal(err)
+	}
+	ofd, err := parser.NewOFD(output.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ofd.Close()
+	page := ofd.Documents[0].Pages[0]
+	if err := page.EnsureLoaded(); err != nil {
+		t.Fatal(err)
+	}
+	paths := layerPaths(page.Content().Layer[0])
+	if len(paths) != 1 || paths[0].FillColor == nil || paths[0].FillColor.AxialShd == nil {
+		t.Fatal("缺少矢量轴向渐变")
+	}
+	stops := paths[0].FillColor.AxialShd.Segment
+	if len(stops) != 129 || stops[1].Color.Value == nil || stops[1].Color.Value.R != 255 || stops[2].Color.Value == nil || stops[2].Color.Value.R != 0 {
+		t.Fatalf("采样色标未保留高频变化：数量 %d", len(stops))
+	}
+}
+
 func TestConvertEmitsAxialShadingForScrollOperator(t *testing.T) {
 	// sh 用轴向渐变填充当前裁剪矩形，应输出带 AxialShd 的 PathObject。
 	content := []byte("q 0 0 100 100 re W n /Sh1 sh Q")
