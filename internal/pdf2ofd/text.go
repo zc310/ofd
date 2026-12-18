@@ -86,8 +86,17 @@ func (p *pdfInterpreter) makeText(text string, codes []uint64, font pdfFontInfo)
 	xx, xy := p.pagePoint(matrix[0], matrix[1])
 	yx, yy := p.pagePoint(-matrix[2], -matrix[3])
 	textCTM := creator.CTM{(xx - px) / factor, (xy - py) / factor, (yx - px) / factor, (yy - py) / factor, 0, 0}
-	width := pdfTextWidth(codes, font, p.state.fontSize, p.state.charSpacing, p.state.wordSpacing, p.state.hScale) * factor
-	size := p.state.fontSize * factor
+	// PDF 文字渲染矩阵允许负字号，相当于把字形空间的两个轴同时反向。
+	// OFD 字号须为正，故将符号移入 CTM；字符间距也需转到反向的局部坐标。
+	direction := 1.0
+	if p.state.fontSize < 0 {
+		direction = -1
+		for i := range 4 {
+			textCTM[i] = -textCTM[i]
+		}
+	}
+	width := pdfTextWidth(codes, font, p.state.fontSize, p.state.charSpacing, p.state.wordSpacing, p.state.hScale) * factor * direction
+	size := math.Abs(p.state.fontSize) * factor
 	fontName := p.state.fontName
 	if alias := p.fontAliases[fontName]; alias != "" {
 		fontName = alias
@@ -134,6 +143,11 @@ func (p *pdfInterpreter) makeText(text string, codes []uint64, font pdfFontInfo)
 		item.CGTransforms = transforms
 	}
 	if deltas := pdfTextDeltas(codes, text, font, p.state.fontSize, p.state.charSpacing, p.state.wordSpacing, p.state.hScale, p.info.userUnit, textScale, transforms); len(deltas) > 0 {
+		if direction < 0 {
+			for i := range deltas {
+				deltas[i] = -deltas[i]
+			}
+		}
 		item.TextCodes[0].DeltaX = deltas
 	}
 	return item

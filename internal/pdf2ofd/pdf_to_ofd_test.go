@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -135,6 +136,34 @@ func TestConvertUsesTextMatrixScale(t *testing.T) {
 	text := layerTexts(page.Content().Layer[0])[0]
 	if text.Boundary.Height < 6.5 || text.Boundary.Height > 7.2 {
 		t.Fatalf("text height = %gmm, want about 7.06mm", text.Boundary.Height)
+	}
+}
+
+// 负字号与反向文字矩阵等价，字符间距和后续文本推进也要随局部坐标反向。
+func TestConvertNegativeFontSizePreservesTextAndAdvance(t *testing.T) {
+	streams := []string{
+		"BT /F1 -20 Tf 2 Tc 3 Tw 80 Tz 1 0 0 1 100 100 Tm (A B) Tj (CD) Tj ET",
+		"BT /F1 20 Tf -2 Tc -3 Tw 80 Tz -1 0 0 -1 100 100 Tm (A B) Tj (CD) Tj ET",
+	}
+	var texts [2][]spec.TextObject
+	for i, stream := range streams {
+		var output bytes.Buffer
+		if err := Convert(t.Context(), testutil.MinimalPDF([]byte(stream), 200, 200), &output, ""); err != nil {
+			t.Fatal(err)
+		}
+		ofd, err := parser.NewOFD(output.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ofd.Close()
+		page := ofd.Documents[0].Pages[0]
+		if err := page.EnsureLoaded(); err != nil {
+			t.Fatal(err)
+		}
+		texts[i] = layerTexts(page.Content().Layer[0])
+	}
+	if len(texts[0]) != 2 || !reflect.DeepEqual(texts[0], texts[1]) {
+		t.Fatalf("负字号文字与等价变换不一致：\n%+v\n%+v", texts[0], texts[1])
 	}
 }
 
