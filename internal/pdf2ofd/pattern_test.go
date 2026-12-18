@@ -54,6 +54,58 @@ func TestConvertEmitsImageForTilingPatternFill(t *testing.T) {
 	}
 }
 
+func TestUncoloredVectorPatternReportsUnsupportedFill(t *testing.T) {
+	pattern := "0 0 m 10 10 l S"
+	content := "/PCS cs 0.6 0.4 0.2 /P1 scn 0 0 100 100 re f"
+	pdf := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ColorSpace << /PCS [/Pattern /DeviceRGB] >> /Pattern << /P1 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >> /Length " + itoa(len(pattern)) + " >>\nstream\n" + pattern + "\nendstream",
+	})
+	for _, strict := range []bool{false, true} {
+		var output bytes.Buffer
+		var diagnostics []Diagnostic
+		err := ConvertWithOptions(t.Context(), pdf, &output, "", Options{Strict: strict, OnDiagnostic: func(d Diagnostic) { diagnostics = append(diagnostics, d) }})
+		if (err != nil) != strict {
+			t.Fatalf("严格模式 %v: 转换错误 %v", strict, err)
+		}
+		found := false
+		for _, d := range diagnostics {
+			if d.Code == "pattern.tiling" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("严格模式 %v: 缺少图案诊断: %+v", strict, diagnostics)
+		}
+		if strict {
+			continue
+		}
+		ofd, err := parser.NewOFD(output.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := ofd.Documents[0].Pages[0]
+		if err := page.EnsureLoaded(); err != nil {
+			ofd.Close()
+			t.Fatal(err)
+		}
+		paths := layerPaths(page.Content().Layer[0])
+		if len(paths) != 1 || paths[0].FillColor == nil || paths[0].FillColor.Value == nil {
+			ofd.Close()
+			t.Fatal("缺少近似填充颜色")
+		}
+		c := paths[0].FillColor.Value
+		if c.R != 153 || c.G != 102 || c.B != 51 {
+			ofd.Close()
+			t.Fatalf("近似颜色 = %v, 预期 RGB(153, 102, 51)", c)
+		}
+		ofd.Close()
+	}
+}
+
 func TestConvertSupportsClipWrappedTilingPatternImage(t *testing.T) {
 	// Ghostscript 导出的建筑图纸把图案单元写成「裁剪矩形包住一张图」：
 	//   q <rect> re W n q <ctm> cm /Im1 Do Q Q

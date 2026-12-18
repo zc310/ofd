@@ -87,7 +87,7 @@ func (p *pdfInterpreter) resolveColorSpace(resources types.Dict, name string) *p
 // CMYK 为 [0 0 0 1]，Separation/DeviceN 为全 1，Indexed 为索引 0。
 // 同时调用方必须清除之前的 Pattern 选择。
 func (cs *pdfColorSpace) initialColor() pdfColor {
-	if cs == nil || cs == patternSpace || cs.components <= 0 {
+	if cs == nil || cs.family == "Pattern" || cs.components <= 0 {
 		return pdfColor{}
 	}
 	values := make([]float64, cs.components)
@@ -132,6 +132,15 @@ func (p *pdfInterpreter) parseColorSpaceArray(array types.Array, depth int) *pdf
 		return nil
 	}
 	switch family {
+	case "Pattern":
+		if len(array) < 2 {
+			return patternSpace
+		}
+		base := p.parseColorSpace(array[1], depth+1)
+		if base == nil || base.family == "Pattern" {
+			return nil
+		}
+		return &pdfColorSpace{family: "Pattern", base: base}
 	case "ICCBased":
 		return p.parseICCBasedSpace(array)
 	case "Indexed", "I":

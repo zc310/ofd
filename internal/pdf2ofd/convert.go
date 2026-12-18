@@ -823,8 +823,13 @@ func (p *pdfInterpreter) operator(op string, args []any, resources types.Dict, d
 			p.state.stroke, p.state.strokePaint = p.state.strokeSpace.initialColor(), nil
 		}
 	case "sc", "scn":
-		if p.state.fillSpace == patternSpace {
-			p.state.fillPaint = p.resolvePattern(resources, anyName(args[0]))
+		if p.state.fillSpace != nil && p.state.fillSpace.family == "Pattern" && len(args) > 0 {
+			if base := p.state.fillSpace.base; base != nil {
+				if value, ok := p.colorFromOperands(base, args[:len(args)-1]); ok {
+					p.state.fill = value
+				}
+			}
+			p.state.fillPaint = p.resolvePattern(resources, anyName(args[len(args)-1]))
 			break
 		}
 		if value, ok := p.colorFromOperands(p.state.fillSpace, args); ok {
@@ -832,8 +837,13 @@ func (p *pdfInterpreter) operator(op string, args []any, resources types.Dict, d
 		}
 	case "SC", "SCN":
 
-		if p.state.strokeSpace == patternSpace {
-			p.state.strokePaint = p.resolvePattern(resources, anyName(args[0]))
+		if p.state.strokeSpace != nil && p.state.strokeSpace.family == "Pattern" && len(args) > 0 {
+			if base := p.state.strokeSpace.base; base != nil {
+				if value, ok := p.colorFromOperands(base, args[:len(args)-1]); ok {
+					p.state.stroke = value
+				}
+			}
+			p.state.strokePaint = p.resolvePattern(resources, anyName(args[len(args)-1]))
 			break
 		}
 		if value, ok := p.colorFromOperands(p.state.strokeSpace, args); ok {
