@@ -111,7 +111,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | JPXDecode | JP2/裸码流；DeviceGray/RGB/CMYK、1/3/4 分量 PDF ICCBased 配置文件、同位深 1–16 位无符号样本、cdef 颜色重排和单个整体 opacity。 | 以 seehuhn.de/go/jpx 解码原始整数分量，普通图片、ICCBased、颜色键、软掩码和 Matte 共用完整质量解码路径。普通 JPX 忽略 PDF Decode 数组；ImageMask 仍按 Decode 控制二值反相。高位深输出 16 位 PNG；复合过滤器、复杂通道、调色板及 JP2 码流内嵌 ICC 暂不支持。 |
 | JP2 特殊颜色 | 三分量 sYCC/eYCC、YCbCr2/3、PhotoYCC、CMY 转为 RGB。 | 暂不能与 Matte、灰度掩码或内嵌 opacity 组合；部分源阅读器的转换行为不同。 |
 | 内联图像 | `BI/ID/EI`，展开缩写键；保留 `DecodeParms/DP` 字典或过滤器数组中各项的解码参数，包括预测器。支持当前资源中的颜色空间名称，未给 ColorSpace 时按 DeviceGray。无过滤器图像按每行补齐字节后的总长度读取，保留像素中的 ` EI ` 和末尾空白。 | 沿用普通图片的颜色空间、过滤器和预算限制；过滤器编码数据仍通过分隔符扫描 EI，存在二进制标记歧义。 |
-| ImageMask | 1 位模板图像，按当前填充色绘制，支持 Decode 反相。 | 多位 ImageMask 不支持。 |
+| ImageMask | 1 位模板图像，按当前填充色绘制，支持 Decode 反相；不透明、正常混合的轴向和径向渐变图案转为矢量路径。 | 多位 ImageMask 不支持；其他图案、透明效果或轮廓超过 100000 段时报告 `image.mask_pattern`，普通模式回退纯色，Strict 失败。 |
 
 ### 图像遮罩与透明合成
 

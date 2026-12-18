@@ -224,6 +224,12 @@ func (p *pdfInterpreter) parseShading(object types.Object, depth int) *pdfShadin
 		domain:      pdfNumberArray(p.ctx, dict["Domain"]),
 		matrix:      identityPDFMatrix(),
 	}
+	if values := pdfNumberArray(p.ctx, dict["Background"]); len(values) >= spaces.components {
+		if color, ok := spaces.colorFromComponents(values[:spaces.components]); ok {
+			shading.meshBackground = color
+			shading.hasMeshBackground = true
+		}
+	}
 	if values := pdfNumberArray(p.ctx, dict["Matrix"]); len(values) == 6 {
 		for index := range values {
 			shading.matrix[index] = values[index]
@@ -261,16 +267,6 @@ func (p *pdfInterpreter) parseShading(object types.Object, depth int) *pdfShadin
 		shading.mesh = p.parseMeshData(object, dict)
 		if shading.mesh == nil {
 			return nil
-		}
-		// 可选的 Background 颜色在绘制网格前铺满裁剪区，对应 OFD 的
-		// BackColor；存在时网格外区域延展为该背景色。
-		if values := pdfNumberArray(p.ctx, dict["Background"]); len(values) >= spaces.components {
-			components := make([]float64, spaces.components)
-			copy(components, values)
-			if color, ok := spaces.colorFromComponents(components); ok {
-				shading.meshBackground = color
-				shading.hasMeshBackground = true
-			}
 		}
 		return shading
 	}

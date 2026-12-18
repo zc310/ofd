@@ -531,6 +531,31 @@ func TestConvertIndirectImageMaskUsesCurrentFillColor(t *testing.T) {
 	}
 }
 
+func TestImageMaskAxialPatternProducesVectorShading(t *testing.T) {
+	content := "/Pattern cs /P scn /Im Do"
+	pdf := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /Im 5 0 R >> /Pattern << /P 6 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 1 /ImageMask true /Length 1 >>\nstream\n\x00\nendstream",
+		"<< /Type /Pattern /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Background [0 1 0] /Coords [.25 0 .75 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>",
+	})
+	for _, strict := range []bool{false, true} {
+		var output bytes.Buffer
+		found := false
+		err := ConvertWithOptions(t.Context(), pdf, &output, "", Options{Strict: strict, OnDiagnostic: func(d Diagnostic) {
+			found = found || d.Code == "image.mask_pattern"
+		}})
+		if found || err != nil {
+			t.Fatalf("严格模式=%v，诊断=%v，错误=%v", strict, found, err)
+		}
+		if xml := extractPageContent(t, output.Bytes()); !strings.Contains(xml, "AxialShd") || !strings.Contains(xml, `Value="0 255 0"`) || strings.Contains(xml, "ImageObject") {
+			t.Fatalf("图像蒙版应输出矢量渐变路径：%s", xml)
+		}
+	}
+}
+
 func TestConvertInlineImageMaskEmitsImage(t *testing.T) {
 	// dvips 等生产者用 1x1 内联图像掩码画表格线，转换必须保留它们。
 	content := []byte("q 144 0 0 144 0 0 cm\nBI\n/IM true\n/W 1\n/H 1\n/BPC 1\nID \x00\nEI\nQ")

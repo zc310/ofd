@@ -225,6 +225,15 @@ func (p *pdfInterpreter) appendImage(stream *types.StreamDict) error {
 	if err != nil {
 		return err
 	}
+	if pdfImageIsMask(p.ctx, stream) && p.state.fillPaint != nil {
+		if p.paintGradientImageMask(data, hasCCITTFilter(stream)) {
+			return p.control.check()
+		}
+		p.report("image.mask_pattern", "图像蒙版的图案填充尚不支持，回退当前纯色")
+		if err := p.control.check(); err != nil {
+			return err
+		}
+	}
 	return p.appendImageWithGraphicsMask(stream, data, format)
 }
 
