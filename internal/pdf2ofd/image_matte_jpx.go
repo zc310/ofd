@@ -11,14 +11,15 @@ import (
 )
 
 type matteJPXInfo struct {
-	metadata    *jpx.Header
-	colourSpace int
-	family      string
-	alpha       int // SMaskInData: 0 无内嵌透明度，1 非预乘，2 预乘。
-	colours     int
-	converted   bool   // 普通三分量图像在通道重排后转换为 RGB。
-	channels    [5]int // 逻辑颜色分量及尾部 opacity 对应的原采样平面。
-	icc         *coloricc.Transformer
+	metadata      *jpx.Header
+	colourSpace   int
+	family        string
+	alpha         int // SMaskInData: 0 无内嵌透明度，1 非预乘，2 预乘。
+	colours       int
+	converted     bool   // 普通三分量图像在通道重排后转换为 RGB。
+	channels      [5]int // 逻辑颜色分量及尾部 opacity 对应的原采样平面。
+	icc           *coloricc.Transformer
+	alphaConflict bool
 }
 
 // matteJPXHeader 只接受可直接作为 PDF DeviceGray/RGB/CMYK 分量的整数采样。
@@ -162,7 +163,16 @@ func (p *pdfInterpreter) jpxHeader(stream *types.StreamDict, allowAlpha bool) (*
 	if err != nil {
 		return nil, err
 	}
-	return &matteJPXInfo{metadata: metadata, colourSpace: colourSpace, family: family, alpha: alpha, colours: expected, converted: converted, channels: channels, icc: icc}, nil
+	conflict := false
+	if alpha == 2 && channelDef != nil {
+		for i := 0; i < int(binary.BigEndian.Uint16(channelDef)); i++ {
+			entry := channelDef[2+i*6:]
+			if int(binary.BigEndian.Uint16(entry)) == channels[expected] && binary.BigEndian.Uint16(entry[2:]) == 1 {
+				conflict = true
+			}
+		}
+	}
+	return &matteJPXInfo{metadata: metadata, colourSpace: colourSpace, family: family, alpha: alpha, colours: expected, converted: converted, channels: channels, icc: icc, alphaConflict: conflict}, nil
 }
 
 // 保留原始盒校验，避免解码库忽略损坏通道定义后改变 PDF 的透明度/颜色含义。
@@ -253,7 +263,7 @@ func (p *pdfInterpreter) jpxChannels(data []byte, components, colours, alpha int
 			}
 			associations[association-1] = true
 			channels[association-1] = channel
-		} else if (kind == 1 || kind == 2) && association == 0 && components == colours+1 && !opacity && (alpha == 0 || kind == alpha) {
+		} else if (kind == 1 || kind == 2) && association == 0 && components == colours+1 && !opacity && (alpha == 0 || kind == alpha || alpha == 2 && kind == 1) {
 			opacity = true
 			channels[colours] = channel
 		} else {

@@ -1255,6 +1255,11 @@ func pdfImageDataRaw(ctx *model.Context, stream *types.StreamDict, maskColor pdf
 		control = controls[0]
 	}
 	p := pdfInterpreter{ctx: ctx, control: control}
+	return p.pdfImageDataRaw(stream, maskColor)
+}
+
+func (p *pdfInterpreter) pdfImageDataRaw(stream *types.StreamDict, maskColor pdfColor) ([]byte, string, error) {
+	ctx, control := p.ctx, p.control
 	if space, err := p.separationImageSpace(stream); err != nil {
 		return nil, "", err
 	} else if space != nil {
@@ -1266,7 +1271,7 @@ func pdfImageDataRaw(ctx *model.Context, stream *types.StreamDict, maskColor pdf
 		if data, ok := pdfJBIG2Standalone(ctx, stream); ok {
 			return data, "JBIG2", nil
 		}
-		gray, err := pdfJBIG2Image(ctx, stream, controls...)
+		gray, err := pdfJBIG2Image(ctx, stream, control)
 		if err != nil {
 			return nil, "", err
 		}
@@ -1274,7 +1279,7 @@ func pdfImageDataRaw(ctx *model.Context, stream *types.StreamDict, maskColor pdf
 	}
 	// JPXDecode（JPEG 2000）由纯 Go 解码库处理。
 	if hasJPXFilter(stream) {
-		return encodePDFJPXImage(ctx, stream, maskColor, controls...)
+		return p.encodeJPXImage(stream, maskColor)
 	}
 	if hasCCITTFilter(stream) {
 		return encodePDFCCITTImage(stream)
@@ -1299,11 +1304,6 @@ func pdfImageDataRaw(ctx *model.Context, stream *types.StreamDict, maskColor pdf
 			return nil, "", errors.New("JPEG 图像解码失败")
 		}
 		if stream.Dict["Decode"] != nil && !pdfImageIsMask(ctx, stream) {
-			var control *conversionControl
-			if len(controls) > 0 {
-				control = controls[0]
-			}
-			p := pdfInterpreter{ctx: ctx, control: control}
 			if data, changed, err := p.jpegDecodeData(stream, jpegData); err != nil {
 				return nil, "", err
 			} else if changed {
@@ -1315,8 +1315,8 @@ func pdfImageDataRaw(ctx *model.Context, stream *types.StreamDict, maskColor pdf
 		components, _, _, colorSpaceErr := pdfImageColorSpace(ctx, stream)
 		forceCMYK := colorSpaceErr == nil && components == 4
 		compactJPEG, jpegQuality := false, config.DefaultJPEGQuality
-		if len(controls) > 0 && controls[0] != nil {
-			options := controls[0].options
+		if control != nil {
+			options := control.options
 			compactJPEG = options.ImageMode == config.ImageModeCompact && stream.Dict["Mask"] == nil && stream.Dict["SMask"] == nil
 			jpegQuality = options.JPEGQuality
 		}

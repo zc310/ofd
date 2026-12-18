@@ -1,12 +1,18 @@
 package pdf2ofd
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+)
+
+var (
+	errJPXMatteComponentCount = errors.New("JPX 内嵌透明度的 Matte 分量数无效")
+	errJPXMatteComponent      = errors.New("JPX 内嵌透明度的 Matte 分量无效")
 )
 
 // encodeJPXImage 保留原整数分量，普通 JPX 忽略 PDF Decode/BitsPerComponent。
@@ -23,6 +29,12 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 	info, err := p.jpxHeader(source, !stencil)
 	if err != nil {
 		return nil, "", err
+	}
+	if info.alphaConflict {
+		p.report("image.jpx_alpha_conflict", "JP2 透明通道类型与 SMaskInData 不一致，按 PDF 预混合声明处理")
+		if err := p.control.check(); err != nil {
+			return nil, "", err
+		}
 	}
 	m := info.metadata
 	if stencil && (info.family != "DeviceGray" || m.Components[0].Depth != 1) {
@@ -55,6 +67,19 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 	}
 	converter := pdfImageCMYKConverter(p.ctx, stream)
 	colourComponents := info.colours
+	var matte [4]float64
+	if info.alpha == 2 && stream.Dict["Matte"] != nil {
+		values := pdfNumberArray(p.ctx, stream.Dict["Matte"])
+		if len(values) != colourComponents {
+			return nil, "", errJPXMatteComponentCount
+		}
+		for i, value := range values {
+			if !calculatorFinite(value) || value < 0 || value > 1 {
+				return nil, "", errJPXMatteComponent
+			}
+			matte[i] = value
+		}
+	}
 	for y := 0; y < m.Height; y++ {
 		if err := p.control.check(); err != nil {
 			return nil, "", err
@@ -72,7 +97,7 @@ func (p *pdfInterpreter) encodeJPXImage(stream *types.StreamDict, maskColor pdfC
 					if alpha == 0 {
 						values[c] = 0
 					} else {
-						values[c] = clamp01(values[c] / alpha)
+						values[c] = clamp01((values[c] - (1-alpha)*matte[c]) / alpha)
 					}
 				}
 			}

@@ -188,6 +188,41 @@ func TestPDFJPXEmbeddedAlphaIsNonPremultipliedInPNG(t *testing.T) {
 	}
 }
 
+func TestPDFJPXEmbeddedAlphaRecoversMatte(t *testing.T) {
+	stream := jpxAlphaStream(t, 8, 2, color.NRGBA64{R: 128 * 257, G: 255 * 257, B: 128 * 257, A: 128 * 257})
+	stream.Dict["Matte"] = types.Array{types.Integer(0), types.Integer(1), types.Integer(0)}
+	img := jpxDecodedImage(t, &pdfInterpreter{}, stream)
+	got, ok := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA)
+	if !ok {
+		t.Fatal("JPX 像素不是 NRGBA")
+	}
+	if got != (color.NRGBA{R: 255, G: 255, B: 255, A: 128}) {
+		t.Fatalf("撤销绿色 Matte 后像素 = %v", got)
+	}
+}
+
+func TestPDFJPXConflictingChannelTypeReportsAndKeepsImage(t *testing.T) {
+	stream := jpxAlphaStream(t, 8, 2, color.NRGBA64{R: 128 * 257, A: 128 * 257})
+	stream.Raw = reorderedJPX(t, stream.Raw, 3, 1, 1, 2, 3, 0)
+	object := fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB /SMaskInData 2 /Filter /JPXDecode /Length %d >>\nstream\n%s\nendstream", len(stream.Raw), stream.Raw)
+	for _, strict := range []bool{false, true} {
+		var output bytes.Buffer
+		found := false
+		err := ConvertWithOptions(t.Context(), budgetImagePDF("/Im0 Do", object), &output, "", Options{Strict: strict, OnDiagnostic: func(d Diagnostic) {
+			found = found || d.Code == "image.jpx_alpha_conflict"
+		}})
+		if !found || (err != nil) != strict {
+			t.Fatalf("严格模式 %v：诊断=%v 错误=%v", strict, found, err)
+		}
+		if !strict {
+			got := decodeFirstPageImage(t, output.Bytes()).NRGBAAt(4, 4)
+			if got != (color.NRGBA{R: 255, A: 128}) {
+				t.Fatalf("兼容模式像素 = %v", got)
+			}
+		}
+	}
+}
+
 func TestPDFJPXDefaultSMaskInDataIgnoresExtraAlpha(t *testing.T) {
 	stream := jpxAlphaStream(t, 16, 1, color.NRGBA64{R: 0x1234, G: 0x3456, B: 0x5678, A: 32769})
 	delete(stream.Dict, "SMaskInData")

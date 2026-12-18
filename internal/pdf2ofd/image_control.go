@@ -16,7 +16,7 @@ func (p *pdfInterpreter) imageData(stream *types.StreamDict, maskColor pdfColor)
 			return nil, "", err
 		}
 	}
-	data, format, err := pdfImageDataRaw(p.ctx, stream, maskColor, p.control)
+	data, format, err := p.pdfImageDataRaw(stream, maskColor)
 	if err == nil {
 		data, format = p.imageMaskData(stream, data, format)
 	}
