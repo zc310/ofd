@@ -66,6 +66,10 @@ func (p *pdfInterpreter) appendCurve(x1, y1, x2, y2, x3, y3 float64) {
 }
 
 func (p *pdfInterpreter) paintPath(stroke, fill bool, rule string) {
+	if p.hiddenMarked {
+		p.path = nil
+		return
+	}
 	if len(p.path) == 0 {
 		return
 	}

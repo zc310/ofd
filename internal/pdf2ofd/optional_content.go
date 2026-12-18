@@ -4,7 +4,7 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
-// xobjectVisible 按 PDF 1.7 §4.10 的默认配置判断 XObject 的可选内容。
+// xobjectVisible 按 PDF 1.7 §4.10 的默认配置判断可选内容。
 // 转换结果是静态页面，不保留可交互的图层状态。
 func (p *pdfInterpreter) xobjectVisible(object types.Object) bool {
 	if p.ctx == nil || p.ctx.XRefTable == nil {
@@ -21,10 +21,30 @@ func (p *pdfInterpreter) xobjectVisible(object types.Object) bool {
 	config, _ := dereferencedSubDict(p.ctx, properties, "D")
 	visible, known := p.optionalContentVisible(object, config, 0)
 	if !known {
-		p.report("optional_content.unsupported", "XObject 可选内容的可见性无法确定，按可见处理")
+		p.report("optional_content.unsupported", "可选内容的可见性无法确定，按可见处理")
 		return true
 	}
 	return visible
+}
+
+// markedContentVisible 解析 BDC 使用的属性资源，直接属性字典也允许 OCMD。
+func (p *pdfInterpreter) markedContentVisible(args []any, resources types.Dict) bool {
+	if len(args) < 2 || anyName(args[0]) != "OC" {
+		return true
+	}
+	var object types.Object
+	if name, ok := args[1].(pdfName); ok {
+		if properties, found := dereferencedSubDict(p.ctx, resources, "Properties"); found {
+			object, _ = properties.Find(string(name))
+		}
+	} else if dict, ok := args[1].(map[string]any); ok {
+		object = inlineImageObject(dict)
+	}
+	if object == nil {
+		p.report("optional_content.unsupported", "标记内容的可选内容属性无法解析，按可见处理")
+		return true
+	}
+	return p.xobjectVisible(object)
 }
 
 func (p *pdfInterpreter) optionalContentVisible(object types.Object, config types.Dict, depth int) (bool, bool) {

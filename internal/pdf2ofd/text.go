@@ -64,7 +64,9 @@ func (p *pdfInterpreter) showText(data []byte, resources types.Dict, depth int) 
 	if p.textClipping() {
 		p.addTextClip(text, codes, font, item)
 	}
-	p.appendText(item, font)
+	if !p.hiddenMarked {
+		p.appendText(item, font)
+	}
 	p.adjustText(pdfTextWidth(codes, font, p.state.fontSize, p.state.charSpacing, p.state.wordSpacing, p.state.hScale))
 }
 

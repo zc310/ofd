@@ -414,6 +414,9 @@ func (p *pdfInterpreter) inlineImage(tokens *pdfContentTokenizer, resources type
 	if err != nil {
 		return err
 	}
+	if p.hiddenMarked {
+		return nil
+	}
 	stream.Raw = data
 	// 与图像 XObject 一致：解码失败只跳过该图像。
 	if err := p.appendImage(stream); err != nil {

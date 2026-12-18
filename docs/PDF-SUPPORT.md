@@ -72,7 +72,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 |------|----------|----------------|
 | 页面 Rotate | 0/90/180/270 度，90/270 度交换页面宽高。 | 常见文字、图片、裁剪和软掩码组合已有处理；复杂组合需按源文档验证。 |
 | XObject `Do` | Image 和 Form，包含 Form 的 Matrix、Resources 和隐式 BBox 裁剪。 | 其他子类型报告诊断；Form 嵌套受 MaxDepth 限制。 |
-| 可选内容 | 按默认配置的 ON/OFF 和 OCMD 策略决定 XObject `/OC` 的静态可见性。 | 不保留可交互图层；可见性表达式 `/VE` 报告诊断并按可见处理，Strict 失败。标记内容及注解上的可选内容、使用场景自动状态调整尚未支持。 |
+| 可选内容 | 按默认配置的 ON/OFF 和 OCMD 策略决定 XObject `/OC`、内容流 `/OC ... BDC` 的静态可见性（ISO 32000-2 §8.11.3.2）。 | 不保留可交互图层；可见性表达式 `/VE` 报告诊断并按可见处理，Strict 失败。注解上的可选内容、使用场景自动状态调整尚未支持。 |
 | 线条样式 | `w/d/J/j/M` 及 ExtGState 的 `LW/LC/LJ/ML`。 | 按 CTM 换算线宽和虚线；0 线宽近似为 0.1mm，不能保持所有输出分辨率下的单像素语义。 |
 | 开放路径的透明填充和描边 | 保留 `B/B*` 的开放描边；半透明描边、非 Normal 混合或软掩码下，先合并填充与描边再应用外层效果。 | 以 300dpi 局部合成，报告 `graphics.path_fill_stroke`，Strict 失败；普通不透明路径继续使用矢量输出。 |
 | 内嵌字体 | TrueType、CFF 包装及实际字形映射；默认将 PDF 解码后的原始字体程序写入 OFD 包。启用 `SaveRepairedFonts`（CLI `--pdf-save-repaired-fonts`）后保存修复结果，包括 CFF 的 OpenType 包装、旧式 `ForceBoldThreshold` 和 `lenIV=-1` 私有字段清理。转换中的字形映射和度量始终使用修复后的数据。 | 原始裸 CFF 也会原样保存；需要包内字体已完成 OpenType 包装和清理时启用该选项。字体修复和特殊结构可能失败；转回 PDF 时保留 OFD 中实际嵌入的 CFF 程序。 |

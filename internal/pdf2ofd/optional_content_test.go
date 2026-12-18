@@ -62,3 +62,37 @@ func TestXObjectOptionalContentExpressionIsUnknown(t *testing.T) {
 		t.Fatal("不支持的可见性表达式不应被判定为确定")
 	}
 }
+
+func TestMarkedOptionalContentKeepsStateAndHidesNestedPaint(t *testing.T) {
+	content := "/OC /Hidden BDC 1 0 0 rg 0 0 100 100 re f /Span BMC /Fm Do EMC " +
+		"BI /W 1 /H 1 /BPC 8 /CS /RGB ID \xff\x00\x00 EI EMC " +
+		"10 10 20 20 re f /OC /Visible BDC 0 0 1 rg 40 10 20 20 re f EMC " +
+		"BT /F1 10 Tf 10 70 Td /OC /Hidden BDC (hidden) Tj EMC (shown) Tj ET"
+	form := "0 1 0 rg 0 0 100 100 re f"
+	pdf := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [7 0 R 8 0 R] /D << /OFF [8 0 R] >> >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Properties << /Visible 7 0 R /Hidden 8 0 R >> /XObject << /Fm 6 0 R >> /Font << /F1 9 0 R >> >> /Contents 4 0 R >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		"<< >>",
+		fmt.Sprintf("<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << >> /Length %d >>\nstream\n%s\nendstream", len(form), form),
+		"<< /Type /OCG /Name (visible) >>",
+		"<< /Type /OCG /Name (hidden) >>",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	})
+	ofd, page, data := transparencyConvert(t, pdf)
+	xml := extractPageContent(t, data)
+	if strings.Contains(xml, "hidden") || strings.Contains(xml, "ImageObject") || strings.Contains(xml, `Value="0 255 0"`) {
+		t.Fatal("隐藏图层包含可见的文字、图片或 Form")
+	}
+	if !strings.Contains(xml, `Value="255 0 0"`) || !strings.Contains(xml, `Value="0 0 255"`) || !strings.Contains(xml, "shown") {
+		t.Fatal("隐藏区内的图形状态或后续可见内容丢失")
+	}
+	img := textFidelityRaster(t, ofd, page)
+	transparencyCompareSource(t, pdf, img, "source")
+	roundtrip := textFidelityPDFOutput(t, ofd, page)
+	if text := textFidelityExtractPDF(t, roundtrip); strings.Contains(text, "hidden") || !strings.Contains(text, "shown") {
+		t.Fatalf("往返 PDF 文字不符合可见状态：%q", text)
+	}
+	transparencyCompareSource(t, roundtrip, img, "roundtrip")
+}

@@ -183,7 +183,7 @@ func (p *pdfInterpreter) showPositionedText(text string, codes []uint64, font pd
 			p.state.textMatrix[4] += matrix[0]*x + matrix[2]*y
 			p.state.textMatrix[5] += matrix[1]*x + matrix[3]*y
 		}
-		if font.type3 != nil && p.state.renderMode != 3 && p.state.renderMode != 7 {
+		if !p.hiddenMarked && font.type3 != nil && p.state.renderMode != 3 && p.state.renderMode != 7 {
 			name := font.type3.names[byte(code)]
 			object := font.type3.charProcs[name]
 			if object == nil {
@@ -207,7 +207,9 @@ func (p *pdfInterpreter) showPositionedText(text string, codes []uint64, font pd
 				item.Stroke = false
 				item.CGTransforms = nil
 			}
-			p.appendText(item, font)
+			if !p.hiddenMarked {
+				p.appendText(item, font)
+			}
 		}
 		p.state.textMatrix = matrix
 		if font.vertical {

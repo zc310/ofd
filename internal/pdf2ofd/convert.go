@@ -672,6 +672,9 @@ func (p *pdfInterpreter) parse(content []byte, resources types.Dict, inherited *
 	tokens := newPDFContentTokenizer(content)
 	tokens.control = p.control
 	operands := []any{}
+	previousHidden := p.hiddenMarked
+	defer func() { p.hiddenMarked = previousHidden }()
+	var marked []bool
 	for {
 		if p.control != nil {
 			if err := p.control.check(); err != nil {
@@ -686,6 +689,25 @@ func (p *pdfInterpreter) parse(content []byte, resources types.Dict, inherited *
 			break
 		}
 		if operator, isOperator := value.(string); isOperator && !strings.HasPrefix(operator, "/") {
+			switch operator {
+			case "BMC", "BDC":
+				if p.control != nil && int64(len(marked)) >= p.control.options.Limits.MaxDepth {
+					return p.control.limit("marked_content_depth", int64(len(marked))+1, p.control.options.Limits.MaxDepth)
+				}
+				marked = append(marked, p.hiddenMarked)
+				if operator == "BDC" && !p.hiddenMarked {
+					p.hiddenMarked = !p.markedContentVisible(operands, resources)
+				}
+				operands = operands[:0]
+				continue
+			case "EMC":
+				if len(marked) > 0 {
+					p.hiddenMarked = marked[len(marked)-1]
+					marked = marked[:len(marked)-1]
+				}
+				operands = operands[:0]
+				continue
+			}
 			if operator == "BI" {
 				operands = operands[:0]
 				if err := p.inlineImage(tokens, resources); err != nil {
@@ -1007,12 +1029,12 @@ func (p *pdfInterpreter) operator(op string, args []any, resources types.Dict, d
 		p.commitPendingClip()
 		p.path = nil
 	case "Do":
-		if len(args) > 0 {
+		if !p.hiddenMarked && len(args) > 0 {
 			return p.xobject(anyName(args[0]), resources, depth)
 		}
 	case "sh":
 		// sh 用着色填充当前裁剪区，不改变路径与裁剪状态。
-		if len(args) > 0 {
+		if !p.hiddenMarked && len(args) > 0 {
 			p.paintShading(anyName(args[0]), resources)
 		}
 	}
