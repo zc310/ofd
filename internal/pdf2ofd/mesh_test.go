@@ -73,6 +73,31 @@ func TestConvertTensorPatchMeshEmitsGouraudPath(t *testing.T) {
 	}
 }
 
+func TestFreeFormMeshReadsFlagForEveryByteAlignedVertex(t *testing.T) {
+	// PDF Reference 1.6 §4.6：每个顶点记录均包含标志位；三角形后两个
+	// 标志的低两位被忽略，高位也不参与后续顶点的连接规则。
+	shading := &pdfShading{colorSpace: deviceRGBSpace, mesh: &pdfMeshData{
+		kind: 4, bitsPerCoordinate: 8, bitsPerComponent: 8, bitsPerFlag: 8,
+		decode: []float64{0, 100, 0, 100, 0, 1, 0, 1, 0, 1},
+		data: []byte{
+			0, 0, 0, 255, 0, 0,
+			2, 255, 0, 0, 255, 0,
+			1, 0, 255, 0, 0, 255,
+			0xfd, 255, 255, 255, 255, 0,
+		},
+	}}
+	points, _, ok := decodeMeshPoints(shading)
+	if !ok || len(points) != 4 || points[1].x != 100 || points[2].y != 100 ||
+		points[3].x != 100 || points[3].y != 100 || points[3].flag != 1 {
+		t.Fatalf("矢量网格顶点 = %+v, ok=%v", points, ok)
+	}
+	triangles := decodeMeshTriangles(shading)
+	if len(triangles) != 2 || triangles[1][0].x != 100 || triangles[1][1].y != 100 ||
+		triangles[1][2].x != 100 || triangles[1][2].y != 100 {
+		t.Fatalf("位图回退三角形 = %+v", triangles)
+	}
+}
+
 // TestDecodeFreeFormPointsEdgeFlag3ReusesFirstEdge 回归：PDF 自由网格的
 // EdgeFlag=3（复用上一个三角形的 v0-v1 边）此前被 decodeFreeFormPoints
 // 当作普通单点丢弃/错误连线；现在应按完整 (0,1,2) 三元组输出同一个三角形，
@@ -86,12 +111,14 @@ func TestDecodeFreeFormPointsEdgeFlag3ReusesFirstEdge(t *testing.T) {
 		writer.write(uint32(r), 8)
 		writer.write(uint32(g), 8)
 		writer.write(uint32(b), 8)
+		writer.align()
 	}
-	// 位流：flag0 后紧跟三个顶点（三角形起始点之后不为 v1/v2 再写 flag），
-	// 之后每个顶点 = flag(2 bits) + 坐标 + 颜色。
+	// 每个顶点都有标志位和对齐填充；v1/v2 的标志值会被忽略。
 	writer.write(0, 2)
 	writeCoords(0.02, 0.02, 200, 10, 10) // v0 = (2,2)
+	writer.write(2, 2)
 	writeCoords(0.18, 0.02, 10, 200, 10) // v1 = (18,2)
+	writer.write(1, 2)
 	writeCoords(0.10, 0.18, 10, 10, 200) // v2 = (10,18)
 	writer.write(3, 2)
 	writeCoords(0.10, 0.32, 200, 200, 10) // v3 = (10,32)，flag 3 → {v0,v1,v3}
@@ -153,10 +180,13 @@ func TestDecodeFreeFormMeshEdgeFlag3ReusesFirstEdge(t *testing.T) {
 		writer.write(uint32(r), 8)
 		writer.write(uint32(g), 8)
 		writer.write(uint32(b), 8)
+		writer.align()
 	}
 	writer.write(0, 2)
 	writeCoords(0.02, 0.02, 200, 10, 10)
+	writer.write(2, 2)
 	writeCoords(0.18, 0.02, 10, 200, 10)
+	writer.write(1, 2)
 	writeCoords(0.10, 0.18, 10, 10, 200)
 	writer.write(3, 2)
 	writeCoords(0.10, 0.32, 200, 200, 10)

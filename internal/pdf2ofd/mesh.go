@@ -147,6 +147,20 @@ type ofdMeshPoint struct {
 	flag  int
 }
 
+// PDF Reference 1.6 §4.6：Type 4 的每个顶点都有标志位和字节对齐填充，
+// 新三角形的第二、第三个标志位虽然忽略，其位仍然存在。
+func readFreeFormVertex(mesh *pdfMeshData, reader *meshBitReader, shading *pdfShading) (meshVertex, bool) {
+	flag, ok := reader.read(maxInt(mesh.bitsPerFlag, 2))
+	if !ok {
+		return meshVertex{}, false
+	}
+	vertex, ok := readMeshVertex(mesh, reader, shading.colorSpace.components, shading, int(flag&3))
+	if ok {
+		reader.align()
+	}
+	return vertex, ok
+}
+
 // decodeMeshPoints 把网格着色解码为 OFD 控制点。自由网格与补丁网格返回按
 // 三角形排列的点（使用 EdgeFlag，可为零），规则网格返回行优先排列的点并附
 // 每行顶点数。
@@ -186,25 +200,21 @@ func decodeMeshPoints(shading *pdfShading, controls ...*conversionControl) (poin
 // 与原始网格一致的三角形邻接关系。PDF 的 EdgeFlag=3（复用上一个三角形的
 // v0-v1 边）在 OFD 的 GouraudShd 中没有对应标志，改以完整三点输出同一三角形。
 func decodeFreeFormPoints(mesh *pdfMeshData, reader *meshBitReader, shading *pdfShading) ([]ofdMeshPoint, bool) {
-	components := shading.colorSpace.components
 	var points []ofdMeshPoint
 	var previous [3]ofdMeshPoint
 	hasPrevious := false
 	for len(points) < maxVectorMeshPoints {
-		flag, ok := reader.read(maxInt(mesh.bitsPerFlag, 2))
+		vertex, ok := readFreeFormVertex(mesh, reader, shading)
 		if !ok {
 			break
 		}
-		vertex, ok := readMeshVertex(mesh, reader, components, shading, int(flag))
-		if !ok {
-			break
-		}
+		flag := vertex.flag
 		if !hasPrevious || flag == 0 {
-			second, ok := readMeshVertex(mesh, reader, components, shading, 1)
+			second, ok := readFreeFormVertex(mesh, reader, shading)
 			if !ok {
 				break
 			}
-			third, ok := readMeshVertex(mesh, reader, components, shading, 2)
+			third, ok := readFreeFormVertex(mesh, reader, shading)
 			if !ok {
 				break
 			}
@@ -217,7 +227,7 @@ func decodeFreeFormPoints(mesh *pdfMeshData, reader *meshBitReader, shading *pdf
 			hasPrevious = true
 			continue
 		}
-		point := ofdMeshPoint{x: vertex.x, y: vertex.y, color: vertex.color, flag: int(flag)}
+		point := ofdMeshPoint{x: vertex.x, y: vertex.y, color: vertex.color, flag: flag}
 		switch flag {
 		case 1:
 			previous = [3]ofdMeshPoint{previous[1], previous[2], point}
@@ -520,22 +530,18 @@ func meshBlend(c0, c1, c2 uint8, w0, w1, w2 float64) uint8 {
 }
 
 func decodeFreeFormMesh(mesh *pdfMeshData, reader *meshBitReader, shading *pdfShading) [][3]meshVertex {
-	components := shading.colorSpace.components
 	var previous [3]meshVertex
 	hasPrevious := false
 	var triangles [][3]meshVertex
 	for len(triangles) < maxMeshTriangles {
-		flag, ok := reader.read(maxInt(mesh.bitsPerFlag, 2))
+		vertex, ok := readFreeFormVertex(mesh, reader, shading)
 		if !ok {
 			break
 		}
-		vertex, ok := readMeshVertex(mesh, reader, components, shading, int(flag))
-		if !ok {
-			break
-		}
+		flag := vertex.flag
 		if !hasPrevious || flag == 0 {
-			v1, ok1 := readMeshVertex(mesh, reader, components, shading, 1)
-			v2, ok2 := readMeshVertex(mesh, reader, components, shading, 2)
+			v1, ok1 := readFreeFormVertex(mesh, reader, shading)
+			v2, ok2 := readFreeFormVertex(mesh, reader, shading)
 			if !ok1 || !ok2 {
 				break
 			}

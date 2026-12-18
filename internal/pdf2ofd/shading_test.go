@@ -377,14 +377,15 @@ func (w *writeMeshBits) done() []byte {
 	return w.data
 }
 
-// freeFormTriangle 写出一个 Type 4 自由三角网格：边标志 + 三个顶点。
+// freeFormTriangle 写出一个 Type 4 自由三角网格，每个顶点单独对齐到字节。
 // 坐标 12 位、函数输入 8 位。
 func freeFormTriangle(w *writeMeshBits, vertices [3][3]int) {
-	w.put(0, 2) // BitsPerFlag=2，flag=0 表示全新三角形
 	for _, vertex := range vertices {
+		w.put(0, 2)
 		w.put(uint32(vertex[0]), 12)
 		w.put(uint32(vertex[1]), 12)
 		w.put(uint32(vertex[2]), 8)
+		w.done()
 	}
 }
 
