@@ -17,6 +17,7 @@ type pdfContentTokenizer struct {
 	depth           int64
 	control         *conversionControl
 	preserveNumbers bool
+	inlineNoSpace   bool
 }
 
 func newPDFContentTokenizer(data []byte) *pdfContentTokenizer {
@@ -227,6 +228,7 @@ func (t *pdfContentTokenizer) hex() ([]byte, error) {
 // inlineImage 解析 BI 之后的内联图像字典与数据，直到 EI。
 // 调用前 "BI" 已被消费；返回后位置停在 "EI" 之后。
 func (t *pdfContentTokenizer) inlineImage(dataLength func(map[string]any) (int64, error)) (map[string]any, []byte, error) {
+	t.inlineNoSpace = false
 	dict := map[string]any{}
 	for {
 		t.skipSpace()
@@ -282,9 +284,12 @@ func (t *pdfContentTokenizer) inlineImage(dataLength func(map[string]any) (int64
 		for t.pos < len(t.data) && isPDFWhitespace(t.data[t.pos]) {
 			t.pos++
 		}
-		if t.pos == end || !t.inlineImageEnd() {
+		if !t.inlineImageEnd() {
 			return nil, nil, fmt.Errorf("PDF 内联图像数据后缺少 EI")
 		}
+		// 兼容未在 EI 前写空白的非规范文件；仅在原始数据长度可精确确定时
+		// 接受，不能对过滤后的未知长度数据猜测终点。
+		t.inlineNoSpace = t.pos == end
 		t.pos += 2
 		return dict, append([]byte(nil), t.data[start:end]...), nil
 	}

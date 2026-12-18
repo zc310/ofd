@@ -414,6 +414,12 @@ func (p *pdfInterpreter) inlineImage(tokens *pdfContentTokenizer, resources type
 	if err != nil {
 		return err
 	}
+	if tokens.inlineNoSpace {
+		p.report("image.inline_separator", "内联图像 EI 前缺少空白，按未压缩数据长度定位结束标记")
+		if err := p.control.check(); err != nil {
+			return err
+		}
+	}
 	if p.hiddenMarked {
 		return nil
 	}

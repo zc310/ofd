@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+
+	"github.com/zc310/ofd/internal/parser"
 )
 
 func TestInlineImageRawDataPreservesEmbeddedEIAndRowPadding(t *testing.T) {
@@ -80,6 +82,54 @@ func TestInlineImageRawLengthChecksBeforeReadingData(t *testing.T) {
 				t.Fatalf("err=%v, want limit error", err)
 			}
 		})
+	}
+}
+
+// 非规范文件缺少 EI 前的空白时，只按已知原始数据长度定位，不吞掉末尾像素。
+func TestInlineImageMissingSeparatorUsesExactRawLength(t *testing.T) {
+	content := "q 100 0 0 100 30 30 cm BI /W 2 /H 1 /BPC 8 ID \x01 EI Q 10 10 5 5 re f"
+	tokens := newPDFContentTokenizer([]byte("/W 2 /H 1 /BPC 8 ID \x01 EI Q"))
+	p := &pdfInterpreter{}
+	_, data, err := tokens.inlineImage(func(dict map[string]any) (int64, error) {
+		return p.inlineImageRawLength(inlineImageStream(dict))
+	})
+	if err != nil || !bytes.Equal(data, []byte{1, ' '}) || !tokens.inlineNoSpace {
+		t.Fatalf("数据=%x 缺少分隔符=%v 错误=%v", data, tokens.inlineNoSpace, err)
+	}
+	pdf := embeddedTextPDF(content)
+	for _, strict := range []bool{false, true} {
+		var output bytes.Buffer
+		var diagnostics []Diagnostic
+		err := ConvertWithOptions(t.Context(), pdf, &output, "", Options{
+			Strict: strict, OnDiagnostic: func(d Diagnostic) { diagnostics = append(diagnostics, d) },
+		})
+		if len(diagnostics) != 1 || diagnostics[0].Code != "image.inline_separator" {
+			t.Fatalf("strict=%v 诊断=%+v", strict, diagnostics)
+		}
+		if strict {
+			if !errors.Is(err, ErrUnsupported) || output.Len() != 0 {
+				t.Fatalf("严格模式错误=%v 输出=%d", err, output.Len())
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := parser.NewOFD(output.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer doc.Close()
+		page := doc.Documents[0].Pages[0]
+		if err := page.EnsureLoaded(); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(layerImages(page.Content().Layer[0])); got != 1 {
+			t.Fatalf("图像数量=%d", got)
+		}
+		if got := len(layerPaths(page.Content().Layer[0])); got != 1 {
+			t.Fatalf("后续路径数量=%d", got)
+		}
 	}
 }
 

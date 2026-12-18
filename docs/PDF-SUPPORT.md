@@ -43,6 +43,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | 字距、缩放与升降 | `Tc/Tw/Tz/Ts`；保留原始字符推进、水平缩放和基线升降。Tw 按源单字节空格代码判断。 |
 | 普通字体渲染模式 | `Tr=0–7` 的填充、描边、不可见文字和字形裁剪；裁剪字形在 `ET` 时求并集，再与已有裁剪求交。 |
 | 不可见文字层 | `Tr=3/7`、空裁剪隐藏的文字及透明合成中的文字保留原文和位置；空轮廓字体保留源字宽，不产生可见笔画。 |
+| 内联图像结束符 | 未压缩图像的数据长度可准确确定时，兼容 `EI` 前缺少空白的非规范文件并报告诊断；Strict 模式失败。 |
 | ToUnicode | `bfchar/bfrange`，包括数组目标、连续区间和多 Unicode 码位映射。 |
 | 简单字体编码 | `/Encoding`、`/Differences`；WinAnsi、MacRoman、MacExpert、Symbol、ZapfDingbats、AdobeStandard。 |
 | 预定义 CJK CMap | 内置 Adobe-GB1/CNS1/Japan1/Korea1 的 150 个横排/竖排 Encoding CMap 和四个字符集的 CID→Unicode 映射；GB1 文字映射通过仓库内 `internal/cidmap` 共用，保留异体选择符及与字体修复不同的标点映射，其余三份表保存在导入器中。不依赖系统 CMap 或网络。 |
