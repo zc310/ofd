@@ -16,9 +16,32 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+	"github.com/zc310/ofd/internal/fontrepair"
 	fontparser "github.com/zc310/ofd/internal/thirdparty/font"
 	"golang.org/x/image/font/gofont/goregular"
 )
+
+func TestEmbeddedCMapWithoutUnicodePreservesDistinctGlyphs(t *testing.T) {
+	p := embeddedCMapInterpreter(t, Options{})
+	sfnt, err := fontparser.ParseSFNT(goregular.TTF, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	glyphA, glyphB := sfnt.GlyphIndex('A'), sfnt.GlyphIndex('B')
+	f := pdfFontInfo{
+		codeBytes: 2, data: goregular.TTF, sfnt: sfnt,
+		cidToGID: map[uint16]uint16{1: glyphA, 2: glyphB},
+	}
+	p.loadEncodingCMap(&f, encodingTestStream("1 begincodespacerange <0000><ffff> endcodespacerange 2 begincidchar <0041> 1 <0042> 2 endcidchar", nil))
+	text, codes := decodePDFText([]byte{0, 0x41, 0, 0x42}, f)
+	if want := string([]rune{fontrepair.GlyphRune(glyphA), fontrepair.GlyphRune(glyphB)}); text != want {
+		t.Fatalf("无 Unicode 映射时的文字 = %q，预期字形地址 %q", text, want)
+	}
+	transforms := pdfTextGlyphTransforms(codes, text, f)
+	if len(transforms) != 2 || transforms[0].Glyphs[0] != int(glyphA) || transforms[1].Glyphs[0] != int(glyphB) {
+		t.Fatalf("字形变换 = %+v", transforms)
+	}
+}
 
 func embeddedCMapInterpreter(t *testing.T, options Options) *pdfInterpreter {
 	t.Helper()

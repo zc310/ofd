@@ -49,7 +49,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | 嵌入 Encoding CMap | 固定或混合 1–4 字节代码、`cidchar/cidrange`、`notdefchar/notdefrange`、WMode；名称或流形式的 UseCMap 继承及本地覆盖。保留代码长度，区分 `<01>` 与 `<0001>`。 |
 | 横排字宽 | `Widths/FirstChar`、CID 的 `W/DW`；按源字宽保存字符推进，避免子集字体的占位 hmtx 改变字距。 |
 | 竖排度量 | `W2/DW2` 的数组和区间形式，包含字形原点与垂直推进；W/W2 按 CID 查询，ToUnicode 按原始代码查询。 |
-| 字体与字形映射 | `CIDToGIDMap`、字体 cmap、`CGTransform` 指定字形，以及不连续 CID 和子集字体映射。 |
+| 字体与字形映射 | `CIDToGIDMap`、字体 cmap、`CGTransform` 指定字形，以及不连续 CID 和子集字体映射。复合字体缺少 Unicode 映射时按实际字形保留视觉内容，文字使用私有码位，不能可靠搜索或复制。 |
 | 字体名称与样式 | 字体名的 `#XX` 转义、常见粗体/斜体/衬线/等宽声明。 |
 
 ### 文档结构与容错

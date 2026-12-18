@@ -406,6 +406,23 @@ func decodePDFText(data []byte, font pdfFontInfo) (string, []uint64) {
 				continue
 			}
 		}
+		// 复合字体的编码 CMap 可以只提供字符码到 CID 的映射而不提供
+		// Unicode；仍须通过 CIDToGIDMap（或默认的 Identity）保留字形。
+		// 不把字符码当成 Unicode，以免为未知字符集虚构文字语义。
+		if len(font.data) > 0 && (font.codeBytes == 2 || font.encodingCMap != nil || font.predefined != nil) {
+			cid := pdfCIDCode(code, font)
+			glyph := cid
+			if font.cidToGID != nil {
+				glyph = font.cidToGID[cid]
+			}
+			if font.sfnt != nil {
+				glyph = pdfCodeGlyph(code, "", font)
+			}
+			if glyph != 0 && pdfFontCoversGlyph(font, uint32(glyph)) {
+				builder.WriteRune(fontrepair.GlyphRune(glyph))
+				continue
+			}
+		}
 		builder.WriteString(fallbackPDFCode(raw[0]))
 	}
 	return builder.String(), codes
