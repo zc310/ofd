@@ -1773,6 +1773,12 @@ func pdfImageColorSpace(ctx *model.Context, stream *types.StreamDict) (component
 		if len(array) < 4 {
 			return 0, false, nil, errors.New("Indexed 图像颜色空间参数不足")
 		}
+		if palette, ok, err := pdfIndexedLabPalette(ctx, array); ok || err != nil {
+			if err != nil {
+				return 0, false, nil, err
+			}
+			return 3, true, palette, nil
+		}
 		base, baseIndexed, _, err := pdfArrayColorSpace(ctx, array[1])
 		if err != nil || baseIndexed {
 			return 0, false, nil, errors.New("Indexed 基础颜色空间不支持")
@@ -1812,6 +1818,96 @@ func pdfImageColorSpace(ctx *model.Context, stream *types.StreamDict) (component
 	default:
 		return pdfNamedColorSpace(name.Value())
 	}
+}
+
+func pdfIndexedLabPalette(ctx *model.Context, array types.Array) ([]byte, bool, error) {
+	base, err := dereferencePDFObject(ctx, array[1])
+	if err != nil {
+		return nil, false, err
+	}
+	baseArray, ok := base.(types.Array)
+	if !ok || len(baseArray) < 2 {
+		return nil, false, nil
+	}
+	name, ok := baseArray[0].(types.Name)
+	if !ok || name.Value() != "Lab" {
+		return nil, false, nil
+	}
+	if _, ok := dereferencedPDFNumber(ctx, array[2]); !ok {
+		return nil, true, errors.New("Indexed Lab 颜色空间索引范围无效")
+	}
+	lookup, err := dereferencePDFObject(ctx, array[3])
+	if err != nil {
+		return nil, true, err
+	}
+	if stream, ok := lookup.(types.StreamDict); ok {
+		if err := stream.Decode(); err != nil {
+			return nil, true, fmt.Errorf("解码 Indexed Lab 调色板失败: %w", err)
+		}
+		lookup = stream
+	}
+	raw, ok := pdfBytesObject(lookup)
+	if !ok {
+		return nil, true, errors.New("Indexed Lab 调色板无效")
+	}
+	dict, err := dereferencePDFObject(ctx, baseArray[1])
+	if err != nil {
+		return nil, true, err
+	}
+	parameters, ok := dict.(types.Dict)
+	if !ok {
+		return nil, true, errors.New("Indexed Lab 参数无效")
+	}
+	whitePoint := pdfNumberArray(ctx, parameters["WhitePoint"])
+	if len(whitePoint) != 3 {
+		whitePoint = []float64{0.9505, 1, 1.089}
+	}
+	labRange := pdfNumberArray(ctx, parameters["Range"])
+	aMin, aMax, bMin, bMax := -100.0, 100.0, -100.0, 100.0
+	if len(labRange) == 4 {
+		aMin, aMax, bMin, bMax = labRange[0], labRange[1], labRange[2], labRange[3]
+	}
+	if len(raw)%3 != 0 {
+		return nil, true, errors.New("Indexed Lab 调色板分量数量无效")
+	}
+	palette := make([]byte, len(raw))
+	for index := 0; index < len(raw)/3; index++ {
+		l := float64(raw[index*3]) * 100 / 255
+		a := aMin + float64(raw[index*3+1])*(aMax-aMin)/255
+		b := bMin + float64(raw[index*3+2])*(bMax-bMin)/255
+		r, g, blue := labToSRGB(l, a, b, whitePoint)
+		palette[index*3] = byte(clamp01(r)*255 + 0.5)
+		palette[index*3+1] = byte(clamp01(g)*255 + 0.5)
+		palette[index*3+2] = byte(clamp01(blue)*255 + 0.5)
+	}
+	return palette, true, nil
+}
+
+func labToSRGB(lightness, a, b float64, whitePoint []float64) (float64, float64, float64) {
+	const epsilon = 216.0 / 24389.0
+	const kappa = 24389.0 / 27.0
+	fy := (lightness + 16) / 116
+	fx := fy + a/500
+	fz := fy - b/200
+	inverse := func(value float64) float64 {
+		cube := value * value * value
+		if cube > epsilon {
+			return cube
+		}
+		return (116*value - 16) / kappa
+	}
+	x, y, z := inverse(fx), inverse(fy), inverse(fz)
+	x *= whitePoint[0]
+	y *= whitePoint[1]
+	z *= whitePoint[2]
+	// Bradford adaptation from the usual Lab D50 white point to sRGB D65.
+	x, y, z = 0.9555766*x-0.0230393*y+0.0631636*z,
+		-0.0282895*x+1.0099416*y+0.0210077*z,
+		0.0122982*x-0.0204830*y+1.3299098*z
+	r := 3.2406*x - 1.5372*y - 0.4986*z
+	g := -0.9689*x + 1.8758*y + 0.0415*z
+	blue := 0.0557*x - 0.2040*y + 1.0570*z
+	return linearToSRGB(r), linearToSRGB(g), linearToSRGB(blue)
 }
 
 func pdfArrayColorSpace(ctx *model.Context, object types.Object) (int, bool, []byte, error) {

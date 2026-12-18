@@ -120,6 +120,13 @@ func TestCalRGBAppliesGammaAndKeepsNeutralGrayNeutral(t *testing.T) {
 	}
 }
 
+func TestLabToSRGBKeepsNeutralColorNeutral(t *testing.T) {
+	r, g, b := labToSRGB(60, 0, 0, []float64{0.9642, 1, 0.8249})
+	if math.Abs(r-g) > 0.01 || math.Abs(g-b) > 0.01 {
+		t.Fatalf("Lab neutral color = %g %g %g, want equal channels", r, g, b)
+	}
+}
+
 func TestPDFImageColorSpaceReadsICCBasedStreamComponents(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

@@ -92,7 +92,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 |------|----------|----------------|
 | ICCBased | 部分路径、文字及图片颜色转换。 | 配置文件和分量结构有限制；可能报告近似诊断。 |
 | CalGray/CalRGB | CalGray 应用 Gamma 后转换为 sRGB；CalRGB 应用 Gamma、Matrix 和 WhitePoint 后转换为 sRGB。 | CalGray/CalRGB 的 BlackPoint 仍按近似处理，报告近似诊断。 |
-| Indexed | 普通栅格图像调色板。 | JPX 的调色板和通道映射另有限制，见不支持表。 |
+| Indexed | 普通栅格图像调色板；基础颜色空间为 Lab 时转换为 sRGB。 | JPX 的调色板和通道映射另有限制，见不支持表。 |
 | Separation/DeviceN | 路径和文字的 tint 函数求值。 | 图像中的这两类颜色空间暂不支持；输出转换为 RGB。 |
 | Type 0 函数 | 1/2/4/8/12/16 位采样，多线性插值。 | 特殊参数和组合仍受实现能力及资源预算限制。 |
 | Type 2/3 函数 | 指数插值、拼接函数，Domain/Range 裁剪。 | 作为渐变使用时受分段采样精度限制。 |
@@ -135,7 +135,7 @@ RGB 栅格合成、CMYK 颜色转换、8 位量化、抗锯齿和图片放大插
 | 能力 | 当前处理 |
 |------|----------|
 | PatternType 1/2 之外的图案 | 未实现对应绘制，可能跳过或保留近似纯色，并报告已识别的缺口。 |
-| 图像的 Lab、DeviceN，以及 JPEG/JPX/JBIG2 编码的 Separation | 跳过图像并报告诊断；Strict 失败。 |
+| 非 Indexed 图像的 Lab、DeviceN，以及 JPEG/JPX/JBIG2 编码的 Separation | 跳过图像并报告诊断；Strict 失败。 |
 | 完整 CalGray/CalRGB/Lab 校准语义 | CalGray/CalRGB 已应用主要参数；BlackPoint 和 Lab 仍不完整，使用近似或报告诊断。 |
 | JPX 调色板、cmap、码流内嵌 ICC、有符号分量或混合位深 | 不支持相应结构，通常报告图像解码诊断并跳过图片；Strict 失败。PDF 图像字典引用的 ICCBased 配置文件不属于此限制。 |
 | JPX 多 opacity、逐颜色 opacity | 不支持；通道关联不完整、重复或与 SMaskInData 冲突会报告诊断。 |
