@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 	"sync"
+
+	"github.com/zc310/ofd/internal/jpegutil"
 )
 
 // EncodedImage 是保留原始编码字节的懒解码图片：以标准 image.Image 暴露，
@@ -50,8 +52,11 @@ func (e *EncodedImage) Image() (image.Image, error) {
 			e.err = err
 			return
 		}
-		decoded, _, err := image.Decode(bytes.NewReader(e.Data))
-		e.img, e.err = decoded, err
+		if e.Format == "jpeg" {
+			e.img, e.err = jpegutil.Decode(bytes.NewReader(e.Data))
+		} else {
+			e.img, _, e.err = image.Decode(bytes.NewReader(e.Data))
+		}
 	})
 	return e.img, e.err
 }

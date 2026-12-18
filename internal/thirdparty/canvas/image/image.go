@@ -10,6 +10,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/zc310/ofd/internal/jpegutil"
 	ccolor "github.com/zc310/ofd/internal/thirdparty/canvas/color"
 )
 
@@ -183,7 +184,7 @@ func NewJPEGImageFromBytes(b []byte, mask *Image) (*Image, error) {
 		Mimetype: "image/jpeg",
 		Config:   config,
 		Mask:     mask,
-		decode:   jpeg.Decode,
+		decode:   jpegutil.Decode,
 	}, nil
 }
 

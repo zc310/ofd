@@ -49,6 +49,17 @@ func TestEncodedImageWeightUsesHeaderOnly(t *testing.T) {
 	}
 }
 
+func TestEncodedJPEGWithoutEndMarker(t *testing.T) {
+	var data bytes.Buffer
+	if err := jpeg.Encode(&data, image.NewRGBA(image.Rect(0, 0, 8, 6)), nil); err != nil {
+		t.Fatal(err)
+	}
+	lazy := NewEncodedImage("jpeg", data.Bytes()[:data.Len()-2])
+	if _, err := lazy.Image(); err != nil {
+		t.Fatalf("缺少结束标记的 JPEG 解码失败: %v", err)
+	}
+}
+
 func TestEncodedImageInvalidDataReturnsSafeFallbacks(t *testing.T) {
 	for _, tc := range []struct {
 		name string
