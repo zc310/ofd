@@ -200,8 +200,8 @@ func TestCompositeObjectClipFallsBackToRaster(t *testing.T) {
 // 改走字形轮廓。矢量分支必须保留这一行为，不能悄悄变成只有填充的 <text>。
 func TestCompositeStrokedTextUsesGlyphOutlines(t *testing.T) {
 	svg := compositePageSVG(t, writeTextCompositeOFD(t, 600, 600, "海关总署", ` Stroke="true"`, ""))
-	if strings.Contains(svg, "<text") {
-		t.Errorf("描边文字应走字形轮廓路径，不应输出只带填充的 <text>")
+	if strings.Contains(svg, "<text") && !strings.Contains(svg, `fill-opacity="0"`) && !strings.Contains(svg, `fill-opacity:0`) {
+		t.Errorf("描边文字的语义文字必须透明：%s", truncateSVG(svg))
 	}
 	// 一条是页面背景矩形，另一条应是字形轮廓；字形轮廓直接写进矢量表面，
 	// 不需要中间位图。

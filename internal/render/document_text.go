@@ -364,6 +364,10 @@ func (p *Document) drawTextGlyph(ctx DrawContext, faces *textFaces, object spec.
 	if object.Stroke || faces.forcePath {
 		if path := face.ToPath(value); path != nil && !path.Empty() {
 			p.drawTextPath(ctx, faces, face, path, object, x, y, parentCTM, hScale)
+			if faces.forcePath && !fontrepair.ContainsGlyphRune(value) {
+				// 填充加描边的文字以轮廓绘制，补充不可见文字以保留搜索和复制。
+				p.drawSemanticText(ctx, face, object, value, x, y, parentCTM)
+			}
 			return
 		}
 	}

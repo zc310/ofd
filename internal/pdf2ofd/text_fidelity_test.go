@@ -198,6 +198,17 @@ func TestEmptyTextClipKeepsFollowingTextSemantics(t *testing.T) {
 	}
 }
 
+// PDF 的填充加描边文字转成 OFD 后再导出 PDF 时应仍可提取。
+func TestFilledAndStrokedTextPreservesRoundtripSemantics(t *testing.T) {
+	pdf := embeddedTextPDF("BT /F1 -20 Tf 2 Tr 1 0 0 1 160 120 Tm (ABC) Tj ET")
+	doc, page, _ := textFidelityConvert(t, pdf)
+	textFidelityCompareSource(t, pdf, textFidelityRaster(t, doc, page))
+	text := textFidelityExtractPDF(t, textFidelityPDFOutput(t, doc, page))
+	if strings.TrimSpace(text) != "ABC" {
+		t.Fatalf("填充加描边文字丢失：%q", text)
+	}
+}
+
 func TestTextClippingPreservesAffineGlyphBasis(t *testing.T) {
 	for _, matrix := range []string{"1 0 .35 1 30 100", "0 1 -1 0 120 30", "-1 0 0 1 120 100"} {
 		t.Run(matrix, func(t *testing.T) {
