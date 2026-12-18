@@ -171,7 +171,8 @@ func (p *Document) drawMeshPaintGradient(ctx DrawContext, paintPath *geom.Path, 
 	// 创建整页 A4 位图会让每个网格对象都承担整页的栅格化和压缩成本。
 	bounds := paintPath.Bounds()
 	if bounds.Empty() || bounds.W() <= 0 || bounds.H() <= 0 {
-		return false
+		// 裁剪后没有可绘制区域属于成功的空操作，不能回退到后端不支持的网格填充。
+		return true
 	}
 	resolution := p.paintResolution(ctx)
 	padding := 1.0 / resolution.DPMM()

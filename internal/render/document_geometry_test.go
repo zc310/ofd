@@ -80,3 +80,12 @@ func TestRasterGradientStrokeKeepsDashGaps(t *testing.T) {
 		t.Fatalf("渐变描边虚实错误：实线Alpha=%d，间隙Alpha=%d", img.RGBAAt(20, 30).A, img.RGBAAt(40, 30).A)
 	}
 }
+
+func TestClippedAwayGradientIsHandledWithoutFallback(t *testing.T) {
+	doc := &Document{}
+	gradient := geom.NewLinearGradient(geom.Point{}, geom.Point{X: 10})
+	clip := geom.IntersectClips(geom.Rectangle(2, 2), geom.Rectangle(2, 2).Translate(10, 10))
+	if !doc.drawMeshPaintGradient(nil, clip, gradient, spec.StBox{Width: 20, Height: 20}, nil, nil) {
+		t.Fatal("完全裁剪的渐变应视为已处理，不能回退到不支持的矢量着色")
+	}
+}
