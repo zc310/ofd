@@ -48,7 +48,10 @@ func (p *pdfInterpreter) parseTransparencyMask(object types.Object, resources ty
 		p.report("graphics.mask", "软掩码 S 无效")
 		return nil
 	}
-	space := p.parseColorSpace(group["CS"], 0)
+	var space *pdfColorSpace
+	if kind == "Luminosity" {
+		space = p.parseColorSpace(group["CS"], 0)
+	}
 	// 恒黑图片掩码在 BC 显式为黑、TR 为恒等时仍是精确的零透明度；此前只要
 	// BC/TR 出现（哪怕语义完全等价）就退回全分辨率栅格化。
 	if kind == "Luminosity" && p.softMaskIdentityTransfer(dict["TR"]) && p.softMaskBlackBackdrop(dict, space) && p.singleImageMaskForm(stream.Content) {
@@ -77,18 +80,21 @@ func (p *pdfInterpreter) parseTransparencyMask(object types.Object, resources ty
 	mask.state.softMask, mask.state.lumMask = nil, nil
 	mask.state.fillAlpha, mask.state.strokeAlpha, mask.state.groupAlpha = 1, 1, 1
 	mask.state.blendMode, mask.state.clips = "Normal", nil
-	bc := pdfNumberArray(p.ctx, dict["BC"])
-	if len(bc) == 0 && space != nil {
-		bc = make([]float64, space.components)
-	}
-	if len(bc) > 0 {
-		if space == nil || len(bc) != space.components {
-			p.report("graphics.mask", "软掩码 BC 与颜色空间不匹配")
-		} else {
-			var ok bool
-			mask.background, ok = space.colorFromComponents(bc)
-			if !ok {
-				p.report("graphics.mask", "软掩码 BC 无法转换")
+	// ISO 32000-2 表 142：Alpha 蒙版忽略 BC，且不要求组声明颜色空间。
+	if mask.luminosity {
+		bc := pdfNumberArray(p.ctx, dict["BC"])
+		if len(bc) == 0 && space != nil {
+			bc = make([]float64, space.components)
+		}
+		if len(bc) > 0 {
+			if space == nil || len(bc) != space.components {
+				p.report("graphics.mask", "软掩码 BC 与颜色空间不匹配")
+			} else {
+				var ok bool
+				mask.background, ok = space.colorFromComponents(bc)
+				if !ok {
+					p.report("graphics.mask", "软掩码 BC 无法转换")
+				}
 			}
 		}
 	}

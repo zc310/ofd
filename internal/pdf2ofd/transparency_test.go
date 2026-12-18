@@ -221,6 +221,32 @@ func TestTransparencyVectorMasksKeepCTMBackgroundTransferAndScope(t *testing.T) 
 	}
 }
 
+// ISO 32000-2 表 142：Alpha 蒙版只取组透明度，BC 及组颜色空间不影响蒙版。
+func TestAlphaSoftMaskIgnoresBackdropWithoutGroupColorSpace(t *testing.T) {
+	form := "1 g 20 20 40 40 re f"
+	group := fmt.Sprintf("<< /Type /XObject /Subtype /Form /BBox [10 10 90 90] /Group << /S /Transparency >> /Resources << >> /Length %d >>\nstream\n%s\nendstream", len(form), form)
+	for _, bc := range []string{"", "/BC [0]", "/BC [1]"} {
+		t.Run("BC="+bc, func(t *testing.T) {
+			input := transparencyPDF(".95 g 0 0 100 100 re f q /Mask gs .2 .6 .9 rg 0 0 100 100 re f Q", "/ExtGState << /Mask 6 0 R >>",
+				"<< /SMask << /S /Alpha /G 7 0 R "+bc+" >> >>", group)
+			var output bytes.Buffer
+			var diagnostics []Diagnostic
+			if err := ConvertWithOptions(t.Context(), input, &output, "", Options{OnDiagnostic: func(d Diagnostic) { diagnostics = append(diagnostics, d) }}); err != nil {
+				t.Fatal(err)
+			}
+			for _, diagnostic := range diagnostics {
+				if strings.Contains(diagnostic.Message, "软掩码 BC") {
+					t.Fatalf("Alpha 蒙版不应检查 BC: %+v", diagnostic)
+				}
+			}
+			ofd, page, _ := transparencyConvert(t, input)
+			img := textFidelityRaster(t, ofd, page)
+			transparencyCompareSource(t, input, img, "source", "mutool")
+			transparencyCompareSource(t, textFidelityPDFOutput(t, ofd, page), img, "roundtrip")
+		})
+	}
+}
+
 func TestTransparencyStrictBudgetsCancellationAndMaskCycles(t *testing.T) {
 	input := transparencyPDF("/Fm Do", "/XObject << /Fm 6 0 R >>", transparencyForm("1 0 0 rg 10 10 80 80 re f 0 0 1 rg 30 30 30 30 re f", "/I true", ""))
 	for resource, limits := range map[string]Limits{"image_pixels": {MaxImagePixels: 100}, "total_image_pixels": {MaxTotalImagePixels: 100}, "operations": {MaxOperations: 1000}, "output_objects": {MaxOutputObjects: 1}} {

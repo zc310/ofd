@@ -125,7 +125,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | 图像掩码优先级 | SMask 覆盖 Mask；选中的 JPX 内嵌 alpha 覆盖 Mask；图像关联软掩码覆盖 ExtGState 软掩码。 | 显式二值 Mask 不会关闭图形状态软掩码；整体 ca 和组透明度仍生效。 |
 | 混合模式 | Normal/Compatible，以及 15 种标准非 Normal 模式；BM 数组选取首个受支持模式。Darken 下无软掩码、透明组及绘制参数引用的纯黑 RGB 文字和路径可等价保留矢量及原有透明度；半透明填充与描边组合仍合成。 | 其余非 Normal 绘制在实际背景上以 300dpi RGB 局部合成，报告 `graphics.blend`，Strict 失败；Darken 仅在需要合成时报告，等价保留矢量的内容可通过 Strict。 |
 | 透明组 | 隔离、非隔离、嵌套及路径/图片挖空组；保留组外透明度和文字层。 | 需要合成时使用局部 PNG，报告 `graphics.group`，Strict 失败；不完整保留原颜色空间、叠印、TK/AIS 语义。 |
-| ExtGState 软掩码 | Alpha/Luminosity、矢量/图片/嵌套 Form、设置时的 CTM、BC、TR，以及 SMask None。 | 通常以 300dpi 局部合成，报告 `graphics.mask`，Strict 失败；部分恒黑单图片包装有兼容快速路径。 |
+| ExtGState 软掩码 | Alpha/Luminosity、矢量/图片/嵌套 Form、设置时的 CTM、BC、TR，以及 SMask None。Alpha 蒙版忽略 BC，组颜色空间可省略（ISO 32000-2 表 142）。 | 通常以 300dpi 局部合成，报告 `graphics.mask`，Strict 失败；部分恒黑单图片包装有兼容快速路径。 |
 
 局部合成只覆盖图元、组边界与裁剪区的交集，并保留文字提取层。
 RGB 栅格合成、CMYK 颜色转换、8 位量化、抗锯齿和图片放大插值可能与源 PDF
