@@ -380,6 +380,9 @@ func (p *pdfInterpreter) emitMeshFill(shading *pdfShading, path *creator.Path) b
 	// 网格之外在 PDF 里根本没有着色，因此按网格包围盒裁剪。
 	bounds, bounded := p.meshBoundsMM(shading, matrix)
 	if color, ok := p.meshVectorColor(shading, matrix, path); ok {
+		// 只修改网格填充的副本；原路径可能还要单独描边。
+		copyPath := *path
+		path = &copyPath
 		path.Fill = true
 		path.Rule = spec.FillRuleNonZero
 		path.FillColor = color
@@ -388,6 +391,10 @@ func (p *pdfInterpreter) emitMeshFill(shading *pdfShading, path *creator.Path) b
 		path.StrokeSet = &stroke
 		if bounded {
 			restrictPathToBounds(path, bounds)
+			if path.Width <= 0 || path.Height <= 0 {
+				// 网格与填充路径没有交集，已正确处理，无需输出空图元。
+				return true
+			}
 		}
 		if clips := p.buildClips(path.X, path.Y); clips != nil {
 			path.Clips = clips

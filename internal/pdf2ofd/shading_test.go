@@ -494,6 +494,47 @@ func TestConvertFillsPathWithMeshShadingPattern(t *testing.T) {
 	}
 }
 
+// 网格与路径不相交时不应产生空图元；填充和勾边共用路径时仍须保留勾边。
+func TestMeshPatternRetainsStrokeAndSkipsDisjointFill(t *testing.T) {
+	var w writeMeshBits
+	freeFormTriangle(&w, [3][3]int{{0, 0, 0}, {2048, 0, 128}, {0, 4095, 255}})
+	stream := w.done()
+	mesh := "<< /ShadingType 4 /ColorSpace /DeviceRGB /Decode [0 100 0 100 0 1] /Function 7 0 R " +
+		"/BitsPerCoordinate 12 /BitsPerComponent 8 /BitsPerFlag 2 /Length " + itoa(len(stream)) +
+		" >>stream\n" + string(stream) + "\nendstream"
+	for _, tc := range []struct {
+		name, rectangle string
+		wantPaths       int
+	}{
+		{"相交", "0 0 40 40", 2},
+		{"不相交", "80 0 10 10", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			content := []byte("/Pattern cs /P1 scn " + tc.rectangle + " re B")
+			pdf := assemblePDF([]string{
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Pattern << /P1 5 0 R >> >> /Contents 4 0 R >>",
+				"<< /Length " + itoa(len(content)) + " >>\nstream\n" + string(content) + "\nendstream",
+				"<< /Type /Pattern /PatternType 2 /Shading 6 0 R >>",
+				mesh,
+				"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>",
+			})
+			var output bytes.Buffer
+			if err := Convert(t.Context(), pdf, &output, ""); err != nil {
+				t.Fatal(err)
+			}
+			pageXML := extractPageContent(t, output.Bytes())
+			if got := strings.Count(pageXML, "<ofd:PathObject "); got != tc.wantPaths {
+				t.Fatalf("路径数量 = %d，期望 %d：%s", got, tc.wantPaths, pageXML)
+			}
+			if !strings.Contains(pageXML, `Stroke="true"`) {
+				t.Fatalf("原路径勾边丢失：%s", pageXML)
+			}
+		})
+	}
+}
+
 // extractPageContent 解出转换结果第一页的 Content.xml。
 func extractPageContent(t *testing.T, ofd []byte) string {
 	t.Helper()
