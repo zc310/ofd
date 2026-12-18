@@ -1,7 +1,9 @@
 package pdf2ofd
 
 import (
+	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/pkg/spec"
@@ -40,10 +42,25 @@ func (p *pdfInterpreter) emitVectorTiling(pattern *pdfTilingPattern, commands []
 	if math.Abs(firstX) > 1e9 || math.Abs(firstY) > 1e9 || math.Abs(lastX) > 1e9 || math.Abs(lastY) > 1e9 {
 		return false
 	}
+	content := pattern.content
+	if countX > 1 && ystep >= box[3]-box[1] && p.fillOpacity() == 1 &&
+		isNormalBlendMode(p.state.blendMode) && p.state.softMask == nil && p.state.lumMask == nil {
+		if rect, ok := contiguousPatternRectangle(content, box, xstep); ok {
+			width, right := countX*xstep, box[2]+(countX-1)*xstep
+			if !math.IsInf(width, 0) && !math.IsInf(right, 0) && !math.IsNaN(width) && !math.IsNaN(right) {
+				// 共边矩形的并集仍是矩形；消除相邻图块各自裁剪造成的抗锯齿接缝。
+				// 仅处理不透明、无重叠且单元内容可严格识别的情况。
+				box[2] = right
+				number := func(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
+				content = []byte(fmt.Sprintf("%s %s %s %s re f", number(rect[0]), number(rect[1]), number(width), number(rect[3])))
+				lastX = firstX
+			}
+		}
+	}
 	stream := &types.StreamDict{Dict: types.Dict{
 		"BBox":      types.Array{types.Float(box[0]), types.Float(box[1]), types.Float(box[2]), types.Float(box[3])},
 		"Resources": pattern.resources,
-	}, Raw: pattern.content}
+	}, Raw: content}
 	parent := p.state
 	parentBase := p.patternBase
 	defer func() { p.state, p.patternBase = parent, parentBase }()
@@ -70,4 +87,38 @@ func (p *pdfInterpreter) emitVectorTiling(pattern *pdfTilingPattern, commands []
 		}
 	}
 	return true
+}
+
+// contiguousPatternRectangle 只接受恰好覆盖单元横向范围的单个填充矩形。
+func contiguousPatternRectangle(content []byte, box [4]float64, xstep float64) ([4]float64, bool) {
+	var rect [4]float64
+	if len(content) > 256 || xstep != box[2]-box[0] {
+		return rect, false
+	}
+	tokens := newPDFContentTokenizer(content)
+	for i := range rect {
+		value, ok, err := tokens.next()
+		if err != nil || !ok {
+			return rect, false
+		}
+		number, ok := value.(float64)
+		if !ok || math.IsNaN(number) || math.IsInf(number, 0) {
+			return rect, false
+		}
+		rect[i] = number
+	}
+	for _, expected := range []string{"re", "f"} {
+		value, ok, err := tokens.next()
+		if err != nil || !ok || value != expected {
+			return rect, false
+		}
+	}
+	if _, ok, err := tokens.next(); err != nil || ok {
+		return rect, false
+	}
+	if rect[0] != box[0] || rect[2] != xstep || rect[3] <= 0 ||
+		rect[1] < box[1] || rect[1]+rect[3] > box[3] {
+		return rect, false
+	}
+	return rect, true
 }

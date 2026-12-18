@@ -12,6 +12,8 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/parser"
+	"github.com/zc310/ofd/internal/render"
+	"github.com/zc310/ofd/internal/render/geom"
 	"github.com/zc310/ofd/pkg/spec"
 )
 
@@ -96,6 +98,116 @@ func TestUncoloredVectorPatternPreservesBaseColorAndClips(t *testing.T) {
 			t.Fatalf("描边颜色 = %v, 预期 RGB(153, 102, 51)", c)
 		}
 		ofd.Close()
+	}
+}
+
+// 旋转图案的相位属于 PDF 默认用户空间，不能随填充区域或 CropBox 改变。
+// ISO 32000-1 8.7.2 的 TilingType 2 允许阅读器按设备像素调整单元间距；
+// 这里检查保留精确几何的矢量输出，不要求匹配特定阅读器的像素取整。
+func TestRotatedTilingKeepsGlobalPhaseAcrossCroppedPage(t *testing.T) {
+	cell := "0 0 100 1 re f"
+	content := "/PCS cs .663 .663 .663 /P scn 216 604 24 24 re f 180 616 24 24 re f"
+	pdf := assemblePDF([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /CropBox [179.8 603.8 240.2 640.2] /Resources << /ColorSpace << /PCS [/Pattern /DeviceRGB] >> /Pattern << /P 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /Type /Pattern /PatternType 1 /PaintType 2 /TilingType 2 /BBox [0 0 100 3] /XStep 100 /YStep 3 /Matrix [.707107 -.707107 .707107 .707107 0 0] /Resources <<>> /Length " + itoa(len(cell)) + " >>\nstream\n" + cell + "\nendstream",
+	})
+	doc, page, _ := textFidelityConvert(t, pdf)
+	if len(layerImages(page.Content().Layer[0])) != 0 || len(layerPaths(page.Content().Layer[0])) < 2 {
+		t.Fatal("旋转图案应保留为矢量路径")
+	}
+	renderer := render.NewDocument(color.White, doc.Documents[0], 0)
+	defer renderer.Close()
+	img, err := renderer.RasterizePage(page, render.BackendCanvas, geom.DPMM(288/25.4), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 在每个矩形内部远离斜线边缘的位置按逆图案矩阵独立计算预期颜色。
+	counts := [2][2]int{}
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		for x := 0; x < img.Bounds().Dx(); x++ {
+			px, py := 179.8+(float64(x)+0.5)/4, 640.2-(float64(y)+0.5)/4
+			box := -1
+			if px > 217 && px < 239 && py > 605 && py < 627 {
+				box = 0
+			} else if px > 181 && px < 203 && py > 617 && py < 639 {
+				box = 1
+			}
+			if box < 0 {
+				continue
+			}
+			v := (px + py) / (2 * 0.707107)
+			phase := v - 3*math.Floor(v/3)
+			kind, expected := 0, uint8(169)
+			if phase > 1.35 && phase < 2.65 {
+				kind, expected = 1, 255
+			} else if phase < 0.35 || phase > 0.65 {
+				continue
+			}
+			got := img.RGBAAt(x, y)
+			if absByteDifference(got.R, expected) > 15 || absByteDifference(got.G, expected) > 15 || absByteDifference(got.B, expected) > 15 {
+				t.Fatalf("矩形 %d 的图案相位错误：PDF 点 (%g,%g)，颜色 %v，期望约 %d", box, px, py, got, expected)
+			}
+			counts[box][kind]++
+		}
+	}
+	for _, count := range counts {
+		if count[0] < 100 || count[1] < 100 {
+			t.Fatalf("相位采样不足：%v", counts)
+		}
+	}
+	assertPDFImportMatchesSource(t, pdf, doc, page, "mutool")
+}
+
+func TestContiguousPatternRectangleRequiresExactCellCoverage(t *testing.T) {
+	box := [4]float64{0, 0, 100, 3}
+	for _, tc := range []struct {
+		name, content string
+		step          float64
+		want          bool
+	}{
+		{"连续矩形", "0 0 100 1 re f", 100, true},
+		{"单元间有空隙", "0 0 100 1 re f", 101, false},
+		{"单元重叠", "0 0 100 1 re f", 99, false},
+		{"矩形未铺满", "0 0 99 1 re f", 100, false},
+		{"超出纵向边界", "0 2 100 2 re f", 100, false},
+		{"额外绘制", "0 0 100 1 re f 1 1 1 1 re f", 100, false},
+		{"描边", "0 0 100 1 re B", 100, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, got := contiguousPatternRectangle([]byte(tc.content), box, tc.step)
+			if got != tc.want {
+				t.Fatalf("是否可合并 = %v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestContiguousPatternMergeKeepsTransparentTilesSeparate(t *testing.T) {
+	cell := "0 0 10 5 re f"
+	for _, tc := range []struct {
+		name, alpha string
+		wantPaths   int
+	}{
+		{"不透明", "1", 2},
+		{"半透明", ".5", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			content := "/A gs /PCS cs 0 0 0 /P scn 0 0 20 10 re f"
+			pdf := assemblePDF([]string{
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 10] /Resources << /ExtGState << /A << /ca " + tc.alpha + " >> >> /ColorSpace << /PCS [/Pattern /DeviceRGB] >> /Pattern << /P 5 0 R >> >> /Contents 4 0 R >>",
+				"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+				"<< /Type /Pattern /PatternType 1 /PaintType 2 /TilingType 2 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources <<>> /Length " + itoa(len(cell)) + " >>\nstream\n" + cell + "\nendstream",
+			})
+			_, page, _ := textFidelityConvert(t, pdf)
+			if got := len(layerPaths(page.Content().Layer[0])); got != tc.wantPaths {
+				t.Fatalf("图块路径数量 = %d，期望 %d", got, tc.wantPaths)
+			}
+		})
 	}
 }
 
