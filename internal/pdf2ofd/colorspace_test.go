@@ -31,6 +31,31 @@ func assemblePDF(objects []string) []byte {
 
 func itoa(value int) string { return fmt.Sprintf("%d", value) }
 
+func TestSampledFunctionUsesFirstDimensionAsFastestAndAppliesEncode(t *testing.T) {
+	function := &pdfFunction{
+		fnType: 0, domain: []float64{0, 1, 0, 1}, rng: []float64{10, 20},
+		size: []int{3, 2}, bits: 8, samples: []byte{0, 51, 102, 153, 204, 255},
+	}
+	for _, tc := range []struct {
+		input []float64
+		want  float64
+	}{
+		{[]float64{1, 0}, 14},
+		{[]float64{0, 1}, 16},
+		{[]float64{1, 1}, 20},
+	} {
+		got, ok := function.eval(tc.input)
+		if !ok || math.Abs(got[0]-tc.want) > 0.001 {
+			t.Fatalf("采样 %v = %v, %v，预期 %v", tc.input, got, ok, tc.want)
+		}
+	}
+	function.encode = []float64{2, 0, 0, 1}
+	got, ok := function.eval([]float64{0, 0})
+	if !ok || math.Abs(got[0]-14) > 0.001 {
+		t.Fatalf("反向 Encode = %v, %v，预期 14", got, ok)
+	}
+}
+
 func TestSeparationColorSpaceAppliesTintTransform(t *testing.T) {
 	// 与 sample2.pdf 第 3 页一致：/Separation /All 的 tint 0 是白色。
 	// 忽略颜色空间会把 tint 0 当作灰度黑，整页背景变黑。
@@ -54,6 +79,44 @@ func TestIndexedColorSpaceLooksUpPalette(t *testing.T) {
 	}
 	if _, ok := space.colorFromComponents([]float64{3}); ok {
 		t.Fatal("index above High should fail")
+	}
+}
+
+func TestCalGrayAppliesGammaBeforeDeviceGrayApproximation(t *testing.T) {
+	space := &pdfColorSpace{family: "CalGray", components: 1, calGamma: 5}
+	got, ok := space.colorFromComponents([]float64{0.5})
+	if !ok {
+		t.Fatal("CalGray color conversion failed")
+	}
+	want := uint8(linearToSRGB(math.Pow(0.5, 5)) * 255)
+	if got != (pdfColor{r: want, g: want, b: want}) {
+		t.Fatalf("CalGray gamma color = %+v, want %d", got, want)
+	}
+}
+
+func TestCalGrayUsesLinearToSRGBTransfer(t *testing.T) {
+	space := &pdfColorSpace{family: "CalGray", components: 1, calGamma: 1}
+	got, ok := space.colorFromComponents([]float64{0.1})
+	if !ok {
+		t.Fatal("CalGray color conversion failed")
+	}
+	want := uint8(linearToSRGB(0.1) * 255)
+	if got != (pdfColor{r: want, g: want, b: want}) {
+		t.Fatalf("CalGray linear color = %+v, want %d", got, want)
+	}
+}
+
+func TestCalRGBAppliesGammaAndKeepsNeutralGrayNeutral(t *testing.T) {
+	space := defaultCalRGBSpace()
+	got, ok := space.colorFromComponents([]float64{0.1, 0.1, 0.1})
+	if !ok {
+		t.Fatal("CalRGB color conversion failed")
+	}
+	if got.r != got.g || got.g != got.b {
+		t.Fatalf("CalRGB neutral gray = %+v, want equal channels", got)
+	}
+	if got.r < 80 || got.r > 100 {
+		t.Fatalf("CalRGB sRGB transfer = %+v, want about 89", got)
 	}
 }
 

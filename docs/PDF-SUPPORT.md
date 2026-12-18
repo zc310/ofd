@@ -81,6 +81,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | Type3 字体 | 执行 `d0/d1`、CharProcs 中的路径、图片及 Form；保留 FontMatrix、资源作用域、颜色和文字层。 | 复杂内容沿用内容流解释器的限制；Tr=3/7 不绘制，Tr=4–7 不增加字形裁剪。 |
 | 渐变/图案填充文字 | 按文字位置取样并保留文字。 | PDF 导入时近似为纯色，不保留该文字的原始渐变填充。 |
 | 轴向/径向着色 | ShadingType 2/3 转为 OFD 渐变。 | 函数按 32 段采样，不连续点和非线性变化可能被平滑。 |
+| 函数型着色 | ShadingType 1 按二维网格采样为 OFD 格构高洛德矢量渐变（GB/T 33190—2016 §8.4.3.5）。 | 使用 32×32 网格插值；函数异常或高频变化可能产生诊断或视觉近似。 |
 | 网格着色 | ShadingType 4/5/6/7 转为 OFD 矢量网格；曲面补丁按几何和颜色误差调整细分。 | 矢量控制点超限或无法还原裁剪时回退为带透明度的位图，局部使用子像素覆盖率减少细缝白点；三角形总数超出内部上限时失败，不截断后续补丁。 |
 | Pattern | PatternType 1 平铺图案、PatternType 2 着色图案；保留 Matrix、BBox 和颜色空间，BBox 作为图块裁剪区并保留填充透明度。 | 平铺图案展开为图片，图块过多时合成为密集图；不是原 PDF 图案对象的完整语义保留。 |
 | 注解外观 | `/AP /N`，包括外观状态选择、BBox 隐式裁剪、Matrix 和 Rect 映射；普通外观与透明组均按 Form 执行。 | 无独立外观的注解可能跳过；表单域和弹窗只保留可见外观。缺少有效 `/AS` 时，兼容选择依次为 On、Yes、Off，其余按状态名称字节序取首项，确保重复转换显示一致。 |
@@ -90,7 +91,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | 能力 | 支持范围 | 限制和处理方式 |
 |------|----------|----------------|
 | ICCBased | 部分路径、文字及图片颜色转换。 | 配置文件和分量结构有限制；可能报告近似诊断。 |
-| CalGray/CalRGB | 按对应设备颜色空间转换。 | 校准参数未完整应用，报告近似诊断。 |
+| CalGray/CalRGB | CalGray 应用 Gamma 后转换为 sRGB；CalRGB 应用 Gamma、Matrix 和 WhitePoint 后转换为 sRGB。 | CalGray/CalRGB 的 BlackPoint 仍按近似处理，报告近似诊断。 |
 | Indexed | 普通栅格图像调色板。 | JPX 的调色板和通道映射另有限制，见不支持表。 |
 | Separation/DeviceN | 路径和文字的 tint 函数求值。 | 图像中的这两类颜色空间暂不支持；输出转换为 RGB。 |
 | Type 0 函数 | 1/2/4/8/12/16 位采样，多线性插值。 | 特殊参数和组合仍受实现能力及资源预算限制。 |
@@ -104,7 +105,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 | 普通栅格/Flate | DeviceGray/RGB/CMYK 和 Indexed；支持常见 1/2/4/8/16 位样本及 Decode。 | 转为 PNG；16 位颜色尽量保留，CMYK 转为 RGB。 |
 | Separation 专色图片 | 普通栅格/Flate 的 1/2/4/8/16 位单通道采样，先应用 Decode，再经 tint 函数和替代颜色空间转换；包括亮度软掩码 Form 中的图片。 | 输出 8 位 RGB PNG；支持原始采样颜色键和图像 Mask/SMask。JPEG/JPX/JBIG2 专色图片暂不支持。 |
 | DCTDecode/JPEG | Gray/RGB、四分量 CMYK/YCCK（包括 PDF 声明 CMYK 但 JPEG 无 Adobe 标记）；8 位原分量 Decode、颜色键和 Matte，支持外层 Flate 包装。 | 默认兼容模式下 CMYK 转 RGB PNG；`compact` 模式仅将无 Mask/SMask 的 CMYK JPEG 转为指定质量的有损 RGB JPEG。与码流冲突的 ColorTransform 覆盖暂不支持。 |
-| CCITTFaxDecode | 解码后重编码为 PNG，也可用于 ImageMask。 | 沿用 PDF 解析器的解码能力。 |
+| CCITTFaxDecode | 解码后重编码为 PNG，也可用于 ImageMask；支持 Group 3 一维/混合二维和 Group 4。 | 损坏或截断码流按可恢复数据近似输出。 |
 | JBIG2Decode | 灰度图、JBIG2Globals、Decode 反相、ImageMask、灰度软掩码；颜色键和 Matte 使用二值原采样。 | 普通图像的任意 Decode 区间未完整支持；复合过滤器有限制。 |
 | JPXDecode | JP2/裸码流；DeviceGray/RGB/CMYK、1/3/4 分量 PDF ICCBased 配置文件、同位深 1–16 位无符号样本、cdef 颜色重排和单个整体 opacity。 | 以 seehuhn.de/go/jpx 解码原始整数分量，普通图片、ICCBased、颜色键、软掩码和 Matte 共用完整质量解码路径。普通 JPX 忽略 PDF Decode 数组；ImageMask 仍按 Decode 控制二值反相。高位深输出 16 位 PNG；复合过滤器、复杂通道、调色板及 JP2 码流内嵌 ICC 暂不支持。 |
 | JP2 特殊颜色 | 三分量 sYCC/eYCC、YCbCr2/3、PhotoYCC、CMY 转为 RGB。 | 暂不能与 Matte、灰度掩码或内嵌 opacity 组合；部分源阅读器的转换行为不同。 |
@@ -133,9 +134,9 @@ RGB 栅格合成、CMYK 颜色转换、8 位量化、抗锯齿和图片放大插
 
 | 能力 | 当前处理 |
 |------|----------|
-| ShadingType 1、PatternType 1/2 之外的图案 | 未实现对应绘制，可能跳过或保留近似纯色，并报告已识别的缺口。 |
+| PatternType 1/2 之外的图案 | 未实现对应绘制，可能跳过或保留近似纯色，并报告已识别的缺口。 |
 | 图像的 Lab、DeviceN，以及 JPEG/JPX/JBIG2 编码的 Separation | 跳过图像并报告诊断；Strict 失败。 |
-| 完整 CalGray/CalRGB/Lab 校准语义 | 不完整应用校准参数；已有转换使用设备颜色近似或跳过。 |
+| 完整 CalGray/CalRGB/Lab 校准语义 | CalGray/CalRGB 已应用主要参数；BlackPoint 和 Lab 仍不完整，使用近似或报告诊断。 |
 | JPX 调色板、cmap、码流内嵌 ICC、有符号分量或混合位深 | 不支持相应结构，通常报告图像解码诊断并跳过图片；Strict 失败。PDF 图像字典引用的 ICCBased 配置文件不属于此限制。 |
 | JPX 多 opacity、逐颜色 opacity | 不支持；通道关联不完整、重复或与 SMaskInData 冲突会报告诊断。 |
 | 精确的原颜色空间混合及印刷叠印 | RGB 合成不能完整保留 CMYK/ICC 混合和叠印结果。 |

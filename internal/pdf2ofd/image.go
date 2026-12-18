@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	gobig2 "github.com/dkrisman/gobig2"
+	pdfreader "github.com/go-pdfkit/reader"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/zc310/ofd/internal/coloricc"
@@ -175,9 +176,11 @@ func (p *pdfInterpreter) paintFormXObject(stream *types.StreamDict, resources ty
 	parentTextClip, parentTextClipActive := p.textClip, p.textClipActive
 	parentPath, parentPendingClip := p.path, p.pendingClip
 	parentHasPendingClip, parentPendingEvenOdd := p.hasPendingClip, p.pendingClipEvenOdd
+	parentPendingClipBeforePath := p.pendingClipBeforePath
 	parentFonts, parentAliases := p.fonts, p.fontAliases
 	p.textClip, p.textClipActive = pdfClipRegion{}, false
 	p.path, p.pendingClip, p.hasPendingClip = nil, nil, false
+	p.pendingClipBeforePath = false
 	p.fonts, p.fontAliases = map[string]pdfFontInfo{}, map[string]string{}
 	p.stack = nil
 	err := p.parse(stream.Content, formResources, &formState, depth+1)
@@ -186,6 +189,7 @@ func (p *pdfInterpreter) paintFormXObject(stream *types.StreamDict, resources ty
 	p.textClip, p.textClipActive = parentTextClip, parentTextClipActive
 	p.path, p.pendingClip = parentPath, parentPendingClip
 	p.hasPendingClip, p.pendingClipEvenOdd = parentHasPendingClip, parentPendingEvenOdd
+	p.pendingClipBeforePath = parentPendingClipBeforePath
 	p.fonts, p.fontAliases = parentFonts, parentAliases
 	p.transparency = parentGroup
 	if err == nil && group != nil {
@@ -1260,6 +1264,9 @@ func pdfImageDataRaw(ctx *model.Context, stream *types.StreamDict, maskColor pdf
 	if hasJPXFilter(stream) {
 		return encodePDFJPXImage(ctx, stream, maskColor, controls...)
 	}
+	if hasCCITTFilter(stream) {
+		return encodePDFCCITTImage(stream)
+	}
 	// 图像颜色空间可能内嵌 ICC 配置文件；CMYK 图像优先用它转换到 RGB。
 	cmyk := pdfImageCMYKConverter(ctx, stream)
 	for index, filter := range stream.FilterPipeline {
@@ -1373,6 +1380,118 @@ func pdfImageDataRaw(ctx *model.Context, stream *types.StreamDict, maskColor pdf
 		return nil, "", fmt.Errorf("编码 PNG 图像失败: %w", err)
 	}
 	return encoded.Bytes(), "PNG", nil
+}
+
+func hasCCITTFilter(stream *types.StreamDict) bool {
+	if stream == nil {
+		return false
+	}
+	for _, filter := range stream.FilterPipeline {
+		if filter.Name == "CCITTFaxDecode" || filter.Name == "CCF" {
+			return true
+		}
+	}
+	switch filter := stream.Dict["Filter"].(type) {
+	case types.Name:
+		return filter.Value() == "CCITTFaxDecode" || filter.Value() == "CCF"
+	case types.Array:
+		for _, item := range filter {
+			if name, ok := item.(types.Name); ok && (name.Value() == "CCITTFaxDecode" || name.Value() == "CCF") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func encodePDFCCITTImage(stream *types.StreamDict) ([]byte, string, error) {
+	width, widthOK := integerValue(stream.Dict["Width"])
+	height, heightOK := integerValue(stream.Dict["Height"])
+	if !widthOK || !heightOK || width <= 0 || height <= 0 {
+		return nil, "", errors.New("CCITT 图像尺寸无效")
+	}
+	columns, rows := width, height
+	params := pdfreader.Dict{}
+	for _, filter := range stream.FilterPipeline {
+		if filter.Name != "CCITTFaxDecode" && filter.Name != "CCF" || filter.DecodeParms == nil {
+			continue
+		}
+		if value, ok := integerValue(filter.DecodeParms["Columns"]); ok && value > 0 {
+			columns = value
+		}
+		if value, ok := integerValue(filter.DecodeParms["Rows"]); ok && value > 0 {
+			rows = value
+		}
+		params = ccittReaderDecodeParms(filter.DecodeParms)
+	}
+	if len(stream.FilterPipeline) == 0 {
+		if value, ok := stream.Dict["DecodeParms"].(types.Dict); ok {
+			if number, ok := integerValue(value["Columns"]); ok && number > 0 {
+				columns = number
+			}
+			if number, ok := integerValue(value["Rows"]); ok && number > 0 {
+				rows = number
+			}
+			params = ccittReaderDecodeParms(value)
+		}
+	}
+	if columns <= 0 || rows <= 0 {
+		return nil, "", errors.New("CCITT 图像参数无效")
+	}
+	params["Columns"] = pdfreader.Integer(columns)
+	params["Rows"] = pdfreader.Integer(rows)
+	result := pdfreader.DecodeRecovering(pdfreader.Dict{
+		"Filter":      pdfreader.Name("CCITTFaxDecode"),
+		"DecodeParms": params,
+	}, stream.Raw, nil)
+	if len(result.Data) == 0 {
+		if result.Cause != nil {
+			return nil, "", fmt.Errorf("CCITT 解码失败: %w", result.Cause)
+		}
+		return nil, "", errors.New("CCITT 解码结果为空")
+	}
+	gray := image.NewGray(image.Rect(0, 0, columns, rows))
+	stride := (columns + 7) / 8
+	for y := 0; y < rows; y++ {
+		for x := 0; x < columns; x++ {
+			byteIndex := y*stride + x/8
+			if byteIndex >= len(result.Data) {
+				break
+			}
+			if result.Data[byteIndex]&(1<<uint(7-x%8)) != 0 {
+				gray.SetGray(x, y, color.Gray{Y: 255})
+			} else {
+				gray.SetGray(x, y, color.Gray{Y: 0})
+			}
+		}
+	}
+	if decode := pdfNumberArray(nil, stream.Dict["Decode"]); len(decode) >= 2 && decode[0] > decode[1] {
+		for index, value := range gray.Pix {
+			gray.Pix[index] = 255 - value
+		}
+	}
+	var encoded bytes.Buffer
+	if err := media.EncodePNG(&encoded, gray); err != nil {
+		return nil, "", fmt.Errorf("编码 CCITT PNG 失败: %w", err)
+	}
+	return encoded.Bytes(), "PNG", nil
+}
+
+func ccittReaderDecodeParms(value types.Dict) pdfreader.Dict {
+	params := pdfreader.Dict{}
+	if number, ok := integerValue(value["K"]); ok {
+		params["K"] = pdfreader.Integer(number)
+	}
+	if boolean, ok := value["BlackIs1"].(types.Boolean); ok {
+		params["BlackIs1"] = pdfreader.Bool(boolean.Value())
+	}
+	if boolean, ok := value["EndOfBlock"].(types.Boolean); ok {
+		params["EndOfBlock"] = pdfreader.Bool(boolean.Value())
+	}
+	if boolean, ok := value["EncodedByteAlign"].(types.Boolean); ok {
+		params["EncodedByteAlign"] = pdfreader.Bool(boolean.Value())
+	}
+	return params
 }
 
 // decodePDFGrayImage 把单通道 PDF 图像转换为 Gray。8 位默认灰度图直接复用

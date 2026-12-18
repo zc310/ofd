@@ -1,6 +1,6 @@
 module github.com/zc310/ofd
 
-go 1.27.3
+go 1.27.4
 
 require (
 	gioui.org v0.10.4-0.20261214160104-eec609b286b7
@@ -19,7 +19,7 @@ require (
 	github.com/chromedp/chromedp v0.24.8
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.13
+	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/emmansun/gmsm v0.45.5
 	github.com/go-text/typesetting v0.3.6-0.20261212171048-72a3276dd134
 	github.com/goccy/go-json v0.12.0
@@ -57,7 +57,7 @@ require (
 	go.etcd.io/bbolt v1.5.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
-	golang.org/x/exp/shiny v0.0.0-20261216152054-b7a3c825e62f
+	golang.org/x/exp/shiny v0.0.0-20261217223541-e6460879a3b2
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
@@ -81,6 +81,7 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
+	github.com/go-pdfkit/reader v0.22.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

@@ -10,11 +10,12 @@ import (
 	"github.com/zc310/ofd/pkg/spec"
 )
 
-// pdfShading 表示已解析的 PDF 渐变着色（ShadingType 2/3）。
+// pdfShading 表示已解析的 PDF 着色资源。
 type pdfShading struct {
 	shadingType int
 	colorSpace  *pdfColorSpace
 	coords      []float64
+	domain      []float64
 	functions   []*pdfFunction
 	extend      [2]bool
 	// matrix 是 PatternType 2 图案的 Matrix，把图案空间映射到页面默认坐标
@@ -35,6 +36,9 @@ type pdfShading struct {
 // 线性插值，采样越密越接近 PDF 的函数渐变。
 const shadingSampleCount = 32
 
+// functionShadingGrid 是 Type 1 着色的二维采样网格，转换为格构高洛德渐变。
+const functionShadingGrid = 32
+
 // paintShading 处理 sh 操作符：用当前裁剪区作为填充范围，把着色绘制到页面。
 func (p *pdfInterpreter) paintShading(name string, resources types.Dict) {
 	if p.page == nil || p.ctx == nil || resources == nil || name == "" {
@@ -53,6 +57,10 @@ func (p *pdfInterpreter) paintShading(name string, resources types.Dict) {
 	shading := p.parseShading(object, 0)
 	if shading == nil {
 		p.report("shading.unsupported", "着色资源无法完整转换")
+		return
+	}
+	if shading.shadingType == 1 {
+		p.paintFunctionShading(shading)
 		return
 	}
 	// 网格着色（Type 4/5/6/7）优先输出为矢量网格，超出上限或裁剪区无法还原
@@ -111,7 +119,72 @@ func (p *pdfInterpreter) paintShading(name string, resources types.Dict) {
 	p.appendItem(*path)
 }
 
-// parseShading 解析着色字典。仅支持轴向（Type 2）与径向（Type 3）渐变。
+func (p *pdfInterpreter) paintFunctionShading(shading *pdfShading) {
+	if shading == nil || len(shading.functions) == 0 || p.page == nil {
+		return
+	}
+	domain := shading.domain
+	if len(domain) != 4 {
+		domain = []float64{0, 1, 0, 1}
+	}
+	matrix := multiplyPDFMatrix(p.state.ctm, shading.matrix)
+	pagePoints := [4][2]float64{}
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
+	for index, point := range [4][2]float64{{domain[0], domain[2]}, {domain[1], domain[2]}, {domain[1], domain[3]}, {domain[0], domain[3]}} {
+		x, y := transformPDFPoint(point[0], point[1], matrix)
+		pagePoints[index][0], pagePoints[index][1] = p.pagePoint(x, y)
+		minX = math.Min(minX, pagePoints[index][0])
+		minY = math.Min(minY, pagePoints[index][1])
+		maxX = math.Max(maxX, pagePoints[index][0])
+		maxY = math.Max(maxY, pagePoints[index][1])
+	}
+	if !(maxX > minX && maxY > minY) {
+		return
+	}
+	data := fmt.Sprintf("M %.4f %.4f L %.4f %.4f L %.4f %.4f L %.4f %.4f C",
+		pagePoints[0][0]-minX, pagePoints[0][1]-minY,
+		pagePoints[1][0]-minX, pagePoints[1][1]-minY,
+		pagePoints[2][0]-minX, pagePoints[2][1]-minY,
+		pagePoints[3][0]-minX, pagePoints[3][1]-minY)
+	mesh := &creator.LaGouraudShading{
+		VerticesPerRow: functionShadingGrid + 1,
+		Points:         make([]creator.LaGouraudPoint, 0, (functionShadingGrid+1)*(functionShadingGrid+1)),
+	}
+	for row := 0; row <= functionShadingGrid; row++ {
+		fy := domain[2] + float64(row)/functionShadingGrid*(domain[3]-domain[2])
+		for column := 0; column <= functionShadingGrid; column++ {
+			if p.control != nil && p.control.check() != nil {
+				return
+			}
+			fx := domain[0] + float64(column)/functionShadingGrid*(domain[1]-domain[0])
+			color, ok := shading.colorAt2(fx, fy)
+			if !ok {
+				p.report("shading.function", "函数着色采样失败")
+				return
+			}
+			x, y := transformPDFPoint(fx, fy, matrix)
+			x, y = p.pagePoint(x, y)
+			mesh.Points = append(mesh.Points, creator.LaGouraudPoint{
+				X: x - minX, Y: y - minY,
+				Color: creator.Color{R: color.r, G: color.g, B: color.b},
+			})
+		}
+	}
+	path := creator.Path{
+		X: minX, Y: minY, Width: maxX - minX, Height: maxY - minY,
+		Data: data, Fill: true, FillColor: &creator.Color{LaGouraud: mesh},
+		Rule: spec.FillRuleNonZero, StrokeSet: new(bool),
+	}
+	if clips := p.buildClips(path.X, path.Y); clips != nil {
+		path.Clips = clips
+	}
+	path.Alpha = ofdAlpha(p.fillOpacity())
+	p.appendItem(path)
+}
+
+// parseShading 解析着色字典。Type 1 使用采样矩形近似，Type 2/3 输出 OFD
+// 渐变，Type 4/5/6/7 输出网格。
 func (p *pdfInterpreter) parseShading(object types.Object, depth int) *pdfShading {
 	if depth > 8 {
 		return nil
@@ -136,7 +209,7 @@ func (p *pdfInterpreter) parseShading(object types.Object, depth int) *pdfShadin
 		return nil
 	}
 	shadingType, _ := dereferencedPDFNumber(p.ctx, dict["ShadingType"])
-	if shadingType < 2 || shadingType > 7 {
+	if shadingType < 1 || shadingType > 7 {
 		p.report("shading.type", fmt.Sprintf("Shading Type %g 尚未支持", shadingType))
 		return nil
 	}
@@ -148,7 +221,13 @@ func (p *pdfInterpreter) parseShading(object types.Object, depth int) *pdfShadin
 		shadingType: int(shadingType),
 		colorSpace:  spaces,
 		coords:      pdfNumberArray(p.ctx, dict["Coords"]),
+		domain:      pdfNumberArray(p.ctx, dict["Domain"]),
 		matrix:      identityPDFMatrix(),
+	}
+	if values := pdfNumberArray(p.ctx, dict["Matrix"]); len(values) == 6 {
+		for index := range values {
+			shading.matrix[index] = values[index]
+		}
 	}
 	// /Function 必须对网格着色同样解析：Type 4/5/6/7 的流里编码的是函数**输入**，
 	// 颜色要由函数求值得到（tensor-allflags-withfunction.pdf 就是 1 入 3 出的
@@ -477,6 +556,25 @@ func (s *pdfShading) colorAt(t float64) (pdfColor, bool) {
 	components := make([]float64, 0, len(s.functions))
 	for _, function := range s.functions {
 		output, ok := function.eval([]float64{t})
+		if !ok || len(output) == 0 {
+			return pdfColor{}, false
+		}
+		components = append(components, output[0])
+	}
+	return s.colorSpace.colorFromComponents(components)
+}
+
+func (s *pdfShading) colorAt2(x, y float64) (pdfColor, bool) {
+	if len(s.functions) == 1 {
+		output, ok := s.functions[0].eval([]float64{x, y})
+		if !ok {
+			return pdfColor{}, false
+		}
+		return s.colorSpace.colorFromComponents(output)
+	}
+	components := make([]float64, 0, len(s.functions))
+	for _, function := range s.functions {
+		output, ok := function.eval([]float64{x, y})
 		if !ok || len(output) == 0 {
 			return pdfColor{}, false
 		}

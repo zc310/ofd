@@ -197,6 +197,8 @@ type pdfInterpreter struct {
 	pendingClip        []pdfPathCommand
 	hasPendingClip     bool
 	pendingClipEvenOdd bool
+	// pendingClipBeforePath 兼容少数把 W/W* 放在路径构造之前的损坏内容流。
+	pendingClipBeforePath bool
 	// 字形裁剪属于文字对象，ET 时才并入图形状态，不随 q/Q 恢复。
 	textClip           pdfClipRegion
 	textClipActive     bool

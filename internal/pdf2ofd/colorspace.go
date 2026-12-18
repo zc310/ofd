@@ -16,6 +16,13 @@ type pdfColorSpace struct {
 	family     string
 	components int
 	base       *pdfColorSpace
+	// CalGray 的 Gamma 影响分量到亮度的非线性映射。WhitePoint 和
+	// BlackPoint 仍保留设备灰近似，避免在没有完整色彩管理时引入错误的
+	// RGB 变换。
+	calGamma      float64
+	calGammaRGB   [3]float64
+	calMatrix     [9]float64
+	calWhitePoint [3]float64
 	// Indexed：查找表与索引上界。
 	lookup []byte
 	high   int
@@ -42,9 +49,9 @@ func namedColorSpace(name string) *pdfColorSpace {
 	case "DeviceCMYK", "CMYK":
 		return deviceCMYKSpace
 	case "CalGray":
-		return &pdfColorSpace{family: "CalGray", components: 1}
+		return &pdfColorSpace{family: "CalGray", components: 1, calGamma: 1}
 	case "CalRGB":
-		return &pdfColorSpace{family: "CalRGB", components: 3}
+		return defaultCalRGBSpace()
 	case "Lab":
 		return &pdfColorSpace{family: "Lab", components: 3}
 	case "Pattern":
@@ -134,11 +141,83 @@ func (p *pdfInterpreter) parseColorSpaceArray(array types.Array, depth int) *pdf
 	case "DeviceN":
 		return p.parseDeviceNSpace(array, depth)
 	default:
-		if family == "CalGray" || family == "CalRGB" || family == "Lab" {
+		if family == "CalGray" {
+			return p.parseCalGraySpace(array)
+		}
+		if family == "CalRGB" {
+			return p.parseCalRGBSpace(array)
+		}
+		if family == "CalRGB" || family == "Lab" {
 			p.report("color.calibrated", family+" 校准参数尚未支持，按设备颜色空间近似")
 		}
 		return namedColorSpace(family)
 	}
+}
+
+func defaultCalRGBSpace() *pdfColorSpace {
+	return &pdfColorSpace{
+		family: "CalRGB", components: 3,
+		calGammaRGB:   [3]float64{1, 1, 1},
+		calMatrix:     [9]float64{1, 0, 0, 0, 1, 0, 0, 0, 1},
+		calWhitePoint: [3]float64{1, 1, 1},
+	}
+}
+
+// parseCalGraySpace 读取 CalGray 的 Gamma。WhitePoint/BlackPoint 需要完整的
+// 色彩管理才能准确转换到 RGB；当前仍使用设备灰近似，但保留 PDF 规定的
+// Gamma 非线性，避免高 Gamma 灰阶被错误地转换成过亮的颜色。
+func (p *pdfInterpreter) parseCalGraySpace(array types.Array) *pdfColorSpace {
+	space := &pdfColorSpace{family: "CalGray", components: 1, calGamma: 1}
+	if len(array) < 2 {
+		return space
+	}
+	object, err := dereferencePDFObject(p.ctx, array[1])
+	if err != nil {
+		return space
+	}
+	dict, ok := object.(types.Dict)
+	if !ok {
+		return space
+	}
+	if gamma, ok := dereferencedPDFNumber(p.ctx, dict["Gamma"]); ok && gamma > 0 && math.IsInf(gamma, 0) == false && math.IsNaN(gamma) == false {
+		space.calGamma = gamma
+	}
+	p.report("color.calibrated", "CalGray WhitePoint/BlackPoint 尚未完整支持，Gamma 已应用")
+	return space
+}
+
+func (p *pdfInterpreter) parseCalRGBSpace(array types.Array) *pdfColorSpace {
+	space := defaultCalRGBSpace()
+	if len(array) < 2 {
+		return space
+	}
+	object, err := dereferencePDFObject(p.ctx, array[1])
+	if err != nil {
+		return space
+	}
+	dict, ok := object.(types.Dict)
+	if !ok {
+		return space
+	}
+	if values := pdfNumberArray(p.ctx, dict["Gamma"]); len(values) == 3 {
+		for i, value := range values {
+			if value > 0 && !math.IsInf(value, 0) && !math.IsNaN(value) {
+				space.calGammaRGB[i] = value
+			}
+		}
+	}
+	if values := pdfNumberArray(p.ctx, dict["Matrix"]); len(values) == 9 {
+		copy(space.calMatrix[:], values)
+	}
+	if values := pdfNumberArray(p.ctx, dict["WhitePoint"]); len(values) == 3 {
+		for i, value := range values {
+			if value > 0 && !math.IsInf(value, 0) && !math.IsNaN(value) {
+				space.calWhitePoint[i] = value
+			}
+		}
+	}
+	p.report("color.calibrated", "CalRGB BlackPoint 尚未完整支持，Gamma/Matrix/WhitePoint 已应用")
+	return space
 }
 
 func (p *pdfInterpreter) parseICCBasedSpace(array types.Array) *pdfColorSpace {
@@ -342,6 +421,33 @@ func (cs *pdfColorSpace) colorFromComponents(values []float64) (pdfColor, bool) 
 		r, g, b := cs.icc.ToRGB(components)
 		return pdfColor{r: r, g: g, b: b}, true
 	}
+	if cs.family == "CalGray" {
+		gamma := cs.calGamma
+		if gamma <= 0 {
+			gamma = 1
+		}
+		gray := linearToSRGB(math.Pow(clamp01(values[0]), gamma))
+		return rgbColor(gray, gray, gray), true
+	}
+	if cs.family == "CalRGB" {
+		linear := [3]float64{
+			math.Pow(clamp01(values[0]), positiveOrOne(cs.calGammaRGB[0])),
+			math.Pow(clamp01(values[1]), positiveOrOne(cs.calGammaRGB[1])),
+			math.Pow(clamp01(values[2]), positiveOrOne(cs.calGammaRGB[2])),
+		}
+		// PDF 的 Matrix 按 [XA YA ZA XB YB ZB XC YC ZC] 排列，
+		// 每个输入分量对应一列。
+		x := cs.calMatrix[0]*linear[0] + cs.calMatrix[3]*linear[1] + cs.calMatrix[6]*linear[2]
+		y := cs.calMatrix[1]*linear[0] + cs.calMatrix[4]*linear[1] + cs.calMatrix[7]*linear[2]
+		z := cs.calMatrix[2]*linear[0] + cs.calMatrix[5]*linear[1] + cs.calMatrix[8]*linear[2]
+		x *= 0.95047 / positiveOrOne(cs.calWhitePoint[0])
+		y *= 1 / positiveOrOne(cs.calWhitePoint[1])
+		z *= 1.08883 / positiveOrOne(cs.calWhitePoint[2])
+		r := 3.2406*x - 1.5372*y - 0.4986*z
+		g := -0.9689*x + 1.8758*y + 0.0415*z
+		b := 0.0557*x - 0.2040*y + 1.0570*z
+		return rgbColor(linearToSRGB(r), linearToSRGB(g), linearToSRGB(b)), true
+	}
 	switch cs.components {
 	case 1:
 		gray := clamp01(values[0])
@@ -353,6 +459,22 @@ func (cs *pdfColorSpace) colorFromComponents(values []float64) (pdfColor, bool) 
 	default:
 		return pdfColor{}, false
 	}
+}
+
+// linearToSRGB 将校准颜色空间的线性亮度转换为 OFD/RGB 使用的 sRGB 分量。
+func linearToSRGB(value float64) float64 {
+	value = clamp01(value)
+	if value <= 0.0031308 {
+		return 12.92 * value
+	}
+	return 1.055*math.Pow(value, 1/2.4) - 0.055
+}
+
+func positiveOrOne(value float64) float64 {
+	if value > 0 && !math.IsInf(value, 0) && !math.IsNaN(value) {
+		return value
+	}
+	return 1
 }
 
 func dereferenceName(ctx *model.Context, object types.Object) (string, bool) {
@@ -596,11 +718,11 @@ func (f *pdfFunction) evalSampled(inputs []float64) ([]float64, bool) {
 		if 2*i+1 < len(f.domain) && f.domain[2*i+1] > f.domain[2*i] {
 			value = (value - f.domain[2*i]) / (f.domain[2*i+1] - f.domain[2*i])
 		}
-		encoded := value
+		encoded := value * float64(f.size[i]-1)
 		if 2*i+1 < len(f.encode) {
 			encoded = f.encode[2*i] + value*(f.encode[2*i+1]-f.encode[2*i])
 		}
-		coordinates[i] = encoded * float64(f.size[i]-1)
+		coordinates[i] = encoded
 	}
 	// 按 order 1 做多线性插值；order 3 退化到最近邻采样。
 	if f.order == 3 {
@@ -615,9 +737,12 @@ func (f *pdfFunction) evalSampled(inputs []float64) ([]float64, bool) {
 			return nil, false
 		}
 		value := sample
-		if 2*out+1 < len(f.decode) {
-			value = f.decode[2*out] + sample*(f.decode[2*out+1]-f.decode[2*out])
+		decode := f.decode
+		if len(decode) < 2*out+2 {
+			decode = f.rng
 		}
+		value = decode[2*out] + sample*(decode[2*out+1]-decode[2*out])
+		value = math.Max(f.rng[2*out], math.Min(f.rng[2*out+1], value))
 		values[out] = value
 	}
 	return values, true
@@ -648,7 +773,7 @@ func (f *pdfFunction) interpolate(coordinates []float64, output int) (float64, b
 	}
 	total := 0.0
 	for corner := 0; corner < corners; corner++ {
-		index := 0
+		index, stride := 0, 1
 		weight := 1.0
 		for i := 0; i < dimensions; i++ {
 			coordinate := low[i]
@@ -658,7 +783,8 @@ func (f *pdfFunction) interpolate(coordinates []float64, output int) (float64, b
 			} else {
 				weight *= 1 - fraction[i]
 			}
-			index = index*f.size[i] + coordinate
+			index += coordinate * stride
+			stride *= f.size[i]
 		}
 		sample, ok := f.sampleAt(index, output)
 		if !ok {

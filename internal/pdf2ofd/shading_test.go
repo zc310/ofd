@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -94,6 +95,63 @@ func TestConvertEmitsRadialShadingForScrollOperator(t *testing.T) {
 	}
 	if color.RadialShd.EndRadius <= 0 {
 		t.Fatalf("radial end radius = %g, want > 0", color.RadialShd.EndRadius)
+	}
+}
+
+func TestConvertSamplesFunctionShading(t *testing.T) {
+	content := "q 0 0 100 100 re W n /Sh1 sh Q"
+	function := "{ pop pop 1 0 0 }"
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Shading << /Sh1 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 1 0 1] /Matrix [100 0 0 100 0 0] /Function 6 0 R >>",
+		"<< /FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] /Length " + itoa(len(function)) + " >>\nstream\n" + function + "\nendstream",
+	}
+	page := parseConvertedPage(t, objects)
+	paths := layerPaths(page.Content().Layer[0])
+	if len(paths) != 1 {
+		t.Fatalf("函数着色路径数 = %d，预期 1", len(paths))
+	}
+	if paths[0].FillColor == nil {
+		t.Fatal("缺少函数着色颜色")
+	}
+	mesh := paths[0].FillColor.LaGouraudShd
+	if mesh == nil {
+		mesh = paths[0].FillColor.LaGourandShd
+	}
+	if mesh == nil || mesh.VerticesPerRow != functionShadingGrid+1 || len(mesh.Point) != (functionShadingGrid+1)*(functionShadingGrid+1) {
+		t.Fatalf("函数着色网格 = %+v", mesh)
+	}
+	for _, point := range mesh.Point {
+		if point.Color.Value == nil || point.Color.Value.R != 255 || point.Color.Value.G != 0 || point.Color.Value.B != 0 {
+			t.Fatalf("函数着色采样颜色 = %+v，预期红色", point.Color)
+		}
+	}
+}
+
+func TestFunctionShadingMapsDomainToMeshCoordinates(t *testing.T) {
+	content := "/Sh1 sh"
+	function := "{ add pop 1 0 0 }"
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Shading << /Sh1 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + itoa(len(content)) + " >>\nstream\n" + content + "\nendstream",
+		"<< /ShadingType 1 /ColorSpace /DeviceRGB /Domain [2 4 3 6] /Matrix [10 0 0 10 0 0] /Function 6 0 R >>",
+		"<< /FunctionType 4 /Domain [2 4 3 6] /Range [0 1 0 1 0 1] /Length " + itoa(len(function)) + " >>\nstream\n" + function + "\nendstream",
+	}
+	page := parseConvertedPage(t, objects)
+	paths := layerPaths(page.Content().Layer[0])
+	if len(paths) != 1 {
+		t.Fatalf("函数着色路径数 = %d，预期 1", len(paths))
+	}
+	box := paths[0].Boundary
+	factor := 25.4 / 72
+	if math.Abs(box.X-20*factor) > .001 || math.Abs(box.Y-140*factor) > .001 ||
+		math.Abs(box.Width-20*factor) > .001 || math.Abs(box.Height-30*factor) > .001 {
+		t.Fatalf("非默认 Domain 的边界 = %+v", box)
 	}
 }
 

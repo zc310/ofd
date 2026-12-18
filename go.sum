@@ -76,6 +76,8 @@ github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/egoist/mygo v1.0.0-beta.13 h1:dm93nt6oGi/tKuE1SwSRmkal+0FlxH2P7eBYuHtCTQA=
 github.com/egoist/mygo v1.0.0-beta.13/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
+github.com/egoist/mygo v1.0.0-beta.14 h1:4H3bIkT94odXl/WHvI5QoVVt96+JXWMOJY/EyUUiw64=
+github.com/egoist/mygo v1.0.0-beta.14/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
 github.com/emmansun/gmsm v0.45.5 h1:Y7sM6hcQgppGKNvWGHcGXPI0xKxU98ktxvPJ7h6XSRc=
 github.com/emmansun/gmsm v0.45.5/go.mod h1:1wuVNp9NKEbJxv9bwHFgQdhv62ztAnUIiDqR8uvMau4=
 github.com/fortytw2/leaktest v1.3.0 h1:u8491cBMTQ8ft8aeV+adlcytMZylmA5nnwwkRZjI8vw=
@@ -87,6 +89,8 @@ github.com/go-logr/logr v1.4.3/go.mod h1:9T104GzyrTigFIr8wt5mBrctHMim0Nb2HLGrmQ4
 github.com/go-logr/logr v1.4.4 h1:tG4xh9yMsRCAiodLVTxyrkzSZ9+o0L1Kg/+cPVcbP/8=
 github.com/go-ole/go-ole v1.3.0 h1:Dt6ye7+vXGIKZ7Xtk4s6/xVdGDQynvom7xCFEdWr6uE=
 github.com/go-ole/go-ole v1.3.0/go.mod h1:5LS6F96DhAwUc7C+1HLexzMXY1xGRSryjyPPKW6zv78=
+github.com/go-pdfkit/reader v0.22.0 h1:n/kUmsxq/colpcjANtTnWBVufsoxkGdiTYNJkkkIR6o=
+github.com/go-pdfkit/reader v0.22.0/go.mod h1:aNiWBqKC1okVwZejagS3vgE18gc3hTw2c5VCi1LN/Sw=
 github.com/go-task/slim-sprig/v3 v3.0.0 h1:sUs3vkvUymDpBKi3qH1YSqBQk9+9D/8M2mN1vB6EwHI=
 github.com/go-task/slim-sprig/v3 v3.0.0/go.mod h1:W848ghGpv3Qj3dhTPRyJypKRiqCdHZiAzKg9hl15HA8=
 github.com/go-text/typesetting v0.3.6-0.20261212171048-72a3276dd134 h1:UuKSfuRoGo7ubBUAfSwfe/Lv9I1xYo2DOhSKdEhwTN8=
@@ -258,6 +262,8 @@ golang.org/x/exp/shiny v0.0.0-20261214193729-c46b427933ef h1:mZeyyzz37hJVzZ61wIB
 golang.org/x/exp/shiny v0.0.0-20261214193729-c46b427933ef/go.mod h1:wOf+oXKd07pRm5rsti2GAko2DLfkiZn43szDWCnjkDM=
 golang.org/x/exp/shiny v0.0.0-20261216152054-b7a3c825e62f h1:qeMHJ7NXKpBxexs9IgAtSFSoI4o6fdKbe/6KiQpujWk=
 golang.org/x/exp/shiny v0.0.0-20261216152054-b7a3c825e62f/go.mod h1:wOf+oXKd07pRm5rsti2GAko2DLfkiZn43szDWCnjkDM=
+golang.org/x/exp/shiny v0.0.0-20261217223541-e6460879a3b2 h1:dJO1ZdAMbzUot5jZy1VNDaESEcuaBY8Z7Eg454AzwLc=
+golang.org/x/exp/shiny v0.0.0-20261217223541-e6460879a3b2/go.mod h1:wOf+oXKd07pRm5rsti2GAko2DLfkiZn43szDWCnjkDM=
 golang.org/x/image v0.0.0-20210504121937-7319ad40d33e/go.mod h1:FeLwcggjj3mMvU+oOTbSwawSJRM1uh48EjtB4UJZlP0=
 golang.org/x/image v0.49.0 h1:Qtqdy1fMtVp/Lg1555q6Xv/m6KmImY62ehi5b+qsbxI=
 golang.org/x/image v0.49.0/go.mod h1:Z/n6QWDp5NMaE+pq/cGnoSYXTDNMrrvXbw32qa2azgM=

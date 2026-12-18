@@ -951,36 +951,49 @@ func (p *pdfInterpreter) operator(op string, args []any, resources types.Dict, d
 			p.pendingClip = append([]pdfPathCommand(nil), p.path...)
 			p.hasPendingClip = true
 			p.pendingClipEvenOdd = op == "W*"
+		} else {
+			// 非规范内容流兼容：延迟到后续路径构造完成时绑定。
+			p.pendingClipBeforePath = true
+			p.pendingClipEvenOdd = op == "W*"
 		}
 	case "S":
+		p.preparePendingClipFromPath()
 		p.paintPath(true, false, spec.FillRuleNonZero)
 		p.commitPendingClip()
 	case "s":
 		p.path = append(p.path, pdfPathCommand{op: "Z"})
+		p.preparePendingClipFromPath()
 		p.paintPath(true, false, spec.FillRuleNonZero)
 		p.commitPendingClip()
 	case "f", "F":
+		p.preparePendingClipFromPath()
 		p.paintPath(false, true, spec.FillRuleNonZero)
 		p.commitPendingClip()
 	case "f*":
+		p.preparePendingClipFromPath()
 		p.paintPath(false, true, spec.FillRuleEvenOdd)
 		p.commitPendingClip()
 	case "B":
+		p.preparePendingClipFromPath()
 		p.paintPath(true, true, spec.FillRuleNonZero)
 		p.commitPendingClip()
 	case "B*":
+		p.preparePendingClipFromPath()
 		p.paintPath(true, true, spec.FillRuleEvenOdd)
 		p.commitPendingClip()
 	case "b":
 		p.path = append(p.path, pdfPathCommand{op: "Z"})
+		p.preparePendingClipFromPath()
 		p.paintPath(true, true, spec.FillRuleNonZero)
 		p.commitPendingClip()
 	case "b*":
 		p.path = append(p.path, pdfPathCommand{op: "Z"})
+		p.preparePendingClipFromPath()
 		p.paintPath(true, true, spec.FillRuleEvenOdd)
 		p.commitPendingClip()
 	case "n":
 		// n 结束路径；若前面有 W/W*，裁剪区在这里生效且不绘制。
+		p.preparePendingClipFromPath()
 		p.commitPendingClip()
 		p.path = nil
 	case "Do":
@@ -1016,6 +1029,15 @@ func (p *pdfInterpreter) commitPendingClip() {
 	clips = append(clips, p.state.clips...)
 	clips = append(clips, pdfClipRegion{commands: region, evenOdd: evenOdd})
 	p.state.clips = clips
+}
+
+func (p *pdfInterpreter) preparePendingClipFromPath() {
+	if !p.pendingClipBeforePath || len(p.path) == 0 || p.hasPendingClip {
+		return
+	}
+	p.pendingClip = append([]pdfPathCommand(nil), p.path...)
+	p.hasPendingClip = true
+	p.pendingClipBeforePath = false
 }
 
 func (p *pdfInterpreter) ensureFont(resources types.Dict, name string) {

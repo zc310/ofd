@@ -1139,6 +1139,32 @@ func TestConvertAppliesPathClip(t *testing.T) {
 	}
 }
 
+func TestConvertRecoversClipOperatorBeforePath(t *testing.T) {
+	content := []byte("q W 20 20 60 40 re n 10 10 200 200 re f Q")
+	pdf := testutil.MinimalPDF(content, 300, 300)
+	var output bytes.Buffer
+	if err := Convert(t.Context(), pdf, &output, ""); err != nil {
+		t.Fatal(err)
+	}
+	ofd, err := parser.NewOFD(output.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ofd.Close()
+	page := ofd.Documents[0].Pages[0]
+	if err := page.EnsureLoaded(); err != nil {
+		t.Fatal(err)
+	}
+	for _, layer := range page.Content().Layer {
+		for _, path := range layerPaths(layer) {
+			if path.Fill && path.Clips != nil && len(path.Clips.Clip) > 0 {
+				return
+			}
+		}
+	}
+	t.Fatal("W before path did not produce a clip on the following fill")
+}
+
 // TestConvertWritesClipPathFillTrue 验证裁剪路径显式写 Fill="true"。
 // CT_Path 的 Fill 缺省为 false，裁剪区域由路径的填充范围界定：省略 Fill 时
 // 阅读器按未填充处理，裁剪区为空、图元被整块裁掉。intro.ofd 的 135 个裁剪

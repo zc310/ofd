@@ -54,7 +54,9 @@ func (p *pdfInterpreter) preflightImage(stream *types.StreamDict, depth int) err
 	if hasDCTFilter(stream) {
 		stream.CSComponents = 0
 	}
-	err = c.decodeStream(stream, 0)
+	if !hasCCITTFilter(stream) {
+		err = c.decodeStream(stream, 0)
+	}
 	stream.CSComponents = components
 	if err != nil {
 		return err
