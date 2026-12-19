@@ -1,6 +1,7 @@
 package canvasfont
 
 import (
+	"bytes"
 	"container/list"
 	"os"
 	"path/filepath"
@@ -117,6 +118,33 @@ func TestDiskFontFileReplacementDoesNotReuseStaleParsedFamily(t *testing.T) {
 	replacement, ok := loadCachedFontFile(second, file, "replace-disk-font", FontRegular)
 	if !ok || replacement == original || second.RenderLock(replacement) == originalLock {
 		t.Fatal("磁盘字体替换后仍使用旧字体或旧渲染锁")
+	}
+}
+
+func TestDiskFontSourceSurvivesFileOverwriteAndTruncation(t *testing.T) {
+	file := writeDiskCacheFont(t, goregular.TTF)
+	key, ok := systemFontKeyForFile(file, FontRegular)
+	if !ok {
+		t.Fatal("无法读取字体文件身份")
+	}
+	source, err := readDiskFontSource(key, t.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, gobold.TTF, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(source.content.data, goregular.TTF) {
+		t.Fatal("覆盖文件后字体快照发生变化")
+	}
+	if err := os.Truncate(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(source.content.data, goregular.TTF) {
+		t.Fatal("截断文件后字体快照发生变化")
+	}
+	if err := source.load(canvas.NewFontFamily(t.Name())); err != nil {
+		t.Fatalf("截断文件后无法从快照加载字体：%v", err)
 	}
 }
 

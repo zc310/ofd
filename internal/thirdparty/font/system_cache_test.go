@@ -72,3 +72,121 @@ func TestCachedSystemFontsTracksChangesAndRecovers(t *testing.T) {
 	// 普通文件不能作为缓存目录，即使以特权用户运行也能覆盖写入失败。
 	check(filepath.Join(second, "fonts.gob"))
 }
+
+// 就地覆盖字体文件不改变目录 mtime，仍必须通过文件 stat 发现。
+func TestCachedSystemFontsDetectsInPlaceChangeWithoutDirChange(t *testing.T) {
+	dir := t.TempDir()
+	index := filepath.Join(t.TempDir(), "ofd", "fonts.gob")
+	path := filepath.Join(dir, "font.ttf")
+	if err := os.WriteFile(path, goregular.TTF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cachedSystemFonts([]string{dir}, index); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, gobold.TTF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !before.ModTime().Equal(after.ModTime()) {
+		t.Skip("文件系统更新了目录 mtime，无法构造目录时间未变化的场景")
+	}
+
+	want, err := FindSystemFonts([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := cachedSystemFonts([]string{dir}, index)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("就地替换字体未被发现，错误 %v", err)
+	}
+}
+
+// 子目录内容变化不改变根目录 mtime，仍要递归检查子目录。
+func TestCachedSystemFontsDetectsSubdirChanges(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(t.TempDir(), "ofd", "fonts.gob")
+	first := filepath.Join(sub, "first.ttf")
+	if err := os.WriteFile(first, goregular.TTF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		want, err := FindSystemFonts([]string{root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := cachedSystemFonts([]string{root}, index)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("子目录变化未被发现，错误 %v", err)
+		}
+	}
+	check()
+	rootBefore, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(sub, "second.ttf")
+	if err := os.WriteFile(second, gobold.TTF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	rootAfter, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rootBefore.ModTime().Equal(rootAfter.ModTime()) {
+		t.Skip("文件系统更新了根目录 mtime，无法构造根目录时间未变化的场景")
+	}
+	check()
+	if err := os.RemoveAll(sub); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestCachedSystemFontsDetectsChangesWithRestoredDirectoryTime(t *testing.T) {
+	dir := t.TempDir()
+	index := filepath.Join(t.TempDir(), "fonts.gob")
+	path := filepath.Join(dir, "font.ttf")
+	check := func() {
+		t.Helper()
+		want, err := FindSystemFonts([]string{dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := cachedSystemFonts([]string{dir}, index)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("目录时间恢复后缓存与实际字体不一致，错误 %v", err)
+		}
+	}
+	check()
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, goregular.TTF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dir, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dir, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
