@@ -41,13 +41,8 @@ func TestMainToolbarAccessibleInCompactWindow(t *testing.T) {
 		tester := ui.NewTester(w.draw, 780, 480)
 		tester.SetDark(dark)
 		tester.UseScreenReader()
-		found := false
-		for _, node := range tester.Access().Nodes {
-			if node.Role == ui.RoleToolbar && node.Label == tr("appTitle") {
-				found = true
-			}
-		}
-		if !found {
+
+		if _, ok := tester.AccessByRole(ui.RoleToolbar, tr("appTitle")); !ok {
 			t.Fatalf("深色主题 %t：页头缺少具名工具栏", dark)
 		}
 		if err := tester.Click(tr("newComparison")); err != nil {
