@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/klauspost/compress/zip"
 
 	"github.com/zc310/ofd/internal/container"
@@ -295,11 +296,11 @@ func TestMergeRejectsEntryOutsideDocumentDirectory(t *testing.T) {
 
 func findDocIDs(root string) []string {
 	var ids []string
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(root); err != nil || doc.Root() == nil {
+	doc, err := xmlcodec.Parse([]byte(root))
+	if err != nil || doc.Root() == nil {
 		return nil
 	}
-	walkElements(doc.Root(), func(element *etree.Element) {
+	walkElements(doc.Root(), func(element *xmlcodec.Element) {
 		if localName(element) == "DocID" {
 			ids = append(ids, strings.TrimSpace(element.Text()))
 		}

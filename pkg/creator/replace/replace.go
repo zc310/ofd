@@ -18,7 +18,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/container/entrywriter"
@@ -327,15 +328,15 @@ func rootDocumentBytes(pkg *container.Package, plan *plan, options Options) ([]b
 // stripSignaturesRef 摘掉 OFD.xml 里 DocBody/Signatures 的签名列表引用，返回新
 // 字节与是否发生了改动。没有该引用时原样返回。
 func stripSignaturesRef(data []byte) ([]byte, bool, error) {
-	doc := etree.NewDocument()
-	if err := doc.ReadFromBytes(data); err != nil {
+	doc, err := xmlcodec.Parse(data)
+	if err != nil {
 		return nil, false, err
 	}
 	root := doc.Root()
 	if root == nil {
 		return nil, false, errors.New("OFD.xml 没有根元素")
 	}
-	var removed []*etree.Element
+	var removed []*xmlcodec.Element
 	for _, el := range root.FindElements("./DocBody/Signatures") {
 		removed = append(removed, el)
 	}
@@ -345,7 +346,7 @@ func stripSignaturesRef(data []byte) ([]byte, bool, error) {
 	for _, el := range removed {
 		el.Parent().RemoveChild(el)
 	}
-	out, err := doc.WriteToBytes()
+	out, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		return nil, false, err
 	}

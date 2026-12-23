@@ -25,7 +25,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/emmansun/gmsm/sm3"
 	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/container"
@@ -255,8 +256,8 @@ func Sign(ctx context.Context, input any, w io.Writer, options Options) error {
 	if (options.Append || options.Physical) && len(rootData) > 4<<20 {
 		return fmt.Errorf("签名入口 XML 超过 4 MiB")
 	}
-	document := etree.NewDocument()
-	if err := document.ReadFromBytes(rootData); err != nil {
+	document, err := xmlcodec.Parse(rootData)
+	if err != nil {
 		return fmt.Errorf("解析 %s 失败: %w", spec.RootDocument, err)
 	}
 	root := document.Root()
@@ -327,7 +328,7 @@ func Sign(ctx context.Context, input any, w io.Writer, options Options) error {
 			setBodySignatures(body, docDir+"/Signatures.xml")
 		}
 	}
-	updatedRoot, err := document.WriteToBytes()
+	updatedRoot, err := xmlcodec.Marshal(document)
 	if err != nil {
 		return err
 	}
@@ -543,7 +544,7 @@ type stampAnnot struct {
 }
 
 func buildSignatureXML(input signatureXMLInput) ([]byte, error) {
-	doc := etree.NewDocument()
+	doc := xmlcodec.NewDocument()
 	doc.CreateProcInst("xml", `version="1.0" encoding="UTF-8"`)
 	root := doc.CreateElement("Signature")
 	root.CreateAttr("xmlns", spec.Namespace)
@@ -622,7 +623,7 @@ func buildSignatureXML(input signatureXMLInput) ([]byte, error) {
 		}
 	}
 	root.CreateElement("SignedValue").SetText(input.signedValue)
-	out, err := doc.WriteToBytes()
+	out, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("生成 Signature.xml 失败: %w", err)
 	}
@@ -653,7 +654,7 @@ func signatureDigest(method string, data []byte) ([]byte, error) {
 }
 
 func buildSignaturesXML(id, baseName, kind string) []byte {
-	doc := etree.NewDocument()
+	doc := xmlcodec.NewDocument()
 	doc.CreateProcInst("xml", `version="1.0" encoding="UTF-8"`)
 	root := doc.CreateElement("Signatures")
 	root.CreateAttr("xmlns", spec.Namespace)
@@ -662,7 +663,7 @@ func buildSignaturesXML(id, baseName, kind string) []byte {
 	element.CreateAttr("ID", id)
 	element.CreateAttr("Type", kind)
 	element.CreateAttr("BaseLoc", "Signatures/"+baseName)
-	out, _ := doc.WriteToBytes()
+	out, _ := xmlcodec.Marshal(doc)
 	return out
 }
 
@@ -801,7 +802,7 @@ func readEntries(pkg *container.Package) ([]entry, error) {
 	return result, nil
 }
 
-func docDirOf(body *etree.Element) (string, error) {
+func docDirOf(body *xmlcodec.Element) (string, error) {
 	child := directChild(body, "DocRoot")
 	if child == nil {
 		return "", errors.New("DocBody 缺少 DocRoot")
@@ -817,7 +818,7 @@ func docDirOf(body *etree.Element) (string, error) {
 	return dir, nil
 }
 
-func setBodySignatures(body *etree.Element, value string) {
+func setBodySignatures(body *xmlcodec.Element, value string) {
 	prefix := ""
 	if body.Space != "" {
 		prefix = body.Space + ":"
@@ -829,7 +830,7 @@ func setBodySignatures(body *etree.Element, value string) {
 	body.CreateElement(prefix + "Signatures").SetText(value)
 }
 
-func localName(element *etree.Element) string {
+func localName(element *xmlcodec.Element) string {
 	if element == nil {
 		return ""
 	}
@@ -839,8 +840,8 @@ func localName(element *etree.Element) string {
 	return element.Tag
 }
 
-func directChildren(element *etree.Element, local string) []*etree.Element {
-	var result []*etree.Element
+func directChildren(element *xmlcodec.Element, local string) []*xmlcodec.Element {
+	var result []*xmlcodec.Element
 	for _, child := range element.ChildElements() {
 		if localName(child) == local {
 			result = append(result, child)
@@ -849,7 +850,7 @@ func directChildren(element *etree.Element, local string) []*etree.Element {
 	return result
 }
 
-func directChild(element *etree.Element, local string) *etree.Element {
+func directChild(element *xmlcodec.Element, local string) *xmlcodec.Element {
 	children := directChildren(element, local)
 	if len(children) == 0 {
 		return nil

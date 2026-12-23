@@ -7,14 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
 	"github.com/knroy/go-xml/v2/xdm"
 )
 
 func TestWriteElementPreservesInheritedForeignOFDBinding(t *testing.T) {
 	const input = `<Root xmlns:q="http://www.ofdspec.org/2016" xmlns:ofd="urn:foreign"><q:Child ofd:flag="keep" Type="ofd:Extension"/></Root>`
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(input); err != nil {
+	doc, err := Parse([]byte(input))
+	if err != nil {
 		t.Fatal(err)
 	}
 	w := New()
@@ -54,7 +53,7 @@ func TestMarshalPreservesImplicitXMLPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marshal := range []func(*etree.Document) ([]byte, error){Marshal, MarshalDocument} {
+	for _, marshal := range []func(*Document) ([]byte, error){Marshal, MarshalDocument} {
 		data, err := marshal(doc)
 		if err != nil {
 			t.Fatal(err)
@@ -68,8 +67,8 @@ func TestMarshalResolvesManuallyAddedAttributeFromContainingElement(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc.Root().Attr = append(doc.Root().Attr, etree.Attr{Space: "ext", Key: "flag", Value: "keep"})
-	for _, marshal := range []func(*etree.Document) ([]byte, error){Marshal, MarshalDocument} {
+	doc.Root().Attr = append(doc.Root().Attr, Attr{Space: "ext", Key: "flag", Value: "keep"})
+	for _, marshal := range []func(*Document) ([]byte, error){Marshal, MarshalDocument} {
 		data, err := marshal(doc)
 		if err != nil {
 			t.Fatal(err)
@@ -86,7 +85,7 @@ func TestWriteElementReturnsStreamingFailure(t *testing.T) {
 		want error
 	}{{"write error", sentinel, sentinel}, {"short write", nil, io.ErrShortWrite}} {
 		t.Run(test.name, func(t *testing.T) {
-			root := etree.NewElement("Root")
+			root := NewElement("Root")
 			root.CreateText(strings.Repeat("x", 2*streamBufferSize))
 			w := New()
 			defer Put(w)
@@ -95,7 +94,7 @@ func TestWriteElementReturnsStreamingFailure(t *testing.T) {
 			if err := WriteElement(w, root); !errors.Is(err, test.want) {
 				t.Fatalf("WriteElement 丢失流式输出错误: %v", err)
 			}
-			if err := WriteElement(w, etree.NewElement("Later")); !errors.Is(err, test.want) {
+			if err := WriteElement(w, NewElement("Later")); !errors.Is(err, test.want) {
 				t.Fatalf("应保留第一个输出错误: %v", err)
 			}
 			if dst.calls != 1 || !errors.Is(w.Finish(), test.want) {
@@ -108,27 +107,27 @@ func TestWriteElementReturnsStreamingFailure(t *testing.T) {
 func TestMarshalRejectsInvalidEditedTree(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		edit func(*etree.Document)
+		edit func(*Document)
 	}{
-		{"multiple roots", func(doc *etree.Document) { doc.CreateElement("Other") }},
-		{"document text", func(doc *etree.Document) { doc.CreateText("outside") }},
-		{"document CDATA", func(doc *etree.Document) { doc.CreateCData(" ") }},
-		{"misplaced declaration", func(doc *etree.Document) { doc.CreateProcInst("xml", `version="1.0"`) }},
-		{"unsupported directive", func(doc *etree.Document) { doc.Root().CreateDirective("DOCTYPE Root") }},
-		{"comment delimiter", func(doc *etree.Document) { doc.Root().CreateComment("bad--comment") }},
-		{"comment trailing dash", func(doc *etree.Document) { doc.Root().CreateComment("bad-") }},
-		{"PI target", func(doc *etree.Document) { doc.Root().CreateProcInst("bad target", "data") }},
-		{"PI delimiter", func(doc *etree.Document) { doc.Root().CreateProcInst("vendor", "data?>tail") }},
-		{"CDATA NUL", func(doc *etree.Document) { doc.Root().CreateCData("bad\x00text") }},
-		{"CDATA UTF-8", func(doc *etree.Document) { doc.Root().CreateCData("bad\xfftext") }},
-		{"text NUL", func(doc *etree.Document) { doc.Root().SetText("bad\x00text") }},
-		{"attribute NUL", func(doc *etree.Document) { doc.Root().CreateAttr("Value", "bad\x00text") }},
-		{"element name", func(doc *etree.Document) { doc.Root().CreateElement("bad name") }},
-		{"attribute name", func(doc *etree.Document) { doc.Root().CreateAttr("bad name", "value") }},
-		{"undeclared element prefix", func(doc *etree.Document) { doc.Root().CreateElement("unknown:Value") }},
-		{"undeclared attribute prefix", func(doc *etree.Document) { doc.Root().CreateAttr("unknown:Value", "value") }},
-		{"invalid namespace declaration", func(doc *etree.Document) { doc.Root().CreateAttr("xmlns:xml", "urn:foreign") }},
-		{"duplicate expanded attributes", func(doc *etree.Document) {
+		{"multiple roots", func(doc *Document) { doc.CreateElement("Other") }},
+		{"document text", func(doc *Document) { doc.CreateText("outside") }},
+		{"document CDATA", func(doc *Document) { doc.CreateCData(" ") }},
+		{"misplaced declaration", func(doc *Document) { doc.CreateProcInst("xml", `version="1.0"`) }},
+		{"unsupported directive", func(doc *Document) { doc.Root().CreateDirective("DOCTYPE Root") }},
+		{"comment delimiter", func(doc *Document) { doc.Root().CreateComment("bad--comment") }},
+		{"comment trailing dash", func(doc *Document) { doc.Root().CreateComment("bad-") }},
+		{"PI target", func(doc *Document) { doc.Root().CreateProcInst("bad\x00target", "data") }},
+		{"PI delimiter", func(doc *Document) { doc.Root().CreateProcInst("vendor", "data?>tail") }},
+		{"CDATA NUL", func(doc *Document) { doc.Root().CreateCData("bad\x00text") }},
+		{"CDATA UTF-8", func(doc *Document) { doc.Root().CreateCData("bad\xfftext") }},
+		{"text NUL", func(doc *Document) { doc.Root().SetText("bad\x00text") }},
+		{"attribute NUL", func(doc *Document) { doc.Root().CreateAttr("Value", "bad\x00text") }},
+		{"element name", func(doc *Document) { doc.Root().CreateElement("bad name") }},
+		{"attribute name", func(doc *Document) { doc.Root().CreateAttr("bad name", "value") }},
+		{"undeclared element prefix", func(doc *Document) { doc.Root().CreateElement("unknown:Value") }},
+		{"undeclared attribute prefix", func(doc *Document) { doc.Root().CreateAttr("unknown:Value", "value") }},
+		{"invalid namespace declaration", func(doc *Document) { doc.Root().CreateAttr("xmlns:xml", "urn:foreign") }},
+		{"duplicate expanded attributes", func(doc *Document) {
 			doc.Root().CreateAttr("xmlns:a", "urn:extension")
 			doc.Root().CreateAttr("xmlns:b", "urn:extension")
 			doc.Root().CreateAttr("a:Value", "one")
@@ -136,8 +135,8 @@ func TestMarshalRejectsInvalidEditedTree(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			for _, marshal := range []func(*etree.Document) ([]byte, error){Marshal, MarshalDocument} {
-				doc := etree.NewDocument()
+			for _, marshal := range []func(*Document) ([]byte, error){Marshal, MarshalDocument} {
+				doc := NewDocument()
 				doc.CreateElement("Root")
 				test.edit(doc)
 				if data, err := marshal(doc); err == nil || data != nil {

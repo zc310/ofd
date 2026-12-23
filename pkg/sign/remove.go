@@ -8,7 +8,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/beevik/etree"
 	protocol "github.com/zc310/ofd/internal/crypt"
 	permissionmodel "github.com/zc310/ofd/internal/permission"
 	"github.com/zc310/ofd/internal/securexml"
@@ -37,7 +36,7 @@ type removalSignature struct {
 }
 
 type removalList struct {
-	document   *etree.Document
+	document   *xmlcodec.Document
 	signatures []removalSignature
 }
 
@@ -238,7 +237,7 @@ func Remove(ctx context.Context, input any, w io.Writer, options RemoveOptions) 
 	return writePackage(removalWriter{ctx, w}, kept, nil, rootData, options.Deterministic, true)
 }
 
-func removalXML(ctx context.Context, index map[string][]byte, name, root string) (*etree.Document, error) {
+func removalXML(ctx context.Context, index map[string][]byte, name, root string) (*xmlcodec.Document, error) {
 	data, exists := index[name]
 	if !exists {
 		return nil, fmt.Errorf("签名清理所需文件不存在: %s", name)
@@ -266,8 +265,8 @@ func removalXML(ctx context.Context, index map[string][]byte, name, root string)
 	return document, nil
 }
 
-func removalChildren(parent *etree.Element, name string) []*etree.Element {
-	var children []*etree.Element
+func removalChildren(parent *xmlcodec.Element, name string) []*xmlcodec.Element {
+	var children []*xmlcodec.Element
 	for _, child := range directChildren(parent, name) {
 		if child.NamespaceURI() == spec.Namespace {
 			children = append(children, child)

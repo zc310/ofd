@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/xmlcodec"
 	"github.com/zc310/ofd/pkg/creator"
@@ -217,7 +216,7 @@ func (e *engine) checkPermissions() error {
 }
 
 // collectAnnotMedia 收集注解 Appearance 中 ImageObject 引用的图片资源 ID。
-func collectAnnotMedia(annot *etree.Element, into map[uint64]bool) {
+func collectAnnotMedia(annot *xmlcodec.Element, into map[uint64]bool) {
 	appearance := annot.FindElement("Appearance")
 	if appearance == nil {
 		return
@@ -315,9 +314,9 @@ func (e *engine) applyPage(index *annotationIndex, tree *pageTree,
 }
 
 // mutateWatermarks 对匹配的水印注解执行替换或删除，返回是否有匹配。
-func (e *engine) mutateWatermarks(root *etree.Element, prefix string, wm Watermark,
+func (e *engine) mutateWatermarks(root *xmlcodec.Element, prefix string, wm Watermark,
 	action actionKind, matchIDs []uint64) (bool, error) {
-	var targets []*etree.Element
+	var targets []*xmlcodec.Element
 	for _, child := range root.ChildElements() {
 		if child.Tag != "Annot" || child.SelectAttrValue("Type", "") != spec.AnnotationTypeWatermark {
 			continue
@@ -348,7 +347,7 @@ func (e *engine) mutateWatermarks(root *etree.Element, prefix string, wm Waterma
 	return matched, nil
 }
 
-func (o Options) readOnlyBlocked(el *etree.Element) bool {
+func (o Options) readOnlyBlocked(el *xmlcodec.Element) bool {
 	value := el.SelectAttrValue("ReadOnly", "")
 	if value == "" {
 		return true // XSD 默认 true
@@ -364,7 +363,7 @@ func actionVerb(action actionKind) string {
 	return "修改或删除"
 }
 
-func matchAnnotID(el *etree.Element, matchIDs []uint64) bool {
+func matchAnnotID(el *xmlcodec.Element, matchIDs []uint64) bool {
 	if len(matchIDs) == 0 {
 		return true
 	}
@@ -380,7 +379,7 @@ func matchAnnotID(el *etree.Element, matchIDs []uint64) bool {
 	return false
 }
 
-func existingAnnotIDs(root *etree.Element) map[uint64]bool {
+func existingAnnotIDs(root *xmlcodec.Element) map[uint64]bool {
 	used := make(map[uint64]bool)
 	for _, child := range root.ChildElements() {
 		if child.Tag == "Annot" {
@@ -421,7 +420,7 @@ func nextFreeID(used map[uint64]bool, maxUnitID uint64) (uint64, error) {
 	return 0, fmt.Errorf("无法分配空闲的对象 ID")
 }
 
-func hasAnnotElements(root *etree.Element) bool {
+func hasAnnotElements(root *xmlcodec.Element) bool {
 	return len(root.ChildElements()) > 0
 }
 
@@ -476,8 +475,8 @@ func openAny(input any) (*container.Package, any, bool, error) {
 
 // pageTree 表示一个页面的注解文件及其状态。
 type pageTree struct {
-	doc    *etree.Document
-	root   *etree.Element
+	doc    *xmlcodec.Document
+	root   *xmlcodec.Element
 	prefix string
 	entry  string // 条目名；首次写入前决定
 	pageID uint64
@@ -561,18 +560,13 @@ func (a *annotationIndex) load(document spec.Document) error {
 	return nil
 }
 
-func (a *annotationIndex) indexDocRoot() (*etree.Element, error) {
-	_, root, err := a.docRoot(a.indexEntry)
-	return root, err
-}
-
-// docRoot 解析条目为 etree 文档，返回文档与其根元素。
-func (a *annotationIndex) docRoot(entry string) (*etree.Document, *etree.Element, error) {
+// docRoot 解析条目为 XML 文档，返回文档与其根元素。
+func (a *annotationIndex) docRoot(entry string) (*xmlcodec.Document, *xmlcodec.Element, error) {
 	return indexDocRootOf(a.pkg, entry)
 }
 
-// indexDocRootOf 解析包内条目为 etree 文档，返回文档与其根元素。
-func indexDocRootOf(pkg *container.Package, entry string) (*etree.Document, *etree.Element, error) {
+// indexDocRootOf 解析包内条目为 XML 文档，返回文档与其根元素。
+func indexDocRootOf(pkg *container.Package, entry string) (*xmlcodec.Document, *xmlcodec.Element, error) {
 	data, err := pkg.Read(entry)
 	if err != nil {
 		return nil, nil, err
@@ -588,7 +582,7 @@ func indexDocRootOf(pkg *container.Package, entry string) (*etree.Document, *etr
 }
 
 // pendingDocRoot 解析条目为 etree 文档，优先使用本引擎尚未写回的最新内容。
-func (a *annotationIndex) pendingDocRoot(entry string) (*etree.Document, *etree.Element, error) {
+func (a *annotationIndex) pendingDocRoot(entry string) (*xmlcodec.Document, *xmlcodec.Element, error) {
 	if data, ok := a.engine.changes[entry]; ok {
 		doc, err := xmlcodec.Parse(data)
 		if err != nil {
@@ -635,7 +629,7 @@ func (a *annotationIndex) loadPage(pageID uint64) (*pageTree, error) {
 		}
 	}
 	// 索引声明但文件缺失，或为首建页面：新建文件。
-	tree.doc = etree.NewDocument()
+	tree.doc = xmlcodec.NewDocument()
 	tree.doc.CreateProcInst("xml", `version="1.0" encoding="UTF-8"`)
 	tree.prefix = a.prefix
 	return tree, nil
@@ -746,7 +740,7 @@ func (e *engine) dropDocumentAnnotations(a *annotationIndex) error {
 	if err != nil {
 		return err
 	}
-	var target *etree.Element
+	var target *xmlcodec.Element
 	for _, child := range root.ChildElements() {
 		if child.Tag == "Annotations" {
 			target = child
@@ -760,7 +754,7 @@ func (e *engine) dropDocumentAnnotations(a *annotationIndex) error {
 	return e.writeDocumentXML(a.docEntry, doc)
 }
 
-func (e *engine) readDocumentXML(entry string) (*etree.Document, *etree.Element, error) {
+func (e *engine) readDocumentXML(entry string) (*xmlcodec.Document, *xmlcodec.Element, error) {
 	data, err := e.pkg.Read(entry)
 	if err != nil {
 		return nil, nil, fmt.Errorf("读取 %s 失败: %w", entry, err)
@@ -776,7 +770,7 @@ func (e *engine) readDocumentXML(entry string) (*etree.Document, *etree.Element,
 	return doc, root, nil
 }
 
-func (e *engine) writeDocumentXML(entry string, doc *etree.Document) error {
+func (e *engine) writeDocumentXML(entry string, doc *xmlcodec.Document) error {
 	data, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("序列化 %s 失败: %w", entry, err)
@@ -787,7 +781,7 @@ func (e *engine) writeDocumentXML(entry string, doc *etree.Document) error {
 
 // insertAnnotationsInOrder 按 XSD 顺序插入 <Annotations>：位于 CustomTags 之前、
 // Bookmarks 之后。
-func insertAnnotationsInOrder(root, el *etree.Element) error {
+func insertAnnotationsInOrder(root, el *xmlcodec.Element) error {
 	// 插入位置放在 CustomTags/Attachments/Extensions 之前。
 	for _, tag := range []string{"CustomTags", "Attachments", "Extensions"} {
 		if target := findElementByTag(root, tag); target != nil {
@@ -799,7 +793,7 @@ func insertAnnotationsInOrder(root, el *etree.Element) error {
 	return nil
 }
 
-func findElementByTag(root *etree.Element, tag string) *etree.Element {
+func findElementByTag(root *xmlcodec.Element, tag string) *xmlcodec.Element {
 	for _, child := range root.ChildElements() {
 		if child.Tag == tag {
 			return child
@@ -808,11 +802,11 @@ func findElementByTag(root *etree.Element, tag string) *etree.Element {
 	return nil
 }
 
-func setNamespace(el *etree.Element, prefix string) {
+func setNamespace(el *xmlcodec.Element, prefix string) {
 	ensureNamespace(el, prefix)
 }
 
-func ensureNamespace(el *etree.Element, prefix string) {
+func ensureNamespace(el *xmlcodec.Element, prefix string) {
 	key := "xmlns"
 	if prefix != "" {
 		key += ":" + prefix
@@ -955,7 +949,7 @@ func (a *annotationIndex) patchResImage(resEntry string, imageID uint64, format,
 	ensureNamespace(root, prefix)
 	multiMedias := findElementByTag(root, "MultiMedias")
 	if multiMedias == nil {
-		multiMedias = etree.NewElement(prefixTag(prefix, "MultiMedias"))
+		multiMedias = xmlcodec.NewElement(prefixTag(prefix, "MultiMedias"))
 		insertResMultiMedias(root, multiMedias)
 	}
 	media := multiMedias.CreateElement(prefixTag(prefix, "MultiMedia"))
@@ -973,12 +967,12 @@ func (a *annotationIndex) patchResImage(resEntry string, imageID uint64, format,
 
 // insertResMultiMedias 按 XSD 顺序插入 <MultiMedias>：在 CompositeGraphicUnits
 // 之前、DrawParams/ColorSpaces/Fonts 之后。
-func insertResMultiMedias(root, el *etree.Element) {
+func insertResMultiMedias(root, el *xmlcodec.Element) {
 	if target := findElementByTag(root, "CompositeGraphicUnits"); target != nil {
 		target.Parent().InsertChildAt(target.Index(), el)
 		return
 	}
-	var anchor *etree.Element
+	var anchor *xmlcodec.Element
 	for _, tag := range []string{"DrawParams", "ColorSpaces", "Fonts"} {
 		if target := findElementByTag(root, tag); target != nil {
 			anchor = target
@@ -992,7 +986,7 @@ func insertResMultiMedias(root, el *etree.Element) {
 }
 
 // multiMediaIDs 收集资源文件中已注册的媒体资源 ID。
-func multiMediaIDs(root *etree.Element) map[uint64]bool {
+func multiMediaIDs(root *xmlcodec.Element) map[uint64]bool {
 	used := make(map[uint64]bool)
 	if container := findElementByTag(root, "MultiMedias"); container != nil {
 		for _, el := range container.ChildElements() {
@@ -1152,7 +1146,7 @@ func collectMediaFromXML(data []byte, into map[uint64]bool) error {
 }
 
 // collectImageObjectIDs 递归收集元素树中 ImageObject 的 ResourceID。
-func collectImageObjectIDs(el *etree.Element, into map[uint64]bool) {
+func collectImageObjectIDs(el *xmlcodec.Element, into map[uint64]bool) {
 	if el.Tag == "ImageObject" {
 		if id, err := strconv.ParseUint(el.SelectAttrValue("ResourceID", ""), 10, 64); err == nil {
 			into[id] = true

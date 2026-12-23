@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/internal/container"
 	protocol "github.com/zc310/ofd/internal/crypt"
 	"github.com/zc310/ofd/internal/physicalsig"
@@ -23,7 +24,7 @@ func signatureScope(physical bool) string {
 	return "logical"
 }
 
-func preparePhysical(ctx context.Context, pkg *container.Package, entries []entry, index map[string][]byte, document *etree.Document, options Options) (*appendPlan, error) {
+func preparePhysical(ctx context.Context, pkg *container.Package, entries []entry, index map[string][]byte, document *xmlcodec.Document, options Options) (*appendPlan, error) {
 	var checked struct{}
 	if err := physicalsig.ValidateXML(ctx, index[spec.RootDocument], "OFD", document.Root().SelectAttrValue("DocType", ""), &checked); err != nil {
 		return nil, err
@@ -61,14 +62,14 @@ func preparePhysical(ctx context.Context, pkg *container.Package, entries []entr
 				return nil, err
 			}
 		}
-		list := etree.NewDocument()
+		list := xmlcodec.NewDocument()
 		root := list.CreateElement("Signatures")
 		root.CreateAttr("xmlns", securexml.Namespace)
 		node := root.CreateElement("Signature")
 		node.CreateAttr("ID", plan.id)
 		node.CreateAttr("Type", spec.SigTypeSign)
 		node.CreateAttr("BaseLoc", "/"+path.Join(dir, "Signature_"+plan.id+".xml"))
-		data, err := list.WriteToBytes()
+		data, err := xmlcodec.Marshal(list)
 		if err != nil {
 			return nil, err
 		}
@@ -79,7 +80,7 @@ func preparePhysical(ctx context.Context, pkg *container.Package, entries []entr
 		plan.catalogs[listName], index[listName] = true, data
 		setBodySignatures(body, listName)
 	}
-	data, err := document.WriteToBytes()
+	data, err := xmlcodec.Marshal(document)
 	if err != nil {
 		return nil, err
 	}

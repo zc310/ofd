@@ -12,10 +12,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/goccy/go-json/jsontext"
 	"github.com/goccy/go-json/v2"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/manifest"
 	"github.com/zc310/ofd/internal/models"
 	"github.com/zc310/ofd/internal/parser"
@@ -429,8 +430,8 @@ func (e *documentExporter) preparePageResourceMetadata() error {
 			if err != nil {
 				return fmt.Errorf("读取页面资源 %q 失败: %w", location, err)
 			}
-			doc := etree.NewDocument()
-			if err := doc.ReadFromBytes(data); err != nil {
+			doc, err := xmlcodec.Parse(data)
+			if err != nil {
 				return fmt.Errorf("页面资源 %q XML 无效: %w", location, err)
 			}
 			root := doc.Root()
@@ -438,7 +439,7 @@ func (e *documentExporter) preparePageResourceMetadata() error {
 				return fmt.Errorf("页面资源 %q 根元素不是 Res", location)
 			}
 			e.normalizeResourceXML(root)
-			data, err = doc.WriteToBytes()
+			data, err = xmlcodec.Marshal(doc)
 			if err != nil {
 				return fmt.Errorf("序列化页面资源 %q 失败: %w", location, err)
 			}

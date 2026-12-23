@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/pkg/spec"
 )
 
@@ -13,7 +14,7 @@ import (
 func resourceEntries(pkg *inputPackage, docEntry string, contents []string, operations map[string][]byte) ([]string, error) {
 	var names []string
 	seen := map[string]bool{}
-	collect := func(source string, parent *etree.Element, tags ...string) error {
+	collect := func(source string, parent *xmlcodec.Element, tags ...string) error {
 		if parent == nil {
 			return nil
 		}

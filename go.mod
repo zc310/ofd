@@ -12,7 +12,6 @@ require (
 	github.com/SeriousBug/webp-go-pure v1.2.0
 	github.com/alecthomas/chroma/v3 v3.1.1
 	github.com/andybalholm/brotli v1.3.0
-	github.com/beevik/etree v1.8.1
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
 	github.com/chromedp/cdproto v0.162.3

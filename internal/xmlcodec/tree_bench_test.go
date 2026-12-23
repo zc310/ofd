@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/beevik/etree"
 )
 
 func benchmarkXML(objects int) []byte {
@@ -18,9 +16,13 @@ func benchmarkXML(objects int) []byte {
 	return []byte(xml.String())
 }
 
-func BenchmarkXMLEdit(b *testing.B) {
+func benchmarkInputs(b *testing.B) []struct {
+	name string
+	data []byte
+} {
+	b.Helper()
 	page := string(benchmarkXML(1000))
-	for _, input := range []struct {
+	return []struct {
 		name string
 		data []byte
 	}{
@@ -32,62 +34,55 @@ func BenchmarkXMLEdit(b *testing.B) {
 		{"PageDeclaration", []byte(strings.ReplaceAll(page,
 			`<?xml version="1.0" encoding="UTF-8"?>`,
 			`<?xml version = '1.0' encoding = 'UTF-8' standalone = 'yes'?>`))},
-	} {
-		data := input.data
-		for _, implementation := range []string{"Etree", "OFDXML"} {
-			b.Run(input.name+"/"+implementation, func(b *testing.B) {
-				b.ReportAllocs()
-				b.SetBytes(int64(len(data)))
-				for b.Loop() {
-					var doc *etree.Document
-					var err error
-					if implementation == "Etree" {
-						doc = etree.NewDocument()
-						err = doc.ReadFromBytes(data)
-					} else {
-						doc, err = Parse(data)
-					}
-					if err != nil {
-						b.Fatal(err)
-					}
-					doc.Root().FindElement("./Content/Layer/TextObject").CreateAttr("ID", "999999")
-					if implementation == "Etree" {
-						benchWriterDoneOutput, err = doc.WriteToBytes()
-					} else {
-						benchWriterDoneOutput, err = Marshal(doc)
-					}
-					if err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
-		}
 	}
 }
 
-func BenchmarkXMLMarshal(b *testing.B) {
-	data := benchmarkXML(1000)
-	doc, err := Parse(data)
-	if err != nil {
-		b.Fatal(err)
-	}
-	for _, implementation := range []string{"Etree", "OFDXML", "NormalizeOFD"} {
-		b.Run(implementation, func(b *testing.B) {
+// BenchmarkXMLEdit 测量读取、修改一个对象 ID、写回整个文档。
+func BenchmarkXMLEdit(b *testing.B) {
+	for _, input := range benchmarkInputs(b) {
+		b.Run(input.name, func(b *testing.B) {
 			b.ReportAllocs()
-			b.SetBytes(int64(len(data)))
+			b.SetBytes(int64(len(input.data)))
 			for b.Loop() {
-				switch implementation {
-				case "Etree":
-					benchWriterDoneOutput, err = doc.WriteToBytes()
-				case "OFDXML":
-					benchWriterDoneOutput, err = Marshal(doc)
-				case "NormalizeOFD":
-					benchWriterDoneOutput, err = MarshalDocument(doc)
+				doc, err := Parse(input.data)
+				if err != nil {
+					b.Fatal(err)
 				}
+				doc.Root().FindElement("./Content/Layer/TextObject").CreateAttr("ID", "999999")
+				benchWriterDoneOutput, err = Marshal(doc)
 				if err != nil {
 					b.Fatal(err)
 				}
 			}
 		})
 	}
+}
+
+// BenchmarkXMLMarshal 单独测量树写回成本。
+func BenchmarkXMLMarshal(b *testing.B) {
+	data := benchmarkXML(1000)
+	doc, err := Parse(data)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("OFDXML", func(b *testing.B) {
+		b.ReportAllocs()
+		b.SetBytes(int64(len(data)))
+		for b.Loop() {
+			benchWriterDoneOutput, err = Marshal(doc)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("NormalizeOFD", func(b *testing.B) {
+		b.ReportAllocs()
+		b.SetBytes(int64(len(data)))
+		for b.Loop() {
+			benchWriterDoneOutput, err = MarshalDocument(doc)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

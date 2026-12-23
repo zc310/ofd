@@ -3,12 +3,11 @@ package xmlcodec
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"io"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/beevik/etree"
 )
 
 func TestParseMarshalPreservesXMLSemantics(t *testing.T) {
@@ -47,27 +46,26 @@ func TestParseMarshalPreservesXMLSemantics(t *testing.T) {
 }
 
 func TestParsePreservesInstructionContents(t *testing.T) {
-	for _, input := range []string{
-		`<?producer text with > & and 'unmatched quote?><Root/>`,
-		"<?vendor \t keep\r\nlines and\tspaces ?><Root><!--keep\r\ncomment--></Root>",
+	for _, test := range []struct {
+		input string
+		want  []string
+	}{
+		{`<?producer text with > & and 'unmatched quote?><Root/>`, []string{`<?producer text with > & and 'unmatched quote?>`}},
+		{"<?vendor \t keep\r\nlines and\tspaces ?><Root><!--keep\r\ncomment--></Root>", []string{"<?vendor keep\nlines and\tspaces ?>", "<!--keep\ncomment-->"}},
 	} {
-		t.Run(input, func(t *testing.T) {
-			reference := etree.NewDocument()
-			reference.ReadSettings.PreserveCData = true
-			if err := reference.ReadFromBytes(referenceXMLInput([]byte(input))); err != nil {
-				t.Fatal(err)
-			}
-			doc, err := Parse([]byte(input))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, err := Marshal(reference)
+		t.Run(test.input, func(t *testing.T) {
+			doc, err := Parse([]byte(test.input))
 			if err != nil {
 				t.Fatal(err)
 			}
 			got, err := Marshal(doc)
-			if err != nil || !bytes.Equal(want, got) {
-				t.Fatalf("指令内容与已有解析语义不一致:\nwant %s\ngot %s (err=%v)", want, got, err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range test.want {
+				if !bytes.Contains(got, []byte(want)) {
+					t.Fatalf("指令内容未保留:\nwant 包含 %q\ngot %s", want, got)
+				}
 			}
 		})
 	}
@@ -95,11 +93,11 @@ func TestParseAllowsAttributeTextAndStructuralEdits(t *testing.T) {
 	layer := doc.Root().FindElement("./Content/Layer")
 	layer.CreateAttr("ID", "10")
 	layer.RemoveChild(layer.SelectElement("q:TextObject"))
-	text := etree.NewElement("q:TextObject")
+	text := NewElement("q:TextObject")
 	text.CreateAttr("ID", "11")
 	text.CreateElement("q:TextCode").SetText(" 新文字 & < > \r ")
-	layer.InsertChild(layer.Child[0], text)
-	before, err := doc.WriteToBytes()
+	layer.InsertChildAt(0, text)
+	before, err := Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +107,7 @@ func TestParseAllowsAttributeTextAndStructuralEdits(t *testing.T) {
 	}
 	want := `<q:Page xmlns:q="http://www.ofdspec.org/2016" xmlns:ext="urn:extension"><q:Content><q:Layer ID="10"><q:TextObject ID="11"><q:TextCode> 新文字 &amp; &lt; &gt; &#xD; </q:TextCode></q:TextObject><ext:Keep ext:flag="yes"/></q:Layer></q:Content></q:Page>`
 	assertXMLSemantics(t, []byte(want), data)
-	after, err := doc.WriteToBytes()
+	after, err := Marshal(doc)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("写回修改了节点树: err=%v", err)
 	}
@@ -195,7 +193,7 @@ func TestParseTreatsCDATAAsOrdinaryText(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, child := range doc.Root().Child {
-		if text, ok := child.(*etree.CharData); ok && text.IsCData() {
+		if child.Kind == TextNode && child.CDATA {
 			t.Fatal("读取后不应保留 CDATA 标记")
 		}
 	}
@@ -214,7 +212,7 @@ func TestParseTreatsCDATAAsOrdinaryText(t *testing.T) {
 
 func TestMarshalWritesCDATAAsEscapedText(t *testing.T) {
 	for _, text := range []string{"before]]>after", "before\rafter", strings.Repeat("x", 2<<20)} {
-		doc := etree.NewDocument()
+		doc := NewDocument()
 		doc.CreateElement("Root").CreateCData(text)
 		data, err := Marshal(doc)
 		if err != nil {
@@ -229,8 +227,8 @@ func TestMarshalWritesCDATAAsEscapedText(t *testing.T) {
 		}
 		var got strings.Builder
 		for _, child := range parsed.Root().Child {
-			if text, ok := child.(*etree.CharData); ok {
-				got.WriteString(text.Data)
+			if child.Kind == TextNode {
+				got.WriteString(child.Data)
 			}
 		}
 		if got.String() != text {
@@ -240,19 +238,19 @@ func TestMarshalWritesCDATAAsEscapedText(t *testing.T) {
 }
 
 func TestMarshalRejectsMissingRootAndNestedDeclaration(t *testing.T) {
-	for _, doc := range []*etree.Document{nil, etree.NewDocument()} {
+	for _, doc := range []*Document{nil, NewDocument()} {
 		if _, err := Marshal(doc); err == nil {
 			t.Fatal("应拒绝缺少根元素的文档")
 		}
 	}
-	doc := etree.NewDocument()
+	doc := NewDocument()
 	doc.CreateElement("Root").CreateProcInst("xml", `version="1.0"`)
 	if _, err := Marshal(doc); err == nil {
 		t.Fatal("应拒绝嵌套 XML 声明")
 	}
 }
 
-func FuzzParseMatchesEtree(f *testing.F) {
+func FuzzParseMarshalRoundTrip(f *testing.F) {
 	for _, input := range []string{
 		`<Root A="value">text &amp; 中文</Root>`,
 		`<?xml version="1.0" encoding="UTF-8"?><q:Root xmlns:q="urn:root"><q:Value/></q:Root>`,
@@ -267,54 +265,63 @@ func FuzzParseMatchesEtree(f *testing.F) {
 		f.Add([]byte(input))
 	}
 	f.Fuzz(func(t *testing.T, input []byte) {
-		reference := etree.NewDocument()
-		reference.ReadSettings.PreserveCData = true
-		referenceErr := reference.ReadFromBytes(referenceXMLInput(input))
 		doc, err := Parse(input)
 		if err != nil {
 			return
 		}
-		if referenceErr != nil {
-			// 标准库使用 XML 旧版名称表；名称范围差异不属于树构建差异。
-			if strings.Contains(referenceErr.Error(), "invalid XML name") {
-				return
-			}
-			t.Fatalf("快速读取接受了 etree 拒绝的输入: %v", referenceErr)
+		output, err := Marshal(doc)
+		if err != nil {
+			t.Fatalf("解析成功的输入无法写回: %v\n%s", err, input)
 		}
-		want, referenceErr := Marshal(reference)
-		got, err := Marshal(doc)
-		if (referenceErr == nil) != (err == nil) || !bytes.Equal(want, got) {
-			t.Fatalf("快速读取与 etree 的树写回不同:\nwant %s (err=%v)\ngot  %s (err=%v)", want, referenceErr, got, err)
+		want, wantErr := xmlTokens(input)
+		if wantErr != nil {
+			// 标准库拒绝的输入无法独立判断，名称范围和空白归一化差异不追究。
+			return
+		}
+		got, gotErr := xmlTokens(output)
+		if gotErr != nil || !reflect.DeepEqual(want, got) {
+			t.Fatalf("读取写回改变 XML 语义:\ninput  %s\noutput %s\nwant %v\ngot  %v (err=%v)", input, output, want, got, gotErr)
 		}
 	})
 }
 
-func assertXMLSemantics(t *testing.T, want, got []byte) {
-	t.Helper()
-	tokens := func(data []byte) []xml.Token {
-		decoder := xml.NewDecoder(bytes.NewReader(referenceXMLInput(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))))
-		var result []xml.Token
-		for {
-			token, err := decoder.Token()
-			if err == io.EOF {
-				return result
-			}
-			if err != nil {
-				t.Fatalf("无法解析 XML: %v\n%s", err, data)
-			}
-			if pi, ok := token.(xml.ProcInst); ok && pi.Target == "xml" {
+// xmlTokens 用标准库解析 XML，忽略 XML 声明并合并相邻文本，
+// 用于独立比较读取写回前后的语义。
+func xmlTokens(data []byte) ([]xml.Token, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(referenceXMLInput(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))))
+	var result []xml.Token
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return result, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if pi, ok := token.(xml.ProcInst); ok && pi.Target == "xml" {
+			continue
+		}
+		if text, ok := token.(xml.CharData); ok && len(result) > 0 {
+			if previous, ok := result[len(result)-1].(xml.CharData); ok {
+				result[len(result)-1] = append(previous, text...)
 				continue
 			}
-			if text, ok := token.(xml.CharData); ok && len(result) > 0 {
-				if previous, ok := result[len(result)-1].(xml.CharData); ok {
-					result[len(result)-1] = append(previous, text...)
-					continue
-				}
-			}
-			result = append(result, xml.CopyToken(token))
 		}
+		result = append(result, xml.CopyToken(token))
 	}
-	if !reflect.DeepEqual(tokens(want), tokens(got)) {
+}
+
+func assertXMLSemantics(t *testing.T, want, got []byte) {
+	t.Helper()
+	wantTokens, err := xmlTokens(want)
+	if err != nil {
+		t.Fatalf("无法解析期望 XML: %v\n%s", err, want)
+	}
+	gotTokens, err := xmlTokens(got)
+	if err != nil {
+		t.Fatalf("无法解析输出 XML: %v\n%s", err, got)
+	}
+	if !reflect.DeepEqual(wantTokens, gotTokens) {
 		t.Fatalf("XML 语义改变:\nwant %s\ngot  %s", want, got)
 	}
 }

@@ -10,7 +10,7 @@ if err != nil {
 	return err
 }
 
-// 节点树使用 etree API。按命名空间 URI 区分 OFD 元素和同名扩展元素。
+// 节点树使用本包自研的 Element/Document API。按命名空间 URI 区分 OFD 元素和同名扩展元素。
 for element := range doc.Root().FindElementsSeq("./Fonts/Font") {
 	if element.Tag == "Font" && element.NamespaceURI() == xmlcodec.Namespace {
 		element.CreateAttr("FontName", "新字体名称")
@@ -24,7 +24,7 @@ if err != nil {
 // output 可独立长期持有。
 ```
 
-`Parse` 返回 `*etree.Document`，可使用 `CreateAttr`、`SetText`、`InsertChild`、
+`Parse` 返回 `*Document`，可使用 `CreateAttr`、`SetText`、`InsertChildAt`、
 `RemoveChild`、`Copy` 等方法编辑。跨文档复制或移动子树时，需要补齐原先从祖先
 继承的命名空间声明；节点的顺序及 OFD 资源引用由调用方维护。
 
@@ -33,7 +33,7 @@ if err != nil {
 
 `Marshal` 保留原有名称和命名空间声明，保留节点顺序、文本空白、注释和处理指令，
 不缩进或修改输入树。CDATA 读取为普通文本，写回统一使用文本转义；即使外部
-etree 树带有 CDATA 标记，也按普通文本写出。XML 声明统一为 UTF-8；实体的写法、
+树带有 CDATA 标记，也按普通文本写出。输入有 XML 声明时统一为 UTF-8 写出，没有声明时不补写；实体的写法、
 引号等形式可能变化。输入声明中的 `standalone` 不保留。
 文本中的回车以字符引用写出，以保证重新读取后的文字相同。
 编辑后出现多个根元素、根外文本、非法名称或命名空间、非法注释/处理指令、
@@ -46,8 +46,8 @@ etree 树带有 CDATA 标记，也按普通文本写出。XML 声明统一为 UT
 
 ## 性能路径
 
-UTF-8 XML 1.0 使用已有的 `tdewolff/parse/v2/xml` lexer 直接构建 etree 树，
-不调用 etree 的解析器，也没有读取回退。同一文档内复用元素和属性名称，名称
+UTF-8 XML 1.0 使用已有的 `tdewolff/parse/v2/xml` lexer 直接构建自研节点树，
+没有读取回退。同一文档内复用元素和属性名称，名称
 只校验一次。XML 声明的单双引号、空白、`standalone` 以及 CRLF、制表符和属性
 换行均使用同一条读取路径。
 
@@ -79,10 +79,10 @@ UTF-8 XML 1.0 使用已有的 `tdewolff/parse/v2/xml` lexer 直接构建 etree �
 ```sh
 go test ./internal/xmlcodec -count=1
 go test ./internal/xmlcodec -run '^$' -bench 'BenchmarkXML' -benchmem
-go test ./internal/xmlcodec -run '^$' -fuzz FuzzParseMatchesEtree -fuzztime=10s
+go test ./internal/xmlcodec -run '^$' -fuzz FuzzParseMarshalRoundTrip -fuzztime=10s
 ```
 
-`BenchmarkXMLEdit` 比较包含中文、实体和属性的页面 XML 在读取、修改一个对象 ID、
+`BenchmarkXMLEdit` 测量包含中文、实体和属性的页面 XML 在读取、修改一个对象 ID、
 写回整个文档时的耗时和分配，同时覆盖 CRLF 格式化、属性换行及不同声明写法；
-`BenchmarkXMLMarshal` 单独比较树写回成本。两者使用内存数据，不包含 ZIP 解压
+`BenchmarkXMLMarshal` 单独测量树写回成本。两者使用内存数据，不包含 ZIP 解压
 或文件读写。

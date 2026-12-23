@@ -13,7 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/container/entrywriter"
@@ -99,9 +100,9 @@ type Session struct {
 	pkg       *container.Package
 	resolver  *validator.ReferenceResolver
 	options   Options
-	root      *etree.Document
+	root      *xmlcodec.Document
 	documents []document
-	xml       map[string]*etree.Document
+	xml       map[string]*xmlcodec.Document
 	entries   map[string]container.Entry
 	written   int64
 	parts     int
@@ -110,7 +111,7 @@ type Session struct {
 type document struct {
 	info DocumentInfo
 	path string
-	tree *etree.Document
+	tree *xmlcodec.Document
 }
 
 // Open 打开路径、完整 []byte 或 Source。索引在有限预算内建立一次。
@@ -129,7 +130,7 @@ func Open(ctx context.Context, input any, options Options) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{pkg: pkg, options: options, xml: make(map[string]*etree.Document), entries: make(map[string]container.Entry)}
+	s := &Session{pkg: pkg, options: options, xml: make(map[string]*xmlcodec.Document), entries: make(map[string]container.Entry)}
 	ok := false
 	defer func() {
 		if !ok {

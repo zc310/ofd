@@ -10,7 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/knroy/go-xml/v2/xdm"
 	"github.com/knroy/go-xml/v2/xsd"
 	"github.com/zc310/ofd/internal/container"
@@ -25,7 +26,7 @@ import (
 type appendBody struct {
 	docDir, signatureDir, listName string
 	listData                       []byte
-	document                       *etree.Document
+	document                       *xmlcodec.Document
 	list                           parser.Signatures
 }
 
@@ -134,7 +135,7 @@ func readAppendEntries(ctx context.Context, pkg *container.Package) ([]entry, er
 
 // prepareAppend 按 GB/T 33190 §18.1 和 GM/T 0099 §7.2、表 B.1 增加列表记录。
 // 所有旧引用和将被修改的路径均在调用签名器之前检查，不迁移旧签名的原文路径。
-func prepareAppend(ctx context.Context, pkg *container.Package, entries []entry, index map[string][]byte, document *etree.Document, options Options) (*appendPlan, error) {
+func prepareAppend(ctx context.Context, pkg *container.Package, entries []entry, index map[string][]byte, document *xmlcodec.Document, options Options) (*appendPlan, error) {
 	root := document.Root()
 	if err := validateAppendXML(ctx, index[spec.RootDocument], "OFD", root.SelectAttrValue("DocType", "")); err != nil {
 		return nil, err
@@ -160,7 +161,7 @@ func prepareAppend(ctx context.Context, pkg *container.Package, entries []entry,
 			return nil, fmt.Errorf("追加签署不接受文档体目录重复: %s", docDir)
 		}
 		directories[docDir] = true
-		item := appendBody{docDir: docDir, listName: path.Join(docDir, "Signatures.xml"), document: etree.NewDocument()}
+		item := appendBody{docDir: docDir, listName: path.Join(docDir, "Signatures.xml"), document: xmlcodec.NewDocument()}
 		if node := directChild(body, "Signatures"); node != nil {
 			item.listName, err = securexml.Resolve(spec.RootDocument, node.Text())
 			if err != nil {
@@ -176,9 +177,11 @@ func prepareAppend(ctx context.Context, pkg *container.Package, entries []entry,
 			if err := securexml.Decode(ctx, data, "Signatures", &item.list); err != nil {
 				return nil, err
 			}
-			if err := item.document.ReadFromBytes(data); err != nil {
+			parsed, err := xmlcodec.Parse(data)
+			if err != nil {
 				return nil, err
 			}
+			item.document = parsed
 		} else {
 			if err := unusedAppendPath(pkg, item.listName); err != nil {
 				return nil, err
@@ -267,7 +270,7 @@ func prepareAppend(ctx context.Context, pkg *container.Package, entries []entry,
 	plan.root = index[spec.RootDocument]
 	if rootChanged {
 		var err error
-		plan.root, err = document.WriteToBytes()
+		plan.root, err = xmlcodec.Marshal(document)
 		if err != nil {
 			return nil, err
 		}
@@ -319,7 +322,7 @@ func prepareAppend(ctx context.Context, pkg *container.Package, entries []entry,
 		for ids[maxID] || maxID == plan.id {
 			maxID = "max-" + maxID
 		}
-		maximum := etree.NewElement(prefix + "MaxSignId")
+		maximum := xmlcodec.NewElement(prefix + "MaxSignId")
 		maximum.SetText(maxID)
 		listRoot.InsertChildAt(0, maximum)
 		node := listRoot.CreateElement(prefix + "Signature")
@@ -329,7 +332,7 @@ func prepareAppend(ctx context.Context, pkg *container.Package, entries []entry,
 		if options.Relative != "" {
 			node.CreateAttr("Relative", options.Relative)
 		}
-		data, err := item.document.WriteToBytes()
+		data, err := xmlcodec.Marshal(item.document)
 		if err != nil {
 			return nil, err
 		}

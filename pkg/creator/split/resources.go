@@ -5,12 +5,11 @@ import (
 	"context"
 	"sort"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/xmlcodec"
 )
 
 type resourceDefinition struct {
-	node *etree.Element
+	node *xmlcodec.Element
 	kind string
 }
 type resourceReference struct {
@@ -20,20 +19,20 @@ type resourceReference struct {
 type resources struct {
 	session     *Session
 	overrides   map[string][]byte
-	clean       func(*etree.Element) error
-	indexes     map[string]*etree.Document
+	clean       func(*xmlcodec.Element) error
+	indexes     map[string]*xmlcodec.Document
 	definitions map[uint64]resourceDefinition
 	templates   map[uint64]bool
 	pages       map[string]bool
-	roots       []*etree.Element
+	roots       []*xmlcodec.Element
 }
 
-func newResources(s *Session, overrides map[string][]byte, clean func(*etree.Element) error) *resources {
-	return &resources{session: s, overrides: overrides, clean: clean, indexes: make(map[string]*etree.Document), definitions: make(map[uint64]resourceDefinition), templates: make(map[uint64]bool), pages: make(map[string]bool)}
+func newResources(s *Session, overrides map[string][]byte, clean func(*xmlcodec.Element) error) *resources {
+	return &resources{session: s, overrides: overrides, clean: clean, indexes: make(map[string]*xmlcodec.Document), definitions: make(map[uint64]resourceDefinition), templates: make(map[uint64]bool), pages: make(map[string]bool)}
 }
 
 // put 仅覆盖真正发生结构变化的 XML；未修改的页面直接复制原始字节。
-func (r *resources) put(name string, tree *etree.Document) error {
+func (r *resources) put(name string, tree *xmlcodec.Document) error {
 	data, err := xmlcodec.Marshal(tree)
 	if err != nil {
 		return err
@@ -87,7 +86,7 @@ func (r *resources) addIndex(name string) error {
 	return nil
 }
 
-func (r *resources) addPage(ctx context.Context, name string, common *etree.Element, docPath string, stack map[string]bool) error {
+func (r *resources) addPage(ctx context.Context, name string, common *xmlcodec.Element, docPath string, stack map[string]bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -127,7 +126,7 @@ func (r *resources) addPage(ctx context.Context, name string, common *etree.Elem
 		if err != nil {
 			return err
 		}
-		var definition *etree.Element
+		var definition *xmlcodec.Element
 		for _, candidate := range children(common, "TemplatePage") {
 			candidateID, err := numeric(candidate.SelectAttrValue("ID", ""))
 			if err != nil {
@@ -159,9 +158,9 @@ func (r *resources) addPage(ctx context.Context, name string, common *etree.Elem
 
 // §7.9、§8 的资源引用按对象 ID 求传递闭包；随后由 validator 计算文件路径闭包。
 // 递归遍历覆盖图案、裁剪、渐变颜色、复合图元和声音/影片动作。
-func resourceReferences(root *etree.Element) ([]resourceReference, error) {
+func resourceReferences(root *xmlcodec.Element) ([]resourceReference, error) {
 	var result []resourceReference
-	var visit func(*etree.Element) error
+	var visit func(*xmlcodec.Element) error
 	add := func(value, kind string) error {
 		id, err := numeric(value)
 		if err != nil {
@@ -170,7 +169,7 @@ func resourceReferences(root *etree.Element) ([]resourceReference, error) {
 		result = append(result, resourceReference{id: id, kind: kind})
 		return nil
 	}
-	visit = func(node *etree.Element) error {
+	visit = func(node *xmlcodec.Element) error {
 		if node.NamespaceURI() != xmlcodec.Namespace {
 			return nil
 		}

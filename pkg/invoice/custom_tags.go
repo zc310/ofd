@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/internal/models"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/textdoc"
@@ -67,8 +68,8 @@ func extractCustomTags(data []byte) (*Invoice, error) {
 }
 
 func parseCustomTag(raw []byte, resolver *tagTextResolver) (*Invoice, error) {
-	tree := etree.NewDocument()
-	if err := tree.ReadFromBytes(raw); err != nil {
+	tree, err := xmlcodec.Parse(raw)
+	if err != nil {
 		return nil, err
 	}
 	root := tree.Root()
@@ -84,7 +85,7 @@ func parseCustomTag(raw []byte, resolver *tagTextResolver) (*Invoice, error) {
 		return nil, err
 	}
 	wrapTagGoods(root)
-	normalized, err := tree.WriteToBytes()
+	normalized, err := xmlcodec.Marshal(tree)
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +94,11 @@ func parseCustomTag(raw []byte, resolver *tagTextResolver) (*Invoice, error) {
 
 // wrapTagGoods 将根级按 Item 分组的明细放入附件解析器使用的 GoodsInfos 容器。
 // 一个 Item 下的多个 ObjectRef 是同一项目的换行文字，不能拆成多行明细。
-func wrapTagGoods(root *etree.Element) {
+func wrapTagGoods(root *xmlcodec.Element) {
 	if root.SelectElement("GoodsInfos") != nil {
 		return
 	}
-	var goods, item *etree.Element
+	var goods, item *xmlcodec.Element
 	for _, field := range root.ChildElements() {
 		switch field.Tag {
 		case "Item":
@@ -136,7 +137,7 @@ func newTagTextResolver(doc *parser.Document) *tagTextResolver {
 	return r
 }
 
-func (r *tagTextResolver) resolve(element *etree.Element) error {
+func (r *tagTextResolver) resolve(element *xmlcodec.Element) error {
 	var value strings.Builder
 	hasRefs := false
 	for _, child := range element.ChildElements() {

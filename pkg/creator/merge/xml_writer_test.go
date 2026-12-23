@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/spec"
 )
@@ -46,12 +47,12 @@ func TestRewrittenXMLPreservesMixedContentAndNamespaceScopes(t *testing.T) {
 					t.Errorf("输出缺少 %s: %s", fragment, data)
 				}
 			}
-			doc := etree.NewDocument()
-			if err := doc.ReadFromBytes(data); err != nil {
+			doc, err := xmlcodec.Parse(data)
+			if err != nil {
 				t.Fatal(err)
 			}
-			var extension, foreign, nested *etree.Element
-			walkElements(doc.Root(), func(element *etree.Element) {
+			var extension, foreign, nested *xmlcodec.Element
+			walkElements(doc.Root(), func(element *xmlcodec.Element) {
 				switch {
 				case element.Tag == "Value" && element.Space == "ext":
 					extension = element
@@ -98,16 +99,16 @@ func TestSignatureRewriteReportsMalformedXML(t *testing.T) {
 }
 
 func TestOFDXMLWriterPreservesTextCharacters(t *testing.T) {
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(`<Res xmlns="http://www.ofdspec.org/2016"><Value>中文 &amp; &lt; &gt; &#xD; &#x9;</Value></Res>`); err != nil {
+	doc, err := xmlcodec.Parse([]byte(`<Res xmlns="http://www.ofdspec.org/2016"><Value>中文 &amp; &lt; &gt; &#xD; &#x9;</Value></Res>`))
+	if err != nil {
 		t.Fatal(err)
 	}
 	data, err := marshalOFDXML(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed := etree.NewDocument()
-	if err := parsed.ReadFromBytes(data); err != nil {
+	parsed, err := xmlcodec.Parse(data)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got := directChildText(parsed.Root(), "Value"); got != "中文 & < > \r \t" {

@@ -2,36 +2,51 @@ package xmlcodec
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/beevik/etree"
 	"github.com/tdewolff/parse/v2"
 	txml "github.com/tdewolff/parse/v2/xml"
 )
 
-// Parse 读取 OFD 包中的 UTF-8 XML 1.0 文档，返回可用 etree API 修改的树。
+// ErrMaxDepth 表示 XML 嵌套超过允许的深度。
+var ErrMaxDepth = errors.New("XML 嵌套层级超出上限")
+
+// Parse 读取 OFD 包中的 UTF-8 XML 1.0 文档，返回可修改的自研节点树。
 // 直接通过 lexer 构树，不调用 etree 的解析器。保留文本空白、扩展命名空间、
 // 注释和处理指令；CDATA 作为普通文本读取。按 XML 1.0 归一化字面换行和属性空白，
 // 保留字符引用值。
 // 支持预定义实体和数字引用，不接受 DOCTYPE 或自定义实体。
 // 树不依赖输入切片的生命周期。跨文档移动子树须由调用方补齐命名空间声明。
-func Parse(data []byte) (*etree.Document, error) {
+func Parse(data []byte) (*Document, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("解析 XML 失败: 输入不是合法的 UTF-8 XML 字符")
 	}
 	// XML 1.0 §2.2：在同一次字节扫描中检查控制字符和 U+FFFE/U+FFFF，
-	// 避免将完整输入转换为 string 后再次扫描。
-	for index, c := range data {
+	// 避免将完整输入转换为 string 后再次扫描。输入已校验为 UTF-8，
+	// 按字节扫描即可：控制字符只会是单字节 ASCII，0xEF 只会是前导字节。
+	// 先按 8 字节字判断是否存在可疑字节，常见文本可跳过逐字节分支。
+	for index := 0; index < len(data); {
+		if index+8 <= len(data) {
+			word := binary.LittleEndian.Uint64(data[index:])
+			if hasLess(word, 0x20) == 0 && hasZero(word^0xEFEFEFEFEFEFEFEF) == 0 {
+				index += 8
+				continue
+			}
+		}
+		c := data[index]
 		if c < 0x20 && !xmlSpace(c) {
 			return nil, fmt.Errorf("解析 XML 失败: 非法控制字符 0x%02x", c)
 		}
 		if c == 0xEF && index+2 < len(data) && data[index+1] == 0xBF && (data[index+2] == 0xBE || data[index+2] == 0xBF) {
 			return nil, fmt.Errorf("解析 XML 失败: %w（字节 %d）", errXMLCharacter, index)
 		}
+		index++
 	}
 	// lexer 会改写属性空白，并在尾部放置哨兵。只复制一次，属性值仍从
 	// 原始 data 取值，先合并 CRLF，再归一化属性空白，避免把 CRLF 变为两个空格。
@@ -39,11 +54,12 @@ func Parse(data []byte) (*etree.Document, error) {
 	copy(buffer, data)
 	in := parse.NewInputBytes(buffer[:len(data)])
 	lex := txml.NewLexer(in)
-	doc := etree.NewDocument()
+	doc := NewDocument()
+	var arena elementArena
 	parent := &doc.Element
 	open, rootSeen := false, false
 	depth := 0
-	fail := func(message string) (*etree.Document, error) {
+	fail := func(message string) (*Document, error) {
 		return nil, fmt.Errorf("解析 XML 失败（字节 %d）: %s", in.Offset(), message)
 	}
 	// 按文档驻留名称，只在新名称出现时检查 Unicode 名称规则。
@@ -92,7 +108,7 @@ func Parse(data []byte) (*etree.Document, error) {
 				return fail("无效的元素开始标签")
 			}
 			if depth == 1024 {
-				return nil, fmt.Errorf("解析 XML 失败: %w", etree.ErrMaxDepth)
+				return nil, fmt.Errorf("解析 XML 失败: %w", ErrMaxDepth)
 			}
 			if depth == 0 {
 				if rootSeen {
@@ -100,7 +116,8 @@ func Parse(data []byte) (*etree.Document, error) {
 				}
 				rootSeen = true
 			}
-			parent = parent.CreateElement(name)
+			space, tag := splitName(name)
+			parent = parent.createElement(&arena, space, tag)
 			depth++
 			open = true
 		case txml.AttributeToken:
@@ -178,6 +195,16 @@ func Parse(data []byte) (*etree.Document, error) {
 			return fail("意外的 XML 标记")
 		}
 	}
+}
+
+// hasZero 报告 64 位字中是否存在零字节。
+func hasZero(x uint64) uint64 {
+	return (x - 0x0101010101010101) &^ x & 0x8080808080808080
+}
+
+// hasLess 报告 64 位字中是否存在小于 n 的字节，n 不超过 128。
+func hasLess(x, n uint64) uint64 {
+	return (x - 0x0101010101010101*n) &^ x & 0x8080808080808080
 }
 
 func xmlSpace(c byte) bool {

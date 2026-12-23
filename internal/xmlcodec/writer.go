@@ -25,12 +25,13 @@ var errXMLCharacter = errors.New("XML 包含非法 UTF-8 或 XML 字符")
 // 属性必须在内容之前写入，内容之后的属性调用会被忽略。
 // 一个 Writer 不能被多个 goroutine 同时使用。
 type Writer struct {
-	buf       []byte
-	stack     []elementName
-	open      bool
-	dst       io.Writer
-	err       error
-	strictXML bool
+	buf                []byte
+	stack              []elementName
+	open               bool
+	dst                io.Writer
+	err                error
+	strictXML          bool
+	declarationPending bool
 }
 
 type elementName struct {
@@ -75,6 +76,7 @@ func Put(w *Writer) {
 	w.dst = nil
 	w.err = nil
 	w.strictXML = false
+	w.declarationPending = false
 	writerPool.Put(w)
 }
 
@@ -97,11 +99,12 @@ func (w *Writer) Reset() {
 	w.dst = nil
 	w.err = nil
 	w.strictXML = false
+	w.declarationPending = false
 	w.buf = w.buf[:0]
 	clear(w.stack)
 	w.stack = w.stack[:0]
 	w.open = false
-	w.buf = append(w.buf, `<?xml version="1.0" encoding="UTF-8"?>`...)
+	w.buf = append(w.buf, declarationText...)
 }
 
 // ResetTo 开始分块输出文档；写入过程中自动冲刷缓冲区，以 Finish 收尾并获取错误。
@@ -150,6 +153,12 @@ func (w *Writer) appendString(value string) {
 		w.buf = append(w.buf, value...)
 		return
 	}
+	w.appendStreaming(value)
+}
+
+// appendStreaming 分块写入并冲刷目标，用于分块输出模式。
+// 独立成函数后 appendString 的热路径足够小，可以被内联。
+func (w *Writer) appendStreaming(value string) {
 	for len(value) > 0 && w.err == nil {
 		w.maybeFlush()
 		n := min(len(value), streamBufferSize-len(w.buf))
@@ -179,17 +188,26 @@ func (w *Writer) startElement(name string, ofd bool) {
 }
 
 // startElementName 直接写入分开的前缀与本地名，避免树写回时拼接临时字符串。
+// 内存模式一次分支后直接追加，省去逐个片段的流式检查。
 func (w *Writer) startElementName(space, name string, declareOFD bool) {
 	if w.err != nil {
 		return
 	}
 	w.closeStart()
 	w.buf = append(w.buf, '<')
-	if space != "" {
-		w.appendString(space)
-		w.buf = append(w.buf, ':')
+	if w.dst == nil {
+		if space != "" {
+			w.buf = append(w.buf, space...)
+			w.buf = append(w.buf, ':')
+		}
+		w.buf = append(w.buf, name...)
+	} else {
+		if space != "" {
+			w.appendString(space)
+			w.buf = append(w.buf, ':')
+		}
+		w.appendString(name)
 	}
-	w.appendString(name)
 	if len(w.stack) == 0 && declareOFD {
 		w.buf = append(w.buf, ` xmlns:ofd="`...)
 		w.buf = append(w.buf, Namespace...)
@@ -307,8 +325,17 @@ func (w *Writer) startAttr(name string) {
 }
 
 func (w *Writer) startAttrName(space, name string) {
-	w.maybeFlush()
 	w.buf = append(w.buf, ' ')
+	if w.dst == nil {
+		if space != "" {
+			w.buf = append(w.buf, space...)
+			w.buf = append(w.buf, ':')
+		}
+		w.buf = append(w.buf, name...)
+		w.buf = append(w.buf, '=', '"')
+		return
+	}
+	w.maybeFlush()
 	if space != "" {
 		w.appendString(space)
 		w.buf = append(w.buf, ':')
@@ -500,6 +527,27 @@ func (w *Writer) Bytes() []byte {
 	return w.buf
 }
 
+// deferDeclaration 删除已写入的 XML 声明并改为延迟写出，
+// 由 emitDeclaration 在真正遇到声明节点时补上，避免写回前预扫描。
+func (w *Writer) deferDeclaration() {
+	if len(w.stack) == 0 && !w.open {
+		w.buf = w.buf[:0]
+	}
+	w.declarationPending = true
+}
+
+// emitDeclaration 写出延迟的 XML 声明；没有声明节点时不会写出。
+func (w *Writer) emitDeclaration() {
+	if !w.declarationPending {
+		return
+	}
+	w.declarationPending = false
+	w.buf = append(w.buf, declarationText...)
+}
+
+// declarationText 是统一使用的 UTF-8 XML 声明。
+const declarationText = `<?xml version="1.0" encoding="UTF-8"?>`
+
 func (w *Writer) closeElements() {
 	for len(w.stack) > 0 && w.err == nil {
 		w.EndElement()
@@ -532,7 +580,13 @@ func (w *Writer) appendEscaped(value string, textMode bool) {
 		}
 		w.maybeFlush()
 		plain := index
-		for index < len(value) && value[index] < utf8.RuneSelf && !escapeSeek[value[index]] {
+		// 一次检查 8 字节，减少逐字节分支；表已把多字节 UTF-8 字节标为停止。
+		for index+8 <= len(value) &&
+			escapeSeek[value[index]]|escapeSeek[value[index+1]]|escapeSeek[value[index+2]]|escapeSeek[value[index+3]]|
+				escapeSeek[value[index+4]]|escapeSeek[value[index+5]]|escapeSeek[value[index+6]]|escapeSeek[value[index+7]] == 0 {
+			index += 8
+		}
+		for index < len(value) && escapeSeek[value[index]] == 0 {
 			index++
 		}
 		w.appendString(value[plain:index])
@@ -631,12 +685,18 @@ func (w *Writer) invalidXMLCharacter() {
 	}
 }
 
-var escapeSeek = func() (table [256]bool) {
+// escapeSeek 标记需要转义处理的字节：控制字符、&<>" 以及多字节 UTF-8
+// 字节（需要单独校验）。值为 0 表示可以作为普通 ASCII 连续追加。
+var escapeSeek = func() [256]uint8 { //nolint:gochecknoglobals // 只读查找表，初始化后不再修改。
+	var table [256]uint8
 	for b := 0; b < 0x20; b++ {
-		table[b] = true
+		table[b] = 1
 	}
 	for _, b := range []byte("&<>\"") {
-		table[b] = true
+		table[b] = 1
+	}
+	for b := 0x80; b < 0x100; b++ {
+		table[b] = 1
 	}
 	return table
 }()

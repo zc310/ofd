@@ -8,7 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/internal/manifest"
 	"github.com/zc310/ofd/internal/models"
 	"github.com/zc310/ofd/internal/parser"
@@ -349,8 +350,8 @@ func (e *documentExporter) exportPageResources(index int, page *parser.Page, tar
 				return fmt.Errorf("读取页面资源 %q 失败: %w", location, err)
 			}
 		}
-		doc := etree.NewDocument()
-		if err := doc.ReadFromBytes(data); err != nil {
+		doc, err := xmlcodec.Parse(data)
+		if err != nil {
 			return fmt.Errorf("页面资源 %q XML 无效: %w", location, err)
 		}
 		root := doc.Root()
@@ -363,7 +364,7 @@ func (e *documentExporter) exportPageResources(index int, page *parser.Page, tar
 		if err != nil {
 			return fmt.Errorf("页面资源 %q 外部文件: %w", location, err)
 		}
-		serialized, err := doc.WriteToBytes()
+		serialized, err := xmlcodec.Marshal(doc)
 		if err != nil {
 			return fmt.Errorf("序列化页面资源 %q 失败: %w", location, err)
 		}
@@ -399,8 +400,8 @@ func (e *documentExporter) exportPublicResources(result *manifest.Manifest) erro
 		if err != nil {
 			return fmt.Errorf("读取公共资源 %q 失败: %w", location, err)
 		}
-		doc := etree.NewDocument()
-		if err := doc.ReadFromBytes(data); err != nil {
+		doc, err := xmlcodec.Parse(data)
+		if err != nil {
 			return fmt.Errorf("公共资源 %q XML 无效: %w", location, err)
 		}
 		root := doc.Root()
@@ -414,7 +415,7 @@ func (e *documentExporter) exportPublicResources(result *manifest.Manifest) erro
 		if err != nil {
 			return fmt.Errorf("公共资源 %q 外部文件: %w", location, err)
 		}
-		serialized, err := doc.WriteToBytes()
+		serialized, err := xmlcodec.Marshal(doc)
 		if err != nil {
 			return fmt.Errorf("序列化公共资源 %q 失败: %w", location, err)
 		}
@@ -435,12 +436,12 @@ type exportedResourceFile struct {
 	asset string
 }
 
-func (e *documentExporter) normalizeResourceXML(root *etree.Element) {
+func (e *documentExporter) normalizeResourceXML(root *xmlcodec.Element) {
 	if root == nil {
 		return
 	}
-	var walk func(*etree.Element)
-	walk = func(element *etree.Element) {
+	var walk func(*xmlcodec.Element)
+	walk = func(element *xmlcodec.Element) {
 		if strings.TrimPrefix(element.Tag, "ofd:") == "Font" {
 			if attribute := element.SelectAttr("CharSet"); attribute != nil && element.SelectAttr("Charset") == nil {
 				attribute.Key = "Charset"
@@ -468,7 +469,7 @@ func (e *documentExporter) normalizeResourceXML(root *etree.Element) {
 	walk(root)
 }
 
-func (e *documentExporter) exportResourceFiles(root *etree.Element, source spec.StLoc, resourceDir string) ([]exportedResourceFile, error) {
+func (e *documentExporter) exportResourceFiles(root *xmlcodec.Element, source spec.StLoc, resourceDir string) ([]exportedResourceFile, error) {
 	base := source.Dir()
 	baseLoc := root.SelectAttrValue("BaseLoc", ".")
 	if baseLoc == "" {

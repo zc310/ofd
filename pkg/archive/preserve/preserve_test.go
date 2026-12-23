@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/pkg/spec"
 )
@@ -16,13 +17,13 @@ const fixtureOf = "../../../testdata/"
 
 func countOFDElements(t *testing.T, input, local string) int {
 	t.Helper()
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(input); err != nil {
+	doc, err := xmlcodec.Parse([]byte(input))
+	if err != nil {
 		t.Fatal(err)
 	}
 	count := 0
-	var walk func(*etree.Element)
-	walk = func(element *etree.Element) {
+	var walk func(*xmlcodec.Element)
+	walk = func(element *xmlcodec.Element) {
 		if element.Tag == local && element.NamespaceURI() == spec.Namespace {
 			count++
 		}

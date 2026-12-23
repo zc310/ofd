@@ -8,14 +8,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/securexml"
 	"github.com/zc310/ofd/internal/xmlcodec"
 	"github.com/zc310/ofd/pkg/creator"
 )
 
-func child(element *etree.Element, name string) *etree.Element {
+func child(element *xmlcodec.Element, name string) *xmlcodec.Element {
 	if element != nil {
 		for _, candidate := range element.ChildElements() {
 			if candidate.Tag == name && candidate.NamespaceURI() == xmlcodec.Namespace {
@@ -26,8 +25,8 @@ func child(element *etree.Element, name string) *etree.Element {
 	return nil
 }
 
-func children(element *etree.Element, name string) []*etree.Element {
-	var result []*etree.Element
+func children(element *xmlcodec.Element, name string) []*xmlcodec.Element {
+	var result []*xmlcodec.Element
 	if element != nil {
 		for _, candidate := range element.ChildElements() {
 			if candidate.Tag == name && candidate.NamespaceURI() == xmlcodec.Namespace {
@@ -38,14 +37,14 @@ func children(element *etree.Element, name string) []*etree.Element {
 	return result
 }
 
-func text(element *etree.Element, name string) string {
+func text(element *xmlcodec.Element, name string) string {
 	if value := child(element, name); value != nil {
 		return strings.TrimSpace(value.Text())
 	}
 	return ""
 }
 
-func remove(element *etree.Element, name string) bool {
+func remove(element *xmlcodec.Element, name string) bool {
 	removed := false
 	for _, value := range children(element, name) {
 		element.RemoveChild(value)
@@ -74,7 +73,7 @@ func numeric(value string) (uint64, error) {
 	return id, nil
 }
 
-func (s *Session) readXML(name, root string) (*etree.Document, error) {
+func (s *Session) readXML(name, root string) (*xmlcodec.Document, error) {
 	if cached := s.xml[name]; cached != nil {
 		if cached.Root().Tag != root {
 			return nil, invalid("%s 的 XML 类型冲突", name)
@@ -180,7 +179,7 @@ func (s *Session) prepare(ctx context.Context, part Part) (Report, map[string][]
 	return report, overrides, nil
 }
 
-func setSourceData(info *etree.Element, name, value string) {
+func setSourceData(info *xmlcodec.Element, name, value string) {
 	list := child(info, "CustomDatas")
 	qualified := func(tag string) string {
 		if info.Space != "" {
@@ -202,7 +201,7 @@ func setSourceData(info *etree.Element, name, value string) {
 	node.SetText(value)
 }
 
-func (s *Session) signatureFiles(body *etree.Element) ([]string, error) {
+func (s *Session) signatureFiles(body *xmlcodec.Element) ([]string, error) {
 	location := text(body, "Signatures")
 	if location == "" {
 		return nil, nil
@@ -227,7 +226,7 @@ func (s *Session) signatureFiles(body *etree.Element) ([]string, error) {
 }
 
 // 完整文档体的签名只允许继续引用分卷自身的文件；保护主入口时还必须逐字节相等。
-func (s *Session) checkSignatures(ctx context.Context, root *etree.Document, files []string, overrides map[string][]byte) error {
+func (s *Session) checkSignatures(ctx context.Context, root *xmlcodec.Document, files []string, overrides map[string][]byte) error {
 	unsigned := root.Copy()
 	for _, body := range children(unsigned.Root(), "DocBody") {
 		remove(body, "Signatures")
@@ -347,7 +346,7 @@ func (s *Session) selectPages(ctx context.Context, doc document, selected []int,
 			}
 		}
 	}
-	clean := func(value *etree.Element) error {
+	clean := func(value *xmlcodec.Element) error {
 		return cleanNavigation(value, ids, bookmarks, s.options.KeepAttachments)
 	}
 	if err := clean(root); err != nil {
@@ -433,7 +432,7 @@ func (s *Session) selectPages(ctx context.Context, doc document, selected []int,
 	return work.put(doc.path, tree)
 }
 
-func destAttr(element *etree.Element, name string) string {
+func destAttr(element *xmlcodec.Element, name string) string {
 	if element == nil {
 		return ""
 	}
@@ -441,7 +440,7 @@ func destAttr(element *etree.Element, name string) string {
 }
 
 // 保持页面 ID，因此跳转只需清理分卷外目标；坐标、缩放和对象 CTM 均无需重写。
-func cleanNavigation(element *etree.Element, pages map[uint64]bool, bookmarks map[string]bool, attachments bool) error {
+func cleanNavigation(element *xmlcodec.Element, pages map[uint64]bool, bookmarks map[string]bool, attachments bool) error {
 	for _, value := range element.ChildElements() {
 		if value.NamespaceURI() != xmlcodec.Namespace {
 			continue

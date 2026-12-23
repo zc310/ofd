@@ -5,18 +5,29 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/spec"
 )
 
+// attrNamespace 沿祖先链解析前缀绑定，等价于已删除的 Attr.NamespaceURI。
+func attrNamespace(element *xmlcodec.Element, prefix string) string {
+	for node := element; node != nil; node = node.Parent() {
+		if value := node.SelectAttrValue("xmlns:"+prefix, ""); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func assertOFDElementsPrefixed(t *testing.T, data string) {
 	t.Helper()
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(data); err != nil {
+	doc, err := xmlcodec.Parse([]byte(data))
+	if err != nil {
 		t.Fatal(err)
 	}
-	walkElements(doc.Root(), func(element *etree.Element) {
+	walkElements(doc.Root(), func(element *xmlcodec.Element) {
 		if element.NamespaceURI() == spec.Namespace && element.Space != "ofd" {
 			t.Errorf("OFD 元素 %s 缺少 ofd: 前缀", element.FullTag())
 		}
@@ -47,21 +58,21 @@ func TestRemappedResourceXMLUsesOFDPrefix(t *testing.T) {
 }
 
 func TestClonedBodyPreservesExtensionNamespaces(t *testing.T) {
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(`<OFD xmlns="http://www.ofdspec.org/2016" xmlns:ext="urn:example"><DocBody><DocInfo><CustomDatas><CustomData Name="x">before<ext:Value ext:flag="yes">value</ext:Value>after</CustomData></CustomDatas></DocInfo><DocRoot>Doc_0/Document.xml</DocRoot></DocBody></OFD>`); err != nil {
-		t.Fatal(err)
-	}
-	body := cloneElement(directChild(doc.Root(), "DocBody"))
-	data, err := buildRootXML([]*etree.Element{body}, rootAttrs{version: "1.0", docType: "OFD"})
+	doc, err := xmlcodec.Parse([]byte(`<OFD xmlns="http://www.ofdspec.org/2016" xmlns:ext="urn:example"><DocBody><DocInfo><CustomDatas><CustomData Name="x">before<ext:Value ext:flag="yes">value</ext:Value>after</CustomData></CustomDatas></DocInfo><DocRoot>Doc_0/Document.xml</DocRoot></DocBody></OFD>`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := doc.ReadFromBytes(data); err != nil {
+	body := cloneElement(directChild(doc.Root(), "DocBody"))
+	data, err := buildRootXML([]*xmlcodec.Element{body}, rootAttrs{version: "1.0", docType: "OFD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc, err = xmlcodec.Parse(data); err != nil {
 		t.Fatal(err)
 	}
 	assertOFDElementsPrefixed(t, string(data))
-	var extension *etree.Element
-	walkElements(doc.Root(), func(e *etree.Element) {
+	var extension *xmlcodec.Element
+	walkElements(doc.Root(), func(e *xmlcodec.Element) {
 		if e.Tag == "Value" {
 			extension = e
 		}
@@ -69,12 +80,12 @@ func TestClonedBodyPreservesExtensionNamespaces(t *testing.T) {
 	if extension == nil || extension.Space != "ext" || extension.NamespaceURI() != "urn:example" || extension.SelectAttrValue("ext:flag", "") != "yes" {
 		t.Fatalf("扩展命名空间丢失: %+v", extension)
 	}
-	xml, err := doc.WriteToString()
+	output, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(xml, ">before<ext:Value") || !strings.Contains(xml, "</ext:Value>after</ofd:CustomData>") {
-		t.Fatalf("混合文本丢失: %s", xml)
+	if !strings.Contains(string(output), ">before<ext:Value") || !strings.Contains(string(output), "</ext:Value>after</ofd:CustomData>") {
+		t.Fatalf("混合文本丢失: %s", output)
 	}
 }
 
@@ -82,23 +93,22 @@ func TestMergeXMLSerializationPreservesForeignOFDBindings(t *testing.T) {
 	const input = `<q:OFD xmlns:q="http://www.ofdspec.org/2016" xmlns:ofd="urn:foreign" ofd:flag="root"><q:DocBody ofd:flag="body"><q:DocRoot>Doc_0/Document.xml</q:DocRoot><ofd:Metadata ofd:flag="extension"/></q:DocBody></q:OFD>`
 	for _, operation := range []string{"marshal", "clone"} {
 		t.Run(operation, func(t *testing.T) {
-			doc := etree.NewDocument()
-			if err := doc.ReadFromString(input); err != nil {
+			doc, err := xmlcodec.Parse([]byte(input))
+			if err != nil {
 				t.Fatal(err)
 			}
 			var data []byte
-			var err error
 			if operation == "marshal" {
 				data, err = marshalOFDXML(doc)
 			} else {
 				body := cloneElement(doc.Root().FindElement("./DocBody"))
-				data, err = buildRootXML([]*etree.Element{body}, rootAttrs{})
+				data, err = buildRootXML([]*xmlcodec.Element{body}, rootAttrs{})
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			parsed := etree.NewDocument()
-			if err := parsed.ReadFromBytes(data); err != nil {
+			parsed, err := xmlcodec.Parse(data)
+			if err != nil {
 				t.Fatal(err)
 			}
 			body := parsed.Root().FindElement("./DocBody")
@@ -107,12 +117,12 @@ func TestMergeXMLSerializationPreservesForeignOFDBindings(t *testing.T) {
 			}
 			flag := body.SelectAttr("ofd:flag")
 			metadata := body.FindElement("./Metadata")
-			if flag == nil || flag.NamespaceURI() != "urn:foreign" || metadata == nil || metadata.NamespaceURI() != "urn:foreign" {
+			if flag == nil || attrNamespace(body, "ofd") != "urn:foreign" || metadata == nil || metadata.NamespaceURI() != "urn:foreign" {
 				t.Fatalf("外部 ofd 绑定被预处理覆盖: %s", data)
 			}
 			if operation == "marshal" {
 				flag := parsed.Root().SelectAttr("ofd:flag")
-				if flag == nil || flag.NamespaceURI() != "urn:foreign" {
+				if flag == nil || attrNamespace(parsed.Root(), "ofd") != "urn:foreign" {
 					t.Fatalf("根元素属性的命名空间改变: %s", data)
 				}
 			}
@@ -123,8 +133,8 @@ func TestMergeXMLSerializationPreservesForeignOFDBindings(t *testing.T) {
 func TestMergeXMLSerializationPreservesExplicitEmptyNamespace(t *testing.T) {
 	const input = `<ofd:Res xmlns:ofd="http://www.ofdspec.org/2016" xmlns:ext="urn:extension"><ofd:Fonts/><ext:Data xmlns=""><Value><Child/></Value></ext:Data></ofd:Res>`
 	for _, clone := range []bool{false, true} {
-		doc := etree.NewDocument()
-		if err := doc.ReadFromString(input); err != nil {
+		doc, err := xmlcodec.Parse([]byte(input))
+		if err != nil {
 			t.Fatal(err)
 		}
 		if clone {
@@ -134,8 +144,8 @@ func TestMergeXMLSerializationPreservesExplicitEmptyNamespace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		parsed := etree.NewDocument()
-		if err := parsed.ReadFromBytes(data); err != nil {
+		parsed, err := xmlcodec.Parse(data)
+		if err != nil {
 			t.Fatal(err)
 		}
 		value := parsed.Root().FindElement("./Data/Value")

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
 )
 
 // normalizeStampID 把签名 ID 规范化为合法的 xs:ID（不能以数字开头）。
@@ -281,8 +281,8 @@ func documentPages(docDir string, entries []entry) ([]pageGeometry, error) {
 		if item.name != documentFile {
 			continue
 		}
-		document := etree.NewDocument()
-		if err := document.ReadFromBytes(item.data); err != nil {
+		document, err := xmlcodec.Parse(item.data)
+		if err != nil {
 			return nil, fmt.Errorf("解析 %s 失败: %w", documentFile, err)
 		}
 		root := document.Root()
@@ -309,8 +309,8 @@ func documentPages(docDir string, entries []entry) ([]pageGeometry, error) {
 					if content.name != pageFile {
 						continue
 					}
-					pageDocument := etree.NewDocument()
-					if err := pageDocument.ReadFromBytes(content.data); err != nil {
+					pageDocument, err := xmlcodec.Parse(content.data)
+					if err != nil {
 						return nil, fmt.Errorf("解析 %s 失败: %w", pageFile, err)
 					}
 					if area := findDescendant(pageDocument.Root(), "Area"); area != nil {
@@ -335,11 +335,11 @@ func resolvePageEntryPath(docDir, baseLoc string) string {
 	return path.Join(docDir, baseLoc)
 }
 
-func findDescendants(element *etree.Element, local string) []*etree.Element {
+func findDescendants(element *xmlcodec.Element, local string) []*xmlcodec.Element {
 	if element == nil {
 		return nil
 	}
-	var result []*etree.Element
+	var result []*xmlcodec.Element
 	for _, child := range element.ChildElements() {
 		if localName(child) == local {
 			result = append(result, child)
@@ -366,8 +366,8 @@ func firstPageGeometry(docDir string, entries []entry) (float64, float64, string
 		if item.name != documentFile {
 			continue
 		}
-		document := etree.NewDocument()
-		if err := document.ReadFromBytes(item.data); err != nil {
+		document, err := xmlcodec.Parse(item.data)
+		if err != nil {
 			return 0, 0, "", fmt.Errorf("解析 %s 失败: %w", documentFile, err)
 		}
 		root := document.Root()
@@ -385,14 +385,14 @@ func firstPageGeometry(docDir string, entries []entry) (float64, float64, string
 }
 
 // pageArea 解析 PhysicalBox/PageArea，返回宽高；解析失败时返回默认 A4 尺寸。
-func pageArea(area *etree.Element) (float64, float64) {
+func pageArea(area *xmlcodec.Element) (float64, float64) {
 	if width, height, ok := parsePageArea(area); ok {
 		return width, height
 	}
 	return 210, 297
 }
 
-func parsePageArea(area *etree.Element) (float64, float64, bool) {
+func parsePageArea(area *xmlcodec.Element) (float64, float64, bool) {
 	for _, name := range []string{"PhysicalBox", "PageArea"} {
 		box := firstElement(area, name)
 		if box == nil {
@@ -443,7 +443,7 @@ func defaultStampBoundary(width, height float64) string {
 	return fmt.Sprintf("%g %g %g %g", x, y, size, size)
 }
 
-func firstElement(element *etree.Element, local string) *etree.Element {
+func firstElement(element *xmlcodec.Element, local string) *xmlcodec.Element {
 	if element == nil {
 		return nil
 	}
@@ -456,7 +456,7 @@ func firstElement(element *etree.Element, local string) *etree.Element {
 }
 
 // findDescendant 按文档顺序深度优先查找第一个指定本地名的后代元素。
-func findDescendant(element *etree.Element, local string) *etree.Element {
+func findDescendant(element *xmlcodec.Element, local string) *xmlcodec.Element {
 	if element == nil {
 		return nil
 	}

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/container/entrywriter"
 	"github.com/zc310/ofd/internal/manifest"
 	"github.com/zc310/ofd/internal/manifest/export"
@@ -1113,7 +1112,7 @@ func remapResXML(data []byte, prefix string, remap *resourceRemap, ids *idRemap)
 		return data, nil
 	}
 	// 第一遍：登记 ID 定义与字体/绘制参数名称。
-	walkElements(root, func(element *etree.Element) {
+	walkElements(root, func(element *xmlcodec.Element) {
 		if attr := element.SelectAttr("ID"); attr != nil {
 			if old, err := strconv.ParseUint(strings.TrimSpace(attr.Value), 10, 64); err == nil && old > 0 {
 				if _, exists := remap.ids[old]; !exists {
@@ -1139,7 +1138,7 @@ func remapResXML(data []byte, prefix string, remap *resourceRemap, ids *idRemap)
 		}
 	})
 	// 第二遍：应用重编号与重命名。
-	walkElements(root, func(element *etree.Element) {
+	walkElements(root, func(element *xmlcodec.Element) {
 		if attr := element.SelectAttr("ID"); attr != nil {
 			if old, err := strconv.ParseUint(strings.TrimSpace(attr.Value), 10, 64); err == nil {
 				if value, ok := remap.ids[old]; ok {

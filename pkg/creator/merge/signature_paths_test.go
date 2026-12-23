@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/pkg/creator"
@@ -69,11 +70,11 @@ func TestSignaturePreserveAllowsUnchangedProtectedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pkg.Close()
-	root := etree.NewDocument()
-	if err := root.ReadFromString(readEntry(t, pkg, "OFD.xml")); err != nil {
+	root, err := xmlcodec.Parse([]byte(readEntry(t, pkg, "OFD.xml")))
+	if err != nil {
 		t.Fatal(err)
 	}
-	canonical, err := buildRootXML([]*etree.Element{cloneElement(directChild(root.Root(), "DocBody"))}, readRootAttrs(root.Root()))
+	canonical, err := buildRootXML([]*xmlcodec.Element{cloneElement(directChild(root.Root(), "DocBody"))}, readRootAttrs(root.Root()))
 	if err != nil {
 		t.Fatal(err)
 	}

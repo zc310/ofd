@@ -5,7 +5,6 @@ import (
 	"path"
 	"strings"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/models"
 	"github.com/zc310/ofd/internal/parser"
@@ -23,7 +22,7 @@ const (
 
 // readSignatureEntries 按 GB/T 33190—2016 §18.1、§18.2 表 66、67 发现
 // 签名的实际文件。清单可与正文共用目录，不能把它的父目录视为签名专属目录。
-func readSignatureEntries(pkg *container.Package, body *etree.Element, maxBytes int64) (map[string]signatureEntryKind, error) {
+func readSignatureEntries(pkg *container.Package, body *xmlcodec.Element, maxBytes int64) (map[string]signatureEntryKind, error) {
 	location := strings.TrimSpace(directChildText(body, "Signatures"))
 	if location == "" {
 		return nil, nil
@@ -50,7 +49,7 @@ func readSignatureEntries(pkg *container.Package, body *etree.Element, maxBytes 
 			return nil, err
 		}
 		entries[name] = signatureDocument
-		walkElements(signature, func(element *etree.Element) {
+		walkElements(signature, func(element *xmlcodec.Element) {
 			if err != nil {
 				return
 			}
@@ -89,7 +88,7 @@ func resolveSignaturePath(base, value string) (string, error) {
 	return name, nil
 }
 
-func readSignatureRoot(pkg *container.Package, name, tag string, maxBytes int64) (*etree.Element, error) {
+func readSignatureRoot(pkg *container.Package, name, tag string, maxBytes int64) (*xmlcodec.Element, error) {
 	data, err := pkg.ReadLimit(name, maxBytes)
 	if err != nil {
 		return nil, fmt.Errorf("读取签名文件 %s 失败: %w", name, err)
@@ -137,7 +136,7 @@ func validatePreservedSignatures(state *mergeState, pkg *container.Package, inpu
 		if !ok {
 			return fmt.Errorf("%s 的签名 %s 将被丢弃，preserve 模式无法保留", input, name)
 		}
-		walkElements(root, func(element *etree.Element) {
+		walkElements(root, func(element *xmlcodec.Element) {
 			if err != nil || localName(element) != "Reference" {
 				return
 			}

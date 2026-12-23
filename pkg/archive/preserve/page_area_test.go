@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
 )
 
 func pageAreaFiles(areas ...string) map[string]string {
@@ -36,8 +36,8 @@ func TestPageAreaCountsInheritedSettingsAndPreservesSizes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			files := pageAreaFiles(tc.areas...)
 			_, after := appliedChangesBytes(t, buildOFD(t, files), Options{DocType: "OFD-A"})
-			doc := etree.NewDocument()
-			if err := doc.ReadFromString(after["Doc_0/Document.xml"]); err != nil {
+			doc, err := xmlcodec.Parse([]byte(after["Doc_0/Document.xml"]))
+			if err != nil {
 				t.Fatal(err)
 			}
 			common := findChild(doc.Root(), "CommonData")
@@ -46,8 +46,8 @@ func TestPageAreaCountsInheritedSettingsAndPreservesSizes(t *testing.T) {
 				t.Fatalf("默认尺寸 %q，期望 %q", got, tc.defaultBox)
 			}
 			for i, original := range tc.areas {
-				page := etree.NewDocument()
-				if err := page.ReadFromString(after[fmt.Sprintf("Doc_0/Pages/Page_%d/Content.xml", i)]); err != nil {
+				page, err := xmlcodec.Parse([]byte(after[fmt.Sprintf("Doc_0/Pages/Page_%d/Content.xml", i)]))
+				if err != nil {
 					t.Fatal(err)
 				}
 				area := findChild(page.Root(), "Area")
@@ -83,16 +83,16 @@ func TestPageAreaMovePreservesInheritedNamespaces(t *testing.T) {
 				files[name] = xmlPrefix(t, files[name], prefixes[1])
 			}
 			_, after := appliedChangesBytes(t, buildOFD(t, files), Options{DocType: "OFD-A"})
-			doc := etree.NewDocument()
-			if err := doc.ReadFromString(after["Doc_0/Document.xml"]); err != nil {
+			doc, err := xmlcodec.Parse([]byte(after["Doc_0/Document.xml"]))
+			if err != nil {
 				t.Fatal(err)
 			}
 			common := findChild(doc.Root(), "CommonData")
 			if common == nil || findChild(common, "PageArea") == nil {
 				t.Fatalf("跨文件提升后的 PageArea 命名空间丢失: %s", after["Doc_0/Document.xml"])
 			}
-			page := etree.NewDocument()
-			if err := page.ReadFromString(after["Doc_0/Pages/Page_0/Content.xml"]); err != nil {
+			page, err := xmlcodec.Parse([]byte(after["Doc_0/Pages/Page_0/Content.xml"]))
+			if err != nil {
 				t.Fatal(err)
 			}
 			area := findChild(page.Root(), "Area")
@@ -105,12 +105,12 @@ func TestPageAreaMovePreservesInheritedNamespaces(t *testing.T) {
 
 func xmlPrefix(t *testing.T, input, prefix string) string {
 	t.Helper()
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(input); err != nil {
+	doc, err := xmlcodec.Parse([]byte(input))
+	if err != nil {
 		t.Fatal(err)
 	}
-	var walk func(*etree.Element)
-	walk = func(element *etree.Element) {
+	var walk func(*xmlcodec.Element)
+	walk = func(element *xmlcodec.Element) {
 		element.Space = prefix
 		for _, child := range element.ChildElements() {
 			walk(child)
@@ -123,19 +123,19 @@ func xmlPrefix(t *testing.T, input, prefix string) string {
 		declaration += ":" + prefix
 	}
 	doc.Root().CreateAttr(declaration, "http://www.ofdspec.org/2016")
-	data, err := doc.WriteToString()
+	data, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data
+	return string(data)
 }
 
 func TestPageAreaFrequencyCountsRepeatedPageReferences(t *testing.T) {
 	files := pageAreaFiles(`<Area><PhysicalBox>0 0 200 200</PhysicalBox></Area>`, "")
 	files["Doc_0/Document.xml"] = strings.Replace(files["Doc_0/Document.xml"], "</Pages>", `<Page ID="3" BaseLoc="Pages/Page_1/Content.xml"/></Pages>`, 1)
 	_, after := appliedChangesBytes(t, buildOFD(t, files), Options{DocType: "OFD-A"})
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(after["Doc_0/Document.xml"]); err != nil {
+	doc, err := xmlcodec.Parse([]byte(after["Doc_0/Document.xml"]))
+	if err != nil {
 		t.Fatal(err)
 	}
 	area := findChild(findChild(doc.Root(), "CommonData"), "PageArea")

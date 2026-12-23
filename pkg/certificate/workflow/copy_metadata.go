@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
 )
 
 func copyField(name string) string {
@@ -73,7 +73,7 @@ func (s *snapshot) setCopyMetadata(m CopyMetadata) {
 		{"certificateCopyCause", m.Cause},
 		{"certificateCopyExpiringTime", m.ExpiringDate},
 	} {
-		node := etree.NewElement("CustomData")
+		node := xmlcodec.NewElement("CustomData")
 		node.Space = s.custom.Space
 		node.CreateAttr("Name", field[0])
 		node.SetText(field[1])

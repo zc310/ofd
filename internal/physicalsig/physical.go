@@ -11,7 +11,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/knroy/go-xml/v2/xdm"
 	"github.com/knroy/go-xml/v2/xsd"
 	"github.com/zc310/ofd/internal/container"
@@ -308,8 +309,8 @@ func LogicalPackage(ctx context.Context, logical *container.Package, graph *Grap
 			return nil, fmt.Errorf("%w: 解密覆盖了物理签名元数据 %s", crypt.ErrProtectedContent, name)
 		}
 	}
-	doc := etree.NewDocument()
-	if err := doc.ReadFromBytes(data); err != nil {
+	doc, err := xmlcodec.Parse(data)
+	if err != nil {
 		return nil, err
 	}
 	for _, body := range doc.Root().ChildElements() {
@@ -322,7 +323,7 @@ func LogicalPackage(ctx context.Context, logical *container.Package, graph *Grap
 			}
 		}
 	}
-	projected, err := doc.WriteToBytes()
+	projected, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,6 @@ import (
 	"path"
 	"strings"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/container"
 	protocol "github.com/zc310/ofd/internal/crypt"
 	"github.com/zc310/ofd/internal/physicalsig"
@@ -30,9 +29,9 @@ type signatureRecord struct {
 
 type snapshot struct {
 	pkg        *container.Package
-	root       *etree.Document
-	body       *etree.Element
-	custom     *etree.Element
+	root       *xmlcodec.Document
+	body       *xmlcodec.Element
+	custom     *xmlcodec.Element
 	metadata   certificate.Metadata
 	docRoot    string
 	listName   string
@@ -185,8 +184,8 @@ func readExact(pkg *container.Package, name string, limit int64) ([]byte, error)
 	return pkg.ReadLimit(name, limit)
 }
 
-func children(parent *etree.Element, name string) []*etree.Element {
-	var result []*etree.Element
+func children(parent *xmlcodec.Element, name string) []*xmlcodec.Element {
+	var result []*xmlcodec.Element
 	for _, node := range parent.ChildElements() {
 		if node.Tag == name && node.NamespaceURI() == spec.Namespace {
 			result = append(result, node)

@@ -13,7 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/spec"
 )
@@ -278,8 +279,8 @@ func injectPageContent(t *testing.T, data []byte, snippet string) []byte {
 // injectProfileXML 按局部名称定位元素，测试片段仍属于 OFD 命名空间。
 func injectProfileXML(t *testing.T, data []byte, name, target, snippet string) []byte {
 	t.Helper()
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(readArchiveEntry(t, data, name)); err != nil {
+	doc, err := xmlcodec.Parse([]byte(readArchiveEntry(t, data, name)))
+	if err != nil {
 		t.Fatal(err)
 	}
 	root := doc.Root()
@@ -293,8 +294,8 @@ func injectProfileXML(t *testing.T, data []byte, name, target, snippet string) [
 	if parent == nil {
 		t.Fatalf("%s 缺少 %s 元素，无法注入", name, target)
 	}
-	fragment := etree.NewDocument()
-	if err := fragment.ReadFromString("<Fragment>" + snippet + "</Fragment>"); err != nil {
+	fragment, err := xmlcodec.Parse([]byte("<Fragment>" + snippet + "</Fragment>"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	for _, element := range fragment.Root().ChildElements() {
@@ -302,11 +303,11 @@ func injectProfileXML(t *testing.T, data []byte, name, target, snippet string) [
 		child.CreateAttr("xmlns", spec.Namespace)
 		parent.AddChild(child)
 	}
-	updated, err := doc.WriteToString()
+	updated, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return replaceArchiveEntry(t, data, archiveProfileEntry{name: name, content: updated})
+	return replaceArchiveEntry(t, data, archiveProfileEntry{name: name, content: string(updated)})
 }
 
 func readArchiveEntry(t *testing.T, data []byte, name string) string {

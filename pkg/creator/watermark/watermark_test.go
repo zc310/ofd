@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/replace"
@@ -56,27 +57,34 @@ func readEntry(t *testing.T, pkg *container.Package, name string) []byte {
 	return data
 }
 
-func parseXML(t *testing.T, data []byte) *etree.Document {
+func parseXML(t *testing.T, data []byte) *xmlcodec.Document {
 	t.Helper()
-	doc := etree.NewDocument()
-	if err := doc.ReadFromBytes(data); err != nil {
+	doc, err := xmlcodec.Parse(data)
+	if err != nil {
 		t.Fatalf("解析 XML 失败: %v", err)
 	}
 	return doc
 }
 
-func attr(el *etree.Element, name string) string {
+// parseFragment 解析没有单一根元素的外观片段，返回临时容器文档。
+func parseFragment(t *testing.T, data []byte) *xmlcodec.Document {
+	t.Helper()
+	wrapped := append(append([]byte("<Wrapper>"), data...), []byte("</Wrapper>")...)
+	return parseXML(t, wrapped)
+}
+
+func attr(el *xmlcodec.Element, name string) string {
 	return el.SelectAttrValue(name, "")
 }
 
 // findWatermarks 返回页面注解文件中 Type="Watermark" 的 Annot 元素。
-func findWatermarks(t *testing.T, data []byte) []*etree.Element {
+func findWatermarks(t *testing.T, data []byte) []*xmlcodec.Element {
 	t.Helper()
 	root := parseXML(t, data).Root()
 	if root == nil {
 		return nil
 	}
-	var annots []*etree.Element
+	var annots []*xmlcodec.Element
 	for _, child := range root.ChildElements() {
 		if child.Tag == "Annot" && attr(child, "Type") == spec.AnnotationTypeWatermark {
 			annots = append(annots, child)
@@ -85,7 +93,7 @@ func findWatermarks(t *testing.T, data []byte) []*etree.Element {
 	return annots
 }
 
-func findAnnotationsElement(root *etree.Element) *etree.Element {
+func findAnnotationsElement(root *xmlcodec.Element) *xmlcodec.Element {
 	for _, child := range root.ChildElements() {
 		if child.Tag == "Annotations" {
 			return child
@@ -248,7 +256,7 @@ func TestReplaceWatermarkPreservesIDAndOtherAnnots(t *testing.T) {
 	}
 	result := openPackage(t, buffer.Bytes())
 	root := parseXML(t, readEntry(t, result, "Doc_0/Annotations/Page_1.xml")).Root()
-	var annots, stamps []*etree.Element
+	var annots, stamps []*xmlcodec.Element
 	for _, child := range root.ChildElements() {
 		switch attr(child, "Type") {
 		case "Watermark":
@@ -298,7 +306,7 @@ func TestRemoveWatermarkKeepsOtherAnnots(t *testing.T) {
 	}
 	result := openPackage(t, buffer.Bytes())
 	root := parseXML(t, readEntry(t, result, "Doc_0/Annotations/Page_1.xml")).Root()
-	var annots, stamps []*etree.Element
+	var annots, stamps []*xmlcodec.Element
 	for _, child := range root.ChildElements() {
 		switch attr(child, "Type") {
 		case "Watermark":
@@ -694,8 +702,8 @@ func TestImageAppearance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImageAppearance 失败: %v", err)
 	}
-	tileDoc := parseXML(t, tile)
-	tileBoxes := tileDoc.ChildElements()
+	tileDoc := parseFragment(t, tile)
+	tileBoxes := tileDoc.Root().ChildElements()
 	if len(tileBoxes) < 4 {
 		t.Fatalf("图片平铺应生成多个 ImageObject, 得到 %d", len(tileBoxes))
 	}
@@ -721,8 +729,8 @@ func TestImageAppearance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImageAppearance center 失败: %v", err)
 	}
-	centerDoc := parseXML(t, center)
-	centerBoxes := centerDoc.ChildElements()
+	centerDoc := parseFragment(t, center)
+	centerBoxes := centerDoc.Root().ChildElements()
 	if len(centerBoxes) != 1 {
 		t.Fatalf("图片居中应生成单个 ImageObject, 得到 %d", len(centerBoxes))
 	}
@@ -909,7 +917,7 @@ func TestAddExplicitIDConflictsAcrossPages(t *testing.T) {
 		mediaIDs: make(map[uint64]bool),
 	}
 	for page := uint64(1); page <= 2; page++ {
-		doc := etree.NewDocument()
+		doc := xmlcodec.NewDocument()
 		root := doc.CreateElement("PageAnnot")
 		tree := &pageTree{doc: doc, root: root}
 		_, err := engine.applyPage(index, tree, Watermark{ID: id}, actionAdd, nil)
@@ -1162,7 +1170,7 @@ func documentWithWatermarkPermission(t *testing.T, data []byte, allowed bool) []
 		watermarkEl = perm.CreateElement("Watermark")
 	}
 	watermarkEl.SetText(strconv.FormatBool(allowed))
-	updated, err := doc.WriteToBytes()
+	updated, err := xmlcodec.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1175,7 +1183,7 @@ func documentWithWatermarkPermission(t *testing.T, data []byte, allowed bool) []
 	return buffer.Bytes()
 }
 
-func findElement(parent *etree.Element, tag string) *etree.Element {
+func findElement(parent *xmlcodec.Element, tag string) *xmlcodec.Element {
 	for _, child := range parent.ChildElements() {
 		if child.Tag == tag {
 			return child

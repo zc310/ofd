@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/xmlcodec"
 	"github.com/zc310/ofd/pkg/creator"
@@ -138,7 +137,7 @@ type step struct {
 	// kind 是该条款作用的文件类型。
 	kind fileKind
 	// apply 在文档根节点上执行改动，返回改动的节点数。
-	apply func(root *etree.Element) int
+	apply func(root *xmlcodec.Element) int
 }
 
 // steps 返回当前 DocType 下应当执行的全部转换动作。
@@ -167,9 +166,9 @@ func steps(docType string) []step {
 
 // removeChild 返回一个删除指定子元素的步骤。只删 OFD 命名空间下的元素：外来
 // 命名空间里的同名标签不受本标准约束，也不属于本工具的改动范围。
-func removeChild(local string) func(*etree.Element) int {
-	return func(root *etree.Element) int {
-		var removed []*etree.Element
+func removeChild(local string) func(*xmlcodec.Element) int {
+	return func(root *xmlcodec.Element) int {
+		var removed []*xmlcodec.Element
 		for _, el := range root.ChildElements() {
 			if el.Tag == local && el.NamespaceURI() == spec.Namespace {
 				removed = append(removed, el)
@@ -185,7 +184,7 @@ func removeChild(local string) func(*etree.Element) int {
 // hasGotoChild 判断动作是否为文档内跳转。OFD 的动作是「多种选择项之一」，
 // CT_Action 没有 Type 属性，Goto 子元素存在即视为文档内跳转——与
 // pkg/validator 的 hasGotoChild 同一判定。
-func hasGotoChild(action *etree.Element) bool {
+func hasGotoChild(action *xmlcodec.Element) bool {
 	for _, child := range action.ChildElements() {
 		if child.Tag == "Goto" && child.NamespaceURI() == spec.Namespace {
 			return true
@@ -198,8 +197,8 @@ func hasGotoChild(action *etree.Element) bool {
 //
 // XSD 里 Actions 的子元素 Action 没有 minOccurs（默认 1），因此动作删光后
 // 必须连 Actions 容器一起删，否则留下空的 <Actions/> 会让输出通不过 XSD 校验。
-func removeNonGotoActions(scope actionScope) func(*etree.Element) int {
-	return func(root *etree.Element) int {
+func removeNonGotoActions(scope actionScope) func(*xmlcodec.Element) int {
+	return func(root *xmlcodec.Element) int {
 		switch scope {
 		case scopeDocument, scopePage:
 			// 只看根节点的直接子元素。不能递归：Document.xml 里大纲节点内的
@@ -207,8 +206,8 @@ func removeNonGotoActions(scope actionScope) func(*etree.Element) int {
 			return pruneActions(root)
 		case scopeOutline:
 			total := 0
-			var walk func(node *etree.Element)
-			walk = func(node *etree.Element) {
+			var walk func(node *xmlcodec.Element)
+			walk = func(node *xmlcodec.Element) {
 				for _, child := range node.ChildElements() {
 					if child.Tag == "OutlineElem" && child.NamespaceURI() == spec.Namespace {
 						total += pruneActions(child)
@@ -222,8 +221,8 @@ func removeNonGotoActions(scope actionScope) func(*etree.Element) int {
 			// 图元对象自身的动作：Action 可挂在页面内容里的文字、路径、图像等
 			// 各种图元上，不在根节点这一层，需要下探到对象元素。
 			total := 0
-			var walk func(node *etree.Element)
-			walk = func(node *etree.Element) {
+			var walk func(node *xmlcodec.Element)
+			walk = func(node *xmlcodec.Element) {
 				if isGraphicUnit(node) {
 					total += pruneActions(node)
 				}
@@ -245,14 +244,14 @@ var graphicUnitTags = map[string]bool{
 }
 
 // isGraphicUnit 判断元素是否为可带动作的图元对象。
-func isGraphicUnit(el *etree.Element) bool {
+func isGraphicUnit(el *xmlcodec.Element) bool {
 	return el.NamespaceURI() == spec.Namespace && graphicUnitTags[el.Tag]
 }
 
 // pruneActions 删除非 Goto 动作。空容器的注释和处理指令移到宿主中保留；
 // 容器仍有扩展属性、元素或文本时保留原容器，返回删除的动作数。
-func pruneActions(container *etree.Element) int {
-	var target *etree.Element
+func pruneActions(container *xmlcodec.Element) int {
+	var target *xmlcodec.Element
 	for _, el := range container.ChildElements() {
 		if el.Tag == "Actions" && el.NamespaceURI() == spec.Namespace {
 			target = el
@@ -262,7 +261,7 @@ func pruneActions(container *etree.Element) int {
 	if target == nil {
 		return 0
 	}
-	var doomed []*etree.Element
+	var doomed []*xmlcodec.Element
 	for _, action := range target.ChildElements() {
 		if action.Tag != "Action" || action.NamespaceURI() != spec.Namespace {
 			continue
@@ -277,9 +276,8 @@ func pruneActions(container *etree.Element) int {
 	}
 	if len(doomed) > 0 && !hasAdditionalAttributes(target) && onlyFormatting(target) {
 		for _, token := range slices.Clone(target.Child) {
-			switch token.(type) {
-			case *etree.Comment, *etree.ProcInst:
-				container.InsertChild(target, token)
+			if token.Kind == xmlcodec.CommentNode || token.Kind == xmlcodec.ProcInstNode {
+				container.InsertNodeAt(target.Index(), token)
 			}
 		}
 		container.RemoveChild(target)
@@ -288,7 +286,7 @@ func pruneActions(container *etree.Element) int {
 }
 
 // 命名空间声明和格式空白不携带业务内容；其他属性、节点均须保留。
-func hasAdditionalAttributes(element *etree.Element) bool {
+func hasAdditionalAttributes(element *xmlcodec.Element) bool {
 	for _, attr := range element.Attr {
 		if attr.Space != "xmlns" && !(attr.Space == "" && attr.Key == "xmlns") {
 			return true
@@ -297,13 +295,12 @@ func hasAdditionalAttributes(element *etree.Element) bool {
 	return false
 }
 
-func onlyFormatting(element *etree.Element) bool {
+func onlyFormatting(element *xmlcodec.Element) bool {
 	for _, token := range element.Child {
-		switch token.(type) {
-		case *etree.Comment, *etree.ProcInst:
+		if token.Kind == xmlcodec.CommentNode || token.Kind == xmlcodec.ProcInstNode {
 			continue
 		}
-		if text, ok := token.(*etree.CharData); !ok || strings.TrimSpace(text.Data) != "" {
+		if token.Kind != xmlcodec.TextNode || strings.TrimSpace(token.Data) != "" {
 			return false
 		}
 	}
@@ -712,7 +709,7 @@ func documentEntry(pkg *inputPackage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var bodies []*etree.Element
+	var bodies []*xmlcodec.Element
 	for _, el := range root.ChildElements() {
 		if el.Tag == "DocBody" && el.NamespaceURI() == root.NamespaceURI() {
 			bodies = append(bodies, el)
@@ -741,7 +738,7 @@ func documentEntry(pkg *inputPackage) (string, error) {
 }
 
 // readRoot 解析并返回 OFD.xml 的根元素。
-func readRoot(pkg *inputPackage) (*etree.Element, error) {
+func readRoot(pkg *inputPackage) (*xmlcodec.Element, error) {
 	entry, ok := pkg.Lookup(spec.RootDocument)
 	if !ok {
 		return nil, fmt.Errorf("包内找不到 %s", spec.RootDocument)
@@ -790,7 +787,7 @@ type pageArea struct {
 	// 克隆而非新建节点：OFD 的命名空间由源文件声明形式决定（默认 xmlns 或
 	// xmlns:ofd 前缀），手工给 etree 的 Space 赋 URI 会写出未声明的前缀，
 	// 产出非良构 XML。
-	source *etree.Element
+	source *xmlcodec.Element
 }
 
 // key 返回用于去重与比较的规范键。
@@ -812,7 +809,7 @@ func writeBox(b *strings.Builder, box *spec.StBox) {
 }
 
 // parsePageArea 解析同属 CT_PageArea 的 Area 或 PageArea。
-func parsePageArea(el *etree.Element) (pageArea, bool) {
+func parsePageArea(el *xmlcodec.Element) (pageArea, bool) {
 	if el == nil || (el.Tag != "Area" && el.Tag != "PageArea") || el.NamespaceURI() != spec.Namespace {
 		return pageArea{}, false
 	}
@@ -824,16 +821,16 @@ func parsePageArea(el *etree.Element) (pageArea, bool) {
 	physical := false
 	seen := map[string]bool{}
 	for _, token := range el.Child {
-		if text, ok := token.(*etree.CharData); ok && strings.TrimSpace(text.Data) == "" {
+		if token.Kind == xmlcodec.TextNode && strings.TrimSpace(token.Data) == "" {
 			continue
 		}
-		child, ok := token.(*etree.Element)
-		if !ok || child.NamespaceURI() != spec.Namespace || hasAdditionalAttributes(child) || seen[child.Tag] {
+		child := token.Element
+		if token.Kind != xmlcodec.ElementNode || child.NamespaceURI() != spec.Namespace || hasAdditionalAttributes(child) || seen[child.Tag] {
 			return pageArea{}, false
 		}
 		seen[child.Tag] = true
 		for _, token := range child.Child {
-			if _, ok := token.(*etree.CharData); !ok {
+			if token.Kind != xmlcodec.TextNode {
 				return pageArea{}, false
 			}
 		}
@@ -863,7 +860,7 @@ func parsePageArea(el *etree.Element) (pageArea, bool) {
 }
 
 // parseBox 解析 ST_Box 文本值。ST_Box 是空格分隔的四个数字。
-func parseBox(el *etree.Element) (spec.StBox, bool) {
+func parseBox(el *xmlcodec.Element) (spec.StBox, bool) {
 	var box spec.StBox
 	fields := strings.Fields(el.Text())
 	if len(fields) != 4 {
@@ -1034,17 +1031,17 @@ func normalizePageArea(pkg *inputPackage, docType, docEntry string, pages []stri
 }
 
 // insertPageSetting 保持 Page 的 xs:sequence：Area 位于 Template/PageRes 之后、Content/Actions 之前。
-func insertPageSetting(page, area *etree.Element) {
+func insertPageSetting(page, area *xmlcodec.Element) {
 	for _, child := range page.ChildElements() {
 		if child.NamespaceURI() == spec.Namespace && (child.Tag == "Content" || child.Tag == "Actions") {
-			page.InsertChild(child, area)
+			page.InsertChildAt(child.Index(), area)
 			return
 		}
 	}
 	page.AddChild(area)
 }
 
-func loadCurrentXML(pkg *inputPackage, name string, operations map[string][]byte) (*etree.Document, error) {
+func loadCurrentXML(pkg *inputPackage, name string, operations map[string][]byte) (*xmlcodec.Document, error) {
 	if data, ok := operations[name]; ok {
 		doc, err := xmlcodec.Parse(data)
 		if err != nil {
@@ -1056,7 +1053,7 @@ func loadCurrentXML(pkg *inputPackage, name string, operations map[string][]byte
 }
 
 // loadXML 读取并解析包内一个 XML 条目。
-func loadXML(pkg *inputPackage, path string) (*etree.Document, error) {
+func loadXML(pkg *inputPackage, path string) (*xmlcodec.Document, error) {
 	data, err := pkg.Read(path)
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 失败: %w", path, err)
@@ -1108,7 +1105,7 @@ func writeDefaultPageArea(pkg *inputPackage, docEntry string, area pageArea,
 // insertPageArea 按 CT_CommonData 的 xs:sequence 顺序插入 PageArea：紧随
 // MaxUnitID，且在 PublicRes 之前。序列类型要求顺序固定，插到末尾会让输出
 // 通不过 XSD 校验。
-func insertPageArea(common, area *etree.Element) {
+func insertPageArea(common, area *xmlcodec.Element) {
 	// 插在 MaxUnitID 之后的第一个元素之前；若 MaxUnitID 是唯一元素则追加到末尾。
 	// 用 InsertChild(before) 而不是按下标插入：etree 的子节点序列含空白文本，
 	// 下标的含义随原文件有无格式化空白而变，按元素定位才稳定。
@@ -1119,14 +1116,14 @@ func insertPageArea(common, area *etree.Element) {
 		if child.NamespaceURI() != spec.Namespace {
 			continue
 		}
-		common.InsertChild(child, area)
+		common.InsertChildAt(child.Index(), area)
 		return
 	}
 	common.AddChild(area)
 }
 
 // findChild 查找 OFD 命名空间下的直接子元素。
-func findChild(parent *etree.Element, tag string) *etree.Element {
+func findChild(parent *xmlcodec.Element, tag string) *xmlcodec.Element {
 	for _, el := range parent.ChildElements() {
 		if el.Tag == tag && el.NamespaceURI() == spec.Namespace {
 			return el
@@ -1136,7 +1133,7 @@ func findChild(parent *etree.Element, tag string) *etree.Element {
 }
 
 // element 返回该页面设置的副本，改成指定标签名，并补齐从源文件继承的命名空间。
-func (a pageArea) element(tag string) *etree.Element {
+func (a pageArea) element(tag string) *xmlcodec.Element {
 	if a.source == nil {
 		// 理论上不会发生：pageArea 只由 parsePageArea 产生。
 		return nil

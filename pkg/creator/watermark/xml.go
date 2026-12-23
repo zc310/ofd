@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/beevik/etree"
 	"github.com/zc310/ofd/internal/xmlcodec"
 	"github.com/zc310/ofd/pkg/spec"
 )
@@ -47,8 +46,8 @@ func fmtBox(x, y, width, height float64) string {
 }
 
 // buildAnnotElement 按 creator 属性顺序构造一条水印注解。
-func buildAnnotElement(prefix string, wm Watermark, id uint64) (*etree.Element, error) {
-	element := etree.NewElement(prefixTag(prefix, "Annot"))
+func buildAnnotElement(prefix string, wm Watermark, id uint64) (*xmlcodec.Element, error) {
+	element := xmlcodec.NewElement(prefixTag(prefix, "Annot"))
 	element.CreateAttr("ID", strconv.FormatUint(id, 10))
 	element.CreateAttr("Type", spec.AnnotationTypeWatermark)
 	creatorName := wm.Creator
@@ -104,7 +103,7 @@ func buildAnnotElement(prefix string, wm Watermark, id uint64) (*etree.Element, 
 
 // appendRawXML 把 XML 片段的内容拷贝到父元素下。为保持文档命名空间风格，
 // 片段中未带前缀的元素会被套用父级 prefix（与页面注解文件一致）。
-func appendRawXML(parent *etree.Element, data []byte, prefix string) error {
+func appendRawXML(parent *xmlcodec.Element, data []byte, prefix string) error {
 	if strings.HasPrefix(strings.TrimSpace(string(data)), "<?xml") {
 		return fmt.Errorf("XML 片段不能包含 XML 声明")
 	}
@@ -116,23 +115,23 @@ func appendRawXML(parent *etree.Element, data []byte, prefix string) error {
 	}
 	root := parsed.Root()
 	for _, child := range root.Child {
-		switch value := child.(type) {
-		case *etree.Element:
-			copied := value.Copy()
+		switch child.Kind {
+		case xmlcodec.ElementNode:
+			copied := child.Element.Copy()
 			applyPrefix(copied, prefix, root)
 			parent.AddChild(copied)
-		case *etree.CharData:
-			if value.IsCData() {
-				parent.AddChild(etree.NewCData(value.Data))
-			} else if value.Data != "" {
-				parent.CreateText(value.Data)
+		case xmlcodec.TextNode:
+			if child.CDATA {
+				parent.AddNode(xmlcodec.NewCData(child.Data))
+			} else if child.Data != "" {
+				parent.CreateText(child.Data)
 			}
-		case *etree.Comment:
-			parent.CreateComment(value.Data)
-		case *etree.Directive:
-			parent.CreateDirective(value.Data)
-		case *etree.ProcInst:
-			parent.CreateProcInst(value.Target, value.Inst)
+		case xmlcodec.CommentNode:
+			parent.CreateComment(child.Data)
+		case xmlcodec.DirectiveNode:
+			parent.CreateDirective(child.Data)
+		case xmlcodec.ProcInstNode:
+			parent.CreateProcInst(child.Target(), child.Inst())
 		}
 	}
 	return nil
@@ -140,7 +139,7 @@ func appendRawXML(parent *etree.Element, data []byte, prefix string) error {
 
 // applyPrefix 递归地把片段中未声明命名空间的元素套用 prefix，避免写出空命名空间
 // 的 TextObject/ImageObject 等，破坏 XSD 校验。已在片段内绑定到其它前缀的元素不动。
-func applyPrefix(el *etree.Element, prefix string, root *etree.Element) {
+func applyPrefix(el *xmlcodec.Element, prefix string, root *xmlcodec.Element) {
 	if prefix != "" && el.Space == "" && !hasNamespaceBinding(el, root) {
 		el.Space = prefix
 	}
@@ -150,7 +149,7 @@ func applyPrefix(el *etree.Element, prefix string, root *etree.Element) {
 }
 
 // hasNamespaceBinding 判断元素自身或祖先是否声明了默认命名空间（xmlns）。
-func hasNamespaceBinding(el, root *etree.Element) bool {
+func hasNamespaceBinding(el, root *xmlcodec.Element) bool {
 	for node := el; node != nil; node = node.Parent() {
 		for _, attr := range node.Attr {
 			if (attr.Space == "" && attr.Key == "xmlns") || (attr.Space == "xmlns" && attr.Key == "") {
@@ -165,7 +164,7 @@ func hasNamespaceBinding(el, root *etree.Element) bool {
 }
 
 // appendAnnotElement 把新的水印注解追加到页注解根元素。
-func appendAnnotElement(root *etree.Element, prefix string, wm Watermark, id uint64) error {
+func appendAnnotElement(root *xmlcodec.Element, prefix string, wm Watermark, id uint64) error {
 	element, err := buildAnnotElement(prefix, wm, id)
 	if err != nil {
 		return err
@@ -175,7 +174,7 @@ func appendAnnotElement(root *etree.Element, prefix string, wm Watermark, id uin
 }
 
 // replaceAnnotElement 用新内容替换既有水印注解并保留其 ID。
-func replaceAnnotElement(root *etree.Element, child *etree.Element, prefix string, wm Watermark) error {
+func replaceAnnotElement(root *xmlcodec.Element, child *xmlcodec.Element, prefix string, wm Watermark) error {
 	index := child.Index()
 	id, err := strconv.ParseUint(child.SelectAttrValue("ID", ""), 10, 64)
 	if err != nil {

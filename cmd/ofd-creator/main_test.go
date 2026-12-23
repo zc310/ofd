@@ -14,7 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/version"
 	"github.com/zc310/ofd/pkg/creator/merge"
@@ -1155,8 +1156,8 @@ func readRootDocTypeFromOFD(t *testing.T, path string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		document := etree.NewDocument()
-		if err := document.ReadFromBytes(content); err != nil {
+		document, err := xmlcodec.Parse(content)
+		if err != nil {
 			t.Fatal(err)
 		}
 		return document.Root().SelectAttrValue("DocType", "")

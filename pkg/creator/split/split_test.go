@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/parser"
@@ -255,9 +256,9 @@ func TestSplitPlansBoundsAndCancellation(t *testing.T) {
 }
 
 func TestSplitRejectsUnknownReferencesAndMissingResourcesBeforeWriting(t *testing.T) {
-	for _, mutate := range []func(*etree.Document){
-		func(tree *etree.Document) { tree.Root().CreateElement("ofd:Unknown").SetText("unknown.bin") },
-		func(tree *etree.Document) {
+	for _, mutate := range []func(*xmlcodec.Document){
+		func(tree *xmlcodec.Document) { tree.Root().CreateElement("ofd:Unknown").SetText("unknown.bin") },
+		func(tree *xmlcodec.Document) {
 			tree.Root().FindElement(".//ImageObject").CreateAttr("ResourceID", "99999")
 		},
 	} {
@@ -270,7 +271,7 @@ func TestSplitRejectsUnknownReferencesAndMissingResourcesBeforeWriting(t *testin
 		mutate(tree)
 		// 同时替换输入文件，确保闭包校验检查到未知结构。
 		files := readFiles(t, splitFixture(t))
-		data, err := tree.WriteToBytes()
+		data, err := xmlcodec.Marshal(tree)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -303,8 +304,8 @@ func TestSplitRejectsTemplateAndResourceCyclesBeforeWriting(t *testing.T) {
 		if templateCycle {
 			name = "Doc_0/Pages/Template_0/Content.xml"
 		}
-		tree := etree.NewDocument()
-		if err := tree.ReadFromBytes(files[name]); err != nil {
+		tree, err := xmlcodec.Parse(files[name])
+		if err != nil {
 			t.Fatal(err)
 		}
 		if templateCycle {
@@ -313,7 +314,7 @@ func TestSplitRejectsTemplateAndResourceCyclesBeforeWriting(t *testing.T) {
 			params := tree.Root().FindElements(".//DrawParam")
 			params[0].CreateAttr("Relative", params[1].SelectAttrValue("ID", ""))
 		}
-		value, err := tree.WriteToBytes()
+		value, err := xmlcodec.Marshal(tree)
 		if err != nil {
 			t.Fatal(err)
 		}

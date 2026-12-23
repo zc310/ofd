@@ -19,7 +19,6 @@ import (
 	"path"
 	"strings"
 
-	"github.com/beevik/etree"
 	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/container/entrywriter"
@@ -333,7 +332,7 @@ func (w *permissionWriter) Write(data []byte) (int, error) {
 type mergeState struct {
 	writer         *entrywriter.Writer
 	options        Options
-	bodies         []*etree.Element
+	bodies         []*xmlcodec.Element
 	attrs          rootAttrs
 	nextDir        int
 	seenDocIDs     map[string]bool
@@ -462,7 +461,7 @@ func mergeSource(state *mergeState, src source) error {
 }
 
 // removeBodySignatures 从文档体克隆中删除 Signatures 路径元素。
-func removeBodySignatures(body *etree.Element) {
+func removeBodySignatures(body *xmlcodec.Element) {
 	if child := directChild(body, "Signatures"); child != nil {
 		body.RemoveChild(child)
 	}
@@ -570,7 +569,7 @@ func normalizeDir(docRoot string) (string, error) {
 }
 
 // rewriteBodyPaths 在文档体克隆上重写 DocRoot、Signatures 和版本 BaseLoc。
-func rewriteBodyPaths(element *etree.Element, oldDir, newDir string) {
+func rewriteBodyPaths(element *xmlcodec.Element, oldDir, newDir string) {
 	switch localName(element) {
 	case "DocRoot":
 		element.SetText(rewriteRef(element.Text(), oldDir, newDir))
@@ -587,7 +586,7 @@ func rewriteBodyPaths(element *etree.Element, oldDir, newDir string) {
 }
 
 // ensureUniqueDocID 保证合并结果中的 DocID 唯一；重复时重新生成。
-func ensureUniqueDocID(body *etree.Element, seen map[string]bool) {
+func ensureUniqueDocID(body *xmlcodec.Element, seen map[string]bool) {
 	info := directChild(body, "DocInfo")
 	if info == nil {
 		return
@@ -629,7 +628,7 @@ func rewriteSignatureXML(data []byte, oldDir, newDir string) ([]byte, bool, erro
 	changed := false
 	switch localName(root) {
 	case "Signatures":
-		walkElements(root, func(element *etree.Element) {
+		walkElements(root, func(element *xmlcodec.Element) {
 			if localName(element) != "Signature" {
 				return
 			}
@@ -641,7 +640,7 @@ func rewriteSignatureXML(data []byte, oldDir, newDir string) ([]byte, bool, erro
 			}
 		})
 	case "Signature":
-		walkElements(root, func(element *etree.Element) {
+		walkElements(root, func(element *xmlcodec.Element) {
 			switch localName(element) {
 			case "Reference":
 				if attr := element.SelectAttr("FileRef"); attr != nil {
@@ -698,7 +697,7 @@ func rewriteRef(value, oldDir, newDir string) string {
 }
 
 // cloneElement 保留扩展命名空间和混合内容，并为 OFD 元素使用统一前缀。
-func cloneElement(src *etree.Element) *etree.Element {
+func cloneElement(src *xmlcodec.Element) *xmlcodec.Element {
 	dst := src.Copy()
 	for parent := src.Parent(); parent != nil; parent = parent.Parent() {
 		for _, attr := range parent.Attr {
@@ -711,11 +710,11 @@ func cloneElement(src *etree.Element) *etree.Element {
 	return dst
 }
 
-func prefixOFDXML(root *etree.Element) {
-	var elements []*etree.Element
+func prefixOFDXML(root *xmlcodec.Element) {
+	var elements []*xmlcodec.Element
 	conflict := false
 	legacy := root.Space == "" && root.NamespaceURI() == ""
-	walkElements(root, func(element *etree.Element) {
+	walkElements(root, func(element *xmlcodec.Element) {
 		for _, attr := range element.Attr {
 			if attr.Space == "xmlns" && attr.Key == "ofd" && attr.Value != spec.Namespace {
 				conflict = true
@@ -737,7 +736,7 @@ func prefixOFDXML(root *etree.Element) {
 
 // 仅将完全省略命名空间的旧式 OFD 输入补为 OFD 元素；显式 xmlns="" 是
 // 有意义的命名空间重置，不能把其中的扩展元素改为 OFD 元素。
-func hasDefaultNamespaceDeclaration(element *etree.Element) bool {
+func hasDefaultNamespaceDeclaration(element *xmlcodec.Element) bool {
 	for parent := element; parent != nil; parent = parent.Parent() {
 		for _, attr := range parent.Attr {
 			if attr.Space == "" && attr.Key == "xmlns" {
@@ -748,7 +747,7 @@ func hasDefaultNamespaceDeclaration(element *etree.Element) bool {
 	return false
 }
 
-func buildRootXML(bodies []*etree.Element, attrs rootAttrs) ([]byte, error) {
+func buildRootXML(bodies []*xmlcodec.Element, attrs rootAttrs) ([]byte, error) {
 	w := xmlcodec.New()
 	defer xmlcodec.Put(w)
 	w.Start("OFD")
@@ -770,7 +769,7 @@ func buildRootXML(bodies []*etree.Element, attrs rootAttrs) ([]byte, error) {
 	return bytes.Clone(w.Bytes()), nil
 }
 
-func readRootAttrs(root *etree.Element) rootAttrs {
+func readRootAttrs(root *xmlcodec.Element) rootAttrs {
 	return rootAttrs{
 		version: root.SelectAttrValue("Version", ""),
 		docType: root.SelectAttrValue("DocType", ""),
@@ -778,7 +777,7 @@ func readRootAttrs(root *etree.Element) rootAttrs {
 	}
 }
 
-func localName(element *etree.Element) string {
+func localName(element *xmlcodec.Element) string {
 	if element == nil {
 		return ""
 	}
@@ -788,8 +787,8 @@ func localName(element *etree.Element) string {
 	return element.Tag
 }
 
-func directChildren(element *etree.Element, local string) []*etree.Element {
-	var result []*etree.Element
+func directChildren(element *xmlcodec.Element, local string) []*xmlcodec.Element {
+	var result []*xmlcodec.Element
 	for _, child := range element.ChildElements() {
 		if localName(child) == local {
 			result = append(result, child)
@@ -798,7 +797,7 @@ func directChildren(element *etree.Element, local string) []*etree.Element {
 	return result
 }
 
-func directChild(element *etree.Element, local string) *etree.Element {
+func directChild(element *xmlcodec.Element, local string) *xmlcodec.Element {
 	for _, child := range element.ChildElements() {
 		if localName(child) == local {
 			return child
@@ -807,7 +806,7 @@ func directChild(element *etree.Element, local string) *etree.Element {
 	return nil
 }
 
-func directChildText(element *etree.Element, local string) string {
+func directChildText(element *xmlcodec.Element, local string) string {
 	child := directChild(element, local)
 	if child == nil {
 		return ""
@@ -815,7 +814,7 @@ func directChildText(element *etree.Element, local string) string {
 	return child.Text()
 }
 
-func walkElements(element *etree.Element, visit func(*etree.Element)) {
+func walkElements(element *xmlcodec.Element, visit func(*xmlcodec.Element)) {
 	visit(element)
 	for _, child := range element.ChildElements() {
 		walkElements(child, visit)

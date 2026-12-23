@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beevik/etree"
+	"github.com/zc310/ofd/internal/xmlcodec"
+
 	"github.com/zc310/ofd/pkg/spec"
 )
 
@@ -16,12 +17,12 @@ func TestPreserveWritesOFDPrefixAndKeepsExtensionContent(t *testing.T) {
 	files["Doc_0/Document.xml"] = strings.Replace(files["Doc_0/Document.xml"], "</Document>", metadata+"</Document>", 1)
 	result, after := appliedChangesBytes(t, buildOFD(t, files), Options{DocType: "OFD-A"})
 	for _, name := range result.Entries {
-		doc := etree.NewDocument()
-		if err := doc.ReadFromString(after[name]); err != nil {
+		doc, err := xmlcodec.Parse([]byte(after[name]))
+		if err != nil {
 			t.Fatal(err)
 		}
-		var walk func(*etree.Element)
-		walk = func(element *etree.Element) {
+		var walk func(*xmlcodec.Element)
+		walk = func(element *xmlcodec.Element) {
 			if element.NamespaceURI() == spec.Namespace && element.Space != "ofd" {
 				t.Errorf("%s 的 %s 缺少 ofd 前缀", name, element.FullTag())
 			}
@@ -37,8 +38,8 @@ func TestPreserveWritesOFDPrefixAndKeepsExtensionContent(t *testing.T) {
 			t.Errorf("重写后丢失 %s: %s", fragment, xml)
 		}
 	}
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(xml); err != nil {
+	doc, err := xmlcodec.Parse([]byte(xml))
+	if err != nil {
 		t.Fatal(err)
 	}
 	extension := doc.Root().FindElement("./Metadata")
@@ -56,8 +57,8 @@ func TestPreserveReaderKeepsFormattedTextAndReferencedCharacters(t *testing.T) {
 	files["Doc_0/Document.xml"] = strings.Replace(files["Doc_0/Document.xml"], "</Document>", `<ext:Data xmlns:ext="urn:extension" ext:flag="a&#xD;&#x9;&#xA;">before&#xD;after<![CDATA[ & < 中文 ]]></ext:Data></Document>`, 1)
 	files["Doc_0/Document.xml"] = "\ufeff<?xml version = '1.0' encoding = 'utf-8' standalone = 'yes'?>\r\n" + files["Doc_0/Document.xml"]
 	_, after := appliedChangesBytes(t, buildOFD(t, files), Options{DocType: "OFD-A"})
-	doc := etree.NewDocument()
-	if err := doc.ReadFromString(after["Doc_0/Document.xml"]); err != nil {
+	doc, err := xmlcodec.Parse([]byte(after["Doc_0/Document.xml"]))
+	if err != nil {
 		t.Fatal(err)
 	}
 	metadata := doc.Root().FindElement("./Data")

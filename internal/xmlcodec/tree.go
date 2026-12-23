@@ -4,16 +4,14 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/beevik/etree"
 )
 
 // Marshal 写出修改后的 XML 树，保留原有元素名、命名空间声明和节点顺序。
 // 不缩进、不裁剪文本，不修改输入树；输出字节独立于树与写入器缓冲区。
 // CDATA 和普通文本统一转义写出。
-// XML 声明统一为 UTF-8。与 MarshalDocument 不同，此函数不统一 OFD 前缀，
+// 输入树有 XML 声明时统一为 UTF-8 写出，没有声明时不补写。与 MarshalDocument 不同，此函数不统一 OFD 前缀，
 // 不需要逐节点查找命名空间，适合读取后修改的快速写回。
-func Marshal(doc *etree.Document) ([]byte, error) {
+func Marshal(doc *Document) ([]byte, error) {
 	return marshalDocument(doc, false)
 }
 
@@ -22,11 +20,11 @@ func Marshal(doc *etree.Document) ([]byte, error) {
 // 对 ofd 已绑定外部命名空间的非规范输入，保留该作用域内 OFD 元素的原名称，
 // 避免改变扩展元素、属性或 QName 值的命名空间含义。
 // 此函数不修改输入树；返回的字节独立于写入器缓冲区。
-func MarshalDocument(doc *etree.Document) ([]byte, error) {
+func MarshalDocument(doc *Document) ([]byte, error) {
 	return marshalDocument(doc, true)
 }
 
-func marshalDocument(doc *etree.Document, normalize bool) ([]byte, error) {
+func marshalDocument(doc *Document, normalize bool) ([]byte, error) {
 	if doc == nil || doc.Root() == nil {
 		return nil, fmt.Errorf("XML 缺少根元素")
 	}
@@ -35,13 +33,17 @@ func marshalDocument(doc *etree.Document, normalize bool) ([]byte, error) {
 	}
 	w := New()
 	w.strictXML = true
+	// 与读取保持对称：输入没有 XML 声明时不补写，有声明时统一为 UTF-8。
+	// 声明延迟到遇到声明节点时写出，不预先遍历文档子节点。
+	w.deferDeclaration()
 	for index, token := range doc.Child {
-		if text, ok := token.(*etree.CharData); ok && index == 0 && strings.HasPrefix(text.Data, "\ufeff") {
-			w.Text(strings.TrimPrefix(text.Data, "\ufeff"))
+		if token.Kind == TextNode && index == 0 && strings.HasPrefix(token.Data, "\ufeff") {
+			w.Text(strings.TrimPrefix(token.Data, "\ufeff"))
 			continue // 输出已使用 UTF-8 声明，不能把输入 BOM 写到声明之后。
 		}
-		if instruction, ok := token.(*etree.ProcInst); ok && instruction.Target == "xml" {
-			continue // New 已生成 UTF-8 XML 声明。
+		if token.Kind == ProcInstNode && token.Target() == "xml" {
+			w.emitDeclaration()
+			continue
 		}
 		if err := writeXMLToken(w, token, normalize, ""); err != nil {
 			Put(w)
@@ -53,7 +55,7 @@ func marshalDocument(doc *etree.Document, normalize bool) ([]byte, error) {
 
 // WriteElement 将元素及其子节点追加到 w，适用于嵌入既有 XML 片段。
 // 调用方应在元素上补齐不能从输出父节点继承的命名空间声明。
-func WriteElement(w *Writer, element *etree.Element) error {
+func WriteElement(w *Writer, element *Element) error {
 	if w == nil || element == nil {
 		return fmt.Errorf("XML 写入器或元素为空")
 	}
@@ -75,7 +77,7 @@ func WriteElement(w *Writer, element *etree.Element) error {
 	return writeElement(w, element, true, "")
 }
 
-func writeElement(w *Writer, element *etree.Element, normalize bool, ofdNamespace string) error {
+func writeElement(w *Writer, element *Element, normalize bool, ofdNamespace string) error {
 	if w.err != nil {
 		return w.err
 	}
@@ -144,47 +146,42 @@ func writeElement(w *Writer, element *etree.Element, normalize bool, ofdNamespac
 	return w.err
 }
 
-func writeXMLToken(w *Writer, token etree.Token, normalize bool, ofdNamespace string) error {
+func writeXMLToken(w *Writer, token Node, normalize bool, ofdNamespace string) error {
 	if w.err != nil {
 		return w.err
 	}
-	switch node := token.(type) {
-	case *etree.Element:
-		return writeElement(w, node, normalize, ofdNamespace)
-	case *etree.CharData:
-		w.Text(node.Data)
-	case *etree.Comment:
-		if strings.Contains(node.Data, "--") || strings.HasSuffix(node.Data, "-") || !validXMLText(node.Data) {
+	switch token.Kind {
+	case ElementNode:
+		return writeElement(w, token.Element, normalize, ofdNamespace)
+	case TextNode:
+		w.Text(token.Data)
+	case CommentNode:
+		if strings.Contains(token.Data, "--") || strings.HasSuffix(token.Data, "-") || !validXMLText(token.Data) {
 			return fmt.Errorf("无效的 XML 注释")
 		}
 		w.closeStart()
 		w.appendString("<!--")
-		w.appendString(node.Data)
+		w.appendString(token.Data)
 		w.appendString("-->")
-	case *etree.Directive:
+	case DirectiveNode:
 		return fmt.Errorf("OFD XML 写回不支持 XML 指令")
-	case *etree.ProcInst:
-		if strings.EqualFold(node.Target, "xml") {
+	case ProcInstNode:
+		target := token.Target()
+		if strings.EqualFold(target, "xml") {
 			return fmt.Errorf("XML 声明只能出现在文档开头")
 		}
-		if !xmlName([]byte(node.Target), false) || strings.Contains(node.Inst, "?>") || !validXMLText(node.Inst) {
+		if !xmlName([]byte(target), false) || strings.Contains(token.Data, "?>") || !validXMLText(token.Data) {
 			return fmt.Errorf("无效的 XML 处理指令")
 		}
 		w.closeStart()
 		w.appendString("<?")
-		w.appendString(node.Target)
-		if node.Inst != "" {
-			w.appendString(" ")
-			w.appendString(node.Inst)
-		}
+		w.appendString(token.Data)
 		w.appendString("?>")
-	default:
-		return fmt.Errorf("无法写出 XML 节点 %T", token)
 	}
 	return w.err
 }
 
-func namespaceForPrefix(element *etree.Element, space string) string {
+func namespaceForPrefix(element *Element, space string) string {
 	if space == "xml" {
 		return "http://www.w3.org/XML/1998/namespace"
 	}
@@ -208,12 +205,17 @@ func xmlLocalName(name string) bool {
 	if xmlLocalNameChars[name[0]]&1 == 0 {
 		return false
 	}
+	// 无分支累加 ASCII 名称字符的允许位，最后统一判断；
+	// 遇到多字节字符再回退到完整的 Unicode 名称检查。
+	allowed := byte(0xFF)
 	for i := 1; i < len(name); i++ {
-		if xmlLocalNameChars[name[i]]&2 == 0 {
-			return name[i] >= utf8.RuneSelf && !strings.ContainsRune(name, ':') && xmlName([]byte(name), false)
+		c := name[i]
+		if c >= utf8.RuneSelf {
+			return !strings.ContainsRune(name, ':') && xmlName([]byte(name), false)
 		}
+		allowed &= xmlLocalNameChars[c]
 	}
-	return true
+	return allowed&2 != 0
 }
 
 // OFD 的名称均为 ASCII；表查询避免重复走 Unicode 名称范围判断。
@@ -240,27 +242,30 @@ func validXMLText(text string) bool {
 	return true
 }
 
-func validateDocument(doc *etree.Document) error {
+func validateDocument(doc *Document) error {
 	roots, declarationAllowed := 0, true
 	for index, token := range doc.Child {
-		switch node := token.(type) {
-		case *etree.Element:
+		switch token.Kind {
+		case ElementNode:
 			roots++
-		case *etree.CharData:
-			text := node.Data
+		case TextNode:
+			text := token.Data
 			if index == 0 {
 				text = strings.TrimPrefix(text, "\ufeff")
-				if text == "" && node.Data == "\ufeff" && !node.IsCData() {
+				if text == "" && token.Data == "\ufeff" && !token.CDATA {
 					continue
 				}
 			}
-			if node.IsCData() || !xmlWhitespace([]byte(text)) {
+			if token.CDATA || !xmlWhitespace([]byte(text)) {
 				return fmt.Errorf("XML 根元素之外不能有文本或 CDATA")
 			}
-		case *etree.ProcInst:
-			if strings.EqualFold(node.Target, "xml") && (!declarationAllowed || node.Target != "xml") {
+		case ProcInstNode:
+			target := token.Target()
+			if strings.EqualFold(target, "xml") && (!declarationAllowed || target != "xml") {
 				return fmt.Errorf("XML 声明只能出现在文档开头一次")
 			}
+		case CommentNode, DirectiveNode:
+			// 文档级注释和指令不影响根元素计数。
 		}
 		declarationAllowed = false
 	}

@@ -2,15 +2,12 @@ package xmlcodec
 
 import (
 	"archive/zip"
-	"bytes"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/beevik/etree"
 )
 
 func TestParseOFDPackageXMLMatchesExistingReader(t *testing.T) {
@@ -41,23 +38,15 @@ func TestParseOFDPackageXMLMatchesExistingReader(t *testing.T) {
 					if readErr != nil || closeErr != nil {
 						t.Fatalf("读取 XML 失败: %v", errors.Join(readErr, closeErr))
 					}
-					reference := etree.NewDocument()
-					reference.ReadSettings.PreserveCData = true
-					if err := reference.ReadFromBytes(referenceXMLInput(data)); err != nil {
-						t.Fatal(err)
-					}
 					doc, err := Parse(data)
 					if err != nil {
 						t.Fatal(err)
 					}
-					want, err := Marshal(reference)
+					got, err := Marshal(doc)
 					if err != nil {
 						t.Fatal(err)
 					}
-					got, err := Marshal(doc)
-					if err != nil || !bytes.Equal(want, got) {
-						t.Fatalf("OFD XML 读取结果改变: err=%v\nwant %s\ngot %s", err, want, got)
-					}
+					assertXMLSemantics(t, data, got)
 				})
 			}
 			if count == 0 {
