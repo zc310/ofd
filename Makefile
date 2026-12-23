@@ -289,7 +289,6 @@ help:
 		'make package-python           Build the current platform PyPI wheel' \
 		'make test-nodejs              Build libofd and test Node.js bindings (run npm ci first)' \
 		'make package-nodejs           Build npm main and current platform packages' \
-		'make build-wails              Build the experimental native Wails reader' \
 		'make pagediff                 Build PageDiff ZIPs for Linux, Windows and macOS' \
 		'make build-pagediff           Build the desktop OFD/PDF comparison tool' \
 		'make package-pagediff-zip     Build the Linux, Windows or macOS ZIP package' \
@@ -301,12 +300,6 @@ help:
 		'make package-pagediff-linux   Build PageDiff DEB and RPM packages (requires nfpm)' \
 		'make package-pagediff-deb     Build the PageDiff DEB package' \
 		'make package-pagediff-rpm     Build the PageDiff RPM package' \
-		'make package-wails            Package the Wails reader (ZIP / macOS app)' \
-		'make package-wails-linux      Package the Wails reader as DEB and RPM' \
-		'make package-wails-installer  Package the Windows Wails installer (requires NSIS)' \
-		'make build-wails-android      Build the Android native Wails reader library' \
-		'make package-wails-android    Build the experimental Android APK (requires SDK/NDK/JDK)' \
-		'make bundle-wails-android     Build the experimental Android AAB' \
 		'make build-wasm               Build the browser WASM engine' \
 		'make build-wasm WASM_OPT_ENABLED=0  Skip wasm-opt optimization' \
 		'make build-viewer-web         Build the Gio Web reader (requires gogio)' \
@@ -815,6 +808,3 @@ clean:
 	@rm -rf "$(BUILD_DIR)" "$(DIST_DIR)" "$(WASM)" "$(WASM_EXEC)" "$(WASM_SERVICE_WORKER)"
 
 FORCE:
-
-# 实验性 Wails 阅读器使用显式入口，不改变正式阅读器发行包或默认目标。
-include cmd/ofd-viewer-wails/packaging/targets.mk

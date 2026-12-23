@@ -240,27 +240,23 @@ func main() {
 |---|---|---|
 | [ofd-viewer（Gio）](cmd/ofd-viewer/README.md) | Windows、macOS、Linux、Android、浏览器 | 不依赖 WebView；连续阅读、缩略图、目录/书签导航及桌面端 PDF/图片/文本导出；[Web 体验](https://zc310.github.io/ofd/fyne/)。 |
 | [ofd-wasm](cmd/ofd-wasm/README.md) | 浏览器 | [在线阅读](https://zc310.github.io/ofd/wasm/)；文字选择、搜索、导航、图层、附件和签名检查，提供 WASM API 与 Worker 协议。 |
-| [ofd-viewer-wails](cmd/ofd-viewer-wails/README.md) | Windows、macOS、Linux、Android | **实验性**；原生 Go 渲染，与浏览器共用界面，支持搜索、导航、附件预览、导出及桌面打印。 |
 
 浏览器版本在本地处理文档，本地启动方式见 [WASM 构建与运行](docs/BUILDING.md#浏览器阅读器)。
 加密文档解锁、附件与媒体预览、导出范围及资源预算见对应阅读器文档；印章预览不代表签名有效或证书可信。
-Wails 使用独立构建入口；Wails Android 暂不支持原生打印。
 
 ### 桌面版系统要求对照
 
 以下为运行条件概览，不代表所有系统组合均已实机验证；具体要求以实际发布包和阅读器文档为准。
 
-| 平台 | Gio 版 `ofd-viewer` | Wails 版 `ofd-viewer-wails` |
-|---|---|---|
-| Windows | Windows 10/11，需要 OpenGL 图形驱动，不依赖 WebView2 | Windows 10/11，需要 WebView2 Runtime；安装包不捆绑该运行时 |
-| macOS | 最低系统版本取决于实际构建使用的 Go 工具链 | 同样受 Go 工具链限制，另需系统 WKWebView 支持界面所用的网页功能 |
-| Linux | X11/Wayland、OpenGL 及相应运行库，不依赖 GTK/WebKit | 默认 GTK4、WebKitGTK 6.0 及桌面图形环境，以 Ubuntu 24.04+ 为发行适配目标 |
-| Android | ARM64 / x86_64，仅支持 64 位系统；最低系统版本以 Gio 构建的 APK 为准 | Android 7.0 / API 24 及以上，ARM64 / x86_64，需现代系统 WebView |
+| 平台 | Gio 版 `ofd-viewer` |
+|---|---|
+| Windows | Windows 10/11，需要 OpenGL 图形驱动，不依赖 WebView2 |
+| macOS | 最低系统版本取决于实际构建使用的 Go 工具链 |
+| Linux | X11/Wayland、OpenGL 及相应运行库，不依赖 GTK/WebKit |
+| Android | ARM64 / x86_64，仅支持 64 位系统；最低系统版本以 Gio 构建的 APK 为准 |
 
 正式 Windows 构建均不支持 Windows 7/8/8.1；Linux 还受构建机 glibc 和图形库版本约束。
-详细依赖与平台差异见 [Gio 阅读器说明](cmd/ofd-viewer/README.md)、
-[Wails 系统要求](cmd/ofd-viewer-wails/README.md#系统要求)，移动端差异见
-[Wails Android 说明](cmd/ofd-viewer-wails/README.md#android-构建与差异)。
+详细依赖与平台差异见 [Gio 阅读器说明](cmd/ofd-viewer/README.md)。
 
 ## 构建与打包
 

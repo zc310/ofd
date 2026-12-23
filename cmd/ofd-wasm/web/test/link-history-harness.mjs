@@ -1,4 +1,4 @@
-// 浏览器与 Wails 共用真实 viewer.js 导航函数；历史 API、布局和文档引擎使用可观察替身。
+// 从 viewer.js 提取导航函数；历史 API、布局和文档引擎使用可观察替身。
 import { load, sliceFunction, sliceListenerHandler, bind } from './harness.mjs';
 
 const names = [

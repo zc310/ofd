@@ -55,9 +55,7 @@ jobs:
           make package-shared GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
 
       - name: Build Linux viewer and command-line tools
-        run: |
-          make package-desktop VERSION="${RELEASE_TAG#v}"
-          make package-wails VERSION="${RELEASE_TAG#v}"
+        run: make package-desktop VERSION="${RELEASE_TAG#v}"
 
       - name: Install nFPM
         run: |
@@ -69,9 +67,7 @@ jobs:
           make package-thumbnailer-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
 
       - name: Build Linux amd64 viewer DEB and RPM
-        run: |
-          make package-viewer-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
-          make package-wails-linux GOOS=linux GOARCH=amd64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
+        run: make package-viewer-linux GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
 
       - name: Build Linux amd64 PageDiff DEB and RPM
         run: |
@@ -114,7 +110,6 @@ jobs:
         run: |
           make package-arm64 VERSION="${RELEASE_TAG#v}"
           make package-viewer GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
-          make package-wails GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
 
       - name: Build Linux arm64 Rust/C native package
         run: make package-shared GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
@@ -129,9 +124,7 @@ jobs:
           make package-thumbnailer-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
 
       - name: Build Linux arm64 viewer DEB and RPM
-        run: |
-          make package-viewer-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
-          make package-wails-linux GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
+        run: make package-viewer-linux GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
 
       - name: Build Linux arm64 PageDiff DEB and RPM
         run: |
@@ -186,12 +179,11 @@ jobs:
         with:
           cache-scope: windows-amd64
 
-      - name: Build Windows amd64 viewer, Wails reader, and command-line tools
+      - name: Build Windows amd64 viewer and command-line tools
         run: |
           bash .github/ci/run.sh bash -e -o pipefail -c '
             python3 -B cmd/pagediff/packaging/windows_test.py
             make package-windows-amd64 VERSION="${RELEASE_TAG#v}"
-            make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
             make package-shared GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc VERSION="${RELEASE_TAG#v}"
           '
@@ -218,11 +210,10 @@ jobs:
         with:
           cache-scope: windows-arm64
 
-      - name: Build Windows arm64 viewer, Wails reader, and command-line tools
+      - name: Build Windows arm64 viewer and command-line tools
         run: |
           bash .github/ci/run.sh bash -e -o pipefail -c '
             make package-windows-arm64 VERSION="${RELEASE_TAG#v}"
-            make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-wails package-wails-installer VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
             make package-shared GOOS=windows GOARCH=arm64 CC=aarch64-w64-mingw32-clang VERSION="${RELEASE_TAG#v}"
           '
@@ -278,7 +269,6 @@ jobs:
       - name: Build macOS viewer ZIP and app bundle
         run: |
           make package-viewer GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
-          make package-wails GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
           gogio -target macos -arch ${{ matrix.arch }} -appid io.github.zc310.ofd \
             -icon cmd/ofd-viewer/appicon.png -ldflags "-X github.com/zc310/ofd/internal/version.Version=${RELEASE_TAG#v}" \
             -o "cmd/ofd-viewer/OFD Viewer.app" ./cmd/ofd-viewer

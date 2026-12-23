@@ -235,10 +235,6 @@ Source: https://github.com/tetratelabs/wazero
 License: MIT
 Source: https://github.com/valyala/bytebufferpool
 
-### github.com/wailsapp/wails/v3 v3.1.0
-License: MIT
-Source: https://github.com/wailsapp/wails
-
 ### github.com/woozymasta/png v1.3.0
 License: BSD-3-Clause
 Source: https://github.com/woozymasta/png

@@ -148,14 +148,13 @@ Windows 桌面版使用 `-H=windowsgui`，运行时不显示命令行窗口。`o
 | ZIP 类型 | Linux 构建条件 |
 |---|---|
 | Linux / Windows 命令行工具、PageDiff | Go、Python 3；PageDiff 可用 `CGO_ENABLED=0` 交叉编译两个架构 |
-| Linux Gio / Wails 阅读器 | 对应架构的 Linux runner 和图形开发库；ARM64 正式包使用 ARM64 runner |
+| Linux Gio 阅读器 | 对应架构的 Linux runner 和图形开发库；ARM64 正式包使用 ARM64 runner |
 | Windows Gio 阅读器 | amd64 使用 MinGW-w64，arm64 使用 LLVM MinGW |
-| Windows Wails 阅读器 | 显式 `make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-wails`，ARM64 改架构；另需 CairoSVG/Pillow 生成图标 |
 | Android 阅读器 ZIP | Go、gogio、JDK、Android SDK/NDK |
 | WASM Web ZIP | Go；Node.js 运行脚本测试，Binaryen 优化 WASM |
 
-Wails 保留显式打包入口，发布流程分别调用。`package-arm64` 从 amd64 Linux 交叉构建时跳过
-需要目标图形开发库的 Gio/Wails 包，Release 在原生 ARM64 Linux 上补齐。
+`package-arm64` 从 amd64 Linux 交叉构建时跳过需要目标图形开发库的 Gio 包，
+Release 在原生 ARM64 Linux 上补齐。
 macOS 命令行 ZIP 可在 Linux 交叉构建；macOS `.app` ZIP 和 DMG 使用 macOS runner。
 PageDiff 的 macOS 包包含最低系统版本、入口类和架构元数据，完成 ad-hoc 签名后再归档，
 并校验 DMG 及挂载后的应用。通用 Go 测试在普通 CI 执行，PageDiff 打包回归和 Web 包检查

@@ -833,7 +833,7 @@ const documentBackgroundThemes = {
 let documentBackgroundMode = 'white';
 let documentBackgroundCustomColor = '#ffffff';
 let pageRotation = 0;
-// 浏览器使用会话历史，Wails 使用独立的前进/后退栈；位置快照仅保存在当前文档内存中。
+// 位置快照仅保存在当前文档内存中。
 let linkNavigationHistory;
 let linkHistoryRestoring = false;
 let linkDestinationToken = 0;
@@ -4929,17 +4929,6 @@ function closeExportDialog() {
 }
 
 function configureAboutDialog() {
-  if (!engine.nativeDesktop) return;
-  aboutDialog.querySelector('#about-title').textContent = '关于 OFD 阅读器（Wails 桌面版）';
-  aboutDialog.querySelector('#about-description').textContent = '基于 Wails 3 的 OFD 桌面阅读器，与浏览器版共用阅读界面，由原生 Go 引擎解析和渲染，不加载 WebAssembly。';
-  aboutDialog.querySelector('#about-fonts').textContent = '优先使用文档内嵌字体，缺失时由原生引擎查找系统字体，无需浏览器字体授权。';
-  aboutDialog.querySelector('#about-platform-feature').textContent = '原生文件对话框、文件拖放和最近文档';
-  aboutDialog.querySelector('#about-technology').textContent = 'Go + Wails 3 + 系统 WebView + JavaScript';
-  if (engine.nativeAndroid) {
-    aboutDialog.querySelector('#about-title').textContent = '关于 OFD 阅读器（Wails Android 版）';
-    aboutDialog.querySelector('#about-description').textContent = '基于 Wails 3 的实验性 Android 阅读器，与浏览器和桌面版共用阅读界面，由原生 Go 引擎解析和渲染，不加载 WebAssembly。';
-    aboutDialog.querySelector('#about-platform-feature').textContent = '系统文件选择与保存、应用私有配置；暂不支持原生打印';
-  }
 }
 
 function openAboutDialog() {
@@ -9953,7 +9942,7 @@ function navigateDesktopLinkHistory(direction) {
   }
 }
 
-// 只在 Wails 中拦截侧键的整套鼠标事件；按下一次导航一次，松开和 auxclick 不重复执行。
+// 按下一次导航一次，松开和 auxclick 不重复执行。
 function handleDesktopHistoryMouse(event) {
   if (!engine.nativeDesktop || (event.button !== 3 && event.button !== 4)) return;
   event.preventDefault();

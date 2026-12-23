@@ -8,7 +8,7 @@
 | `preview` | 图片格式、大小和尺寸检查，静态格式转换、缩略图及 OFD 印章光栅化 |
 | `session` | 文档生命周期、并发限制、取消与关闭等待、权限复核、当前文档管理和页面 HTTP 适配 |
 
-会话层返回业务类型，不依赖 `contract`；WASM、桌面适配层在传输前完成字段转换。
+会话层返回业务类型，不依赖 `contract`；各阅读器适配层在传输前完成字段转换。
 `preview` 不持有父文档会话，也不代替父文档权限检查；资源读取、权限复核和并发限制由调用方负责。
 不同用途的格式白名单保持独立：印章大图只接受 PNG/JPEG 或受限 OFD，资源预览还可将其他受支持的光栅格式转换为静态 PNG。
 
@@ -19,9 +19,9 @@
 验证：
 
 ```sh
-go test ./internal/reader/... ./cmd/ofd-viewer-wails -count=1
-go test -race ./internal/reader/... ./cmd/ofd-viewer-wails -count=1
-go vet ./internal/reader/... ./cmd/ofd-viewer-wails
+go test ./internal/reader/... -count=1
+go test -race ./internal/reader/... -count=1
+go vet ./internal/reader/...
 ```
 
 涉及 WASM 适配层时，还需按 `cmd/ofd-wasm/AGENTS.md` 验证 WASM 构建、Go 测试和共享网页测试。
