@@ -1,13 +1,12 @@
 package parser
 
 import (
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"io"
 	"sync"
 	"sync/atomic"
-
-	"github.com/goccy/go-json/v2"
 
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/models"
