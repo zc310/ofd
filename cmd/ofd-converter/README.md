@@ -1,6 +1,6 @@
 # ofd-converter
 
-OFD 文档转换命令行工具，支持将 OFD 文件转换为 PDF、PS（PostScript）、TeX（PGF）、DOCX（Word）、纯文本、Markdown、单文件 HTML 和图像格式（包括多页 TIFF），也支持将 EML 邮件、SVG、CSV/TSV、PDF、XPS、Markdown、Office 文档（doc/docx/odt/rtf/wps/pptx/xlsx 等）和 HTML/MHTML 转换为 OFD 或 PDF。
+OFD 文档转换命令行工具，支持将 OFD 文件转换为 PDF、PS（PostScript）、TeX（PGF）、DOCX（Word）、PPTX（PowerPoint）、纯文本、Markdown、单文件 HTML 和图像格式（包括多页 TIFF），也支持将 EML 邮件、SVG、CSV/TSV、PDF、XPS、Markdown、Office 文档（doc/docx/odt/rtf/wps/pptx/xlsx 等）和 HTML/MHTML 转换为 OFD 或 PDF。
 
 使用本工具处理文档前，请阅读项目根目录的 [免责声明](../../DISCLAIMER.md)。转换结果不保证适用于特定业务、法律或合规场景。
 
@@ -42,7 +42,7 @@ ofd-converter --help
 | `-o`, `-output`        | 输出文件路径或目录，多页图片时可为 `.zip` 文件或目录                                                                                                  |
 | `-input-dir`           | 批量转换的输入目录；需要同时指定 `-output-dir`                                                                                                        |
 | `-output-dir`          | 批量转换的输出目录；保留输入目录的相对路径结构                                                                                                        |
-| `-format`              | 输出格式: `ofd`, `pdf`, `ps`, `tex`, `docx`, `txt`, `md`, `markdown`, `html`, `png`, `jpg`, `webp`, `tiff`, `svg` |
+| `-format`              | 输出格式: `ofd`, `pdf`, `ps`, `tex`, `docx`, `pptx`, `txt`, `md`, `markdown`, `html`, `png`, `jpg`, `webp`, `tiff`, `svg` |
 | `--pdf-lossy-images`   | OFD 转 PDF 时允许图片颜色使用有损 JPEG（质量 `75`），透明蒙版仍无损保存；默认关闭，不改变文字和矢量图形 |
 | `--pdf-embed-external-fonts` | OFD 转 PDF 时嵌入系统或注册的回退字体；默认关闭，OFD 内嵌字体仍会嵌入 |
 | `-from`                | 输入格式（可选）: `eml`, `svg`, `csv`, `tsv`, `png`, `jpg`, `tiff`, `pdf`, `xps`, `md`, `docx`, `doc`, `odt`, `rtf`, `wps`, `pptx`, `xlsx`, `mhtml`, `html` 等；缺省按输入文件扩展名推断 |

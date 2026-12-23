@@ -244,7 +244,7 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVarP(&output, "output", "o", "", "输出文件路径或目录，多页 PNG/JPEG 等图像可为 .zip 文件或目录，TIFF 始终为单个文件")
 	flags.StringVar(&opts.inputDir, "input-dir", "", "批量转换的输入目录")
 	flags.StringVar(&opts.outputDir, "output-dir", "", "批量转换的输出目录")
-	flags.StringVar(&format, "format", "", "输出格式: ofd, pdf, ps, tex, docx, txt, md, markdown, html, png, jpg, webp, tiff, svg")
+	flags.StringVar(&format, "format", "", "输出格式: ofd, pdf, ps, tex, docx, pptx, txt, md, markdown, html, png, jpg, webp, tiff, svg")
 	flags.StringVar(&opts.from, "from", "", "输入格式（可选）: eml, svg, csv, tsv, pdf, xps, md, docx, doc, odt, rtf, wps, pptx, xlsx, mhtml, html 等；缺省按输入文件扩展名推断")
 	flags.StringVar(&opts.configFile, "config", "", "外部命令转 PDF/OFD 的 YAML 配置")
 	flags.StringVar(&opts.htmlFormat, "html-format", opts.htmlFormat, "HTML 页面格式: png, jpg, webp, svg")
@@ -497,6 +497,9 @@ func runSingle(opts *options) error {
 	}
 	if format == "docx" {
 		return convertToDOCX(opts)
+	}
+	if format == "pptx" {
+		return convertToPPTX(opts)
 	}
 	return convertToImage(opts, format)
 }
@@ -915,6 +918,9 @@ func convertImported(opts *options, from, to string) error {
 	option = append(option, imageOCROptions(opts)...)
 	option = append(option, converter.WithCSVImportOptions(opts.csvOptions))
 	option = append(option, markdownTablesOption(opts, to)...)
+	if to == "pptx" {
+		option = append(option, converter.DPI(float64(opts.dpi)), converter.BgColor(parseBgColor(opts.bg)))
+	}
 	err := converter.Convert(opts.ctx, from, to, opts.input, output, option...)
 	if fileOutput != nil {
 		if closeErr := fileOutput.Finish(err == nil); err == nil {
@@ -1046,6 +1052,29 @@ func convertToDOCX(opts *options) error {
 		option = append(option, converter.Page(opts.page))
 	}
 	err := converter.Encode(opts.ctx, "docx", opts.input, output, option...)
+	if fileOutput != nil {
+		if closeErr := fileOutput.Finish(err == nil); err == nil {
+			err = closeErr
+		}
+	}
+	return err
+}
+
+func convertToPPTX(opts *options) error {
+	var output io.Writer = os.Stdout
+	var fileOutput *lazyFileWriter
+	if opts.output != "" && opts.output != "-" {
+		fileOutput = &lazyFileWriter{path: ensureExtension(opts.output, "pptx")}
+		output = fileOutput
+	}
+	option := []converter.Option{
+		converter.DPI(float64(opts.dpi)),
+		converter.BgColor(parseBgColor(opts.bg)),
+	}
+	if opts.page > 0 {
+		option = append(option, converter.Page(opts.page))
+	}
+	err := converter.Encode(opts.ctx, "pptx", opts.input, output, option...)
 	if fileOutput != nil {
 		if closeErr := fileOutput.Finish(err == nil); err == nil {
 			err = closeErr
