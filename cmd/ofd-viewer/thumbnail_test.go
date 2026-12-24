@@ -18,6 +18,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 )
 
@@ -146,7 +147,7 @@ func TestThumbnailListVirtualizesAndClickSelectsGlobalPage(t *testing.T) {
 	gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(170, 500)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
-	s.layout(gtx, th, 10000, 0, false)
+	s.layout(gtx, theme.WithBase(th), 10000, 0, false)
 	if len(s.buttons) == 0 || len(s.buttons) > 8 || s.next != 0 {
 		t.Fatalf("缩略图列表未虚拟化: visible=%d next=%d", len(s.buttons), s.next)
 	}
@@ -162,7 +163,7 @@ func TestThumbnailListVirtualizesAndClickSelectsGlobalPage(t *testing.T) {
 	}
 	s.reveal(200)
 	ops.Reset()
-	s.layout(gtx, th, 10000, 200, false)
+	s.layout(gtx, theme.WithBase(th), 10000, 200, false)
 	if _, ok := s.buttons[200]; !ok {
 		t.Fatal("跳页后缩略图列表没有定位到当前页")
 	}
@@ -187,7 +188,7 @@ func TestThumbnailListDisplaysCachedImageOnGPU(t *testing.T) {
 	gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(170, 200)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
-	s.layout(gtx, th, 1, 0, false)
+	s.layout(gtx, theme.WithBase(th), 1, 0, false)
 	if err := window.Frame(&ops); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func TestThumbnailPageBadgeIsOnImageAndKeepsClickTarget(t *testing.T) {
 	var ops op.Ops
 	var router input.Router
 	gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(170, 200)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	s.layout(gtx, continuousTestTheme(), 1, 1, false)
+	s.layout(gtx, continuousTestAppTheme(), 1, 1, false)
 	router.Frame(&ops)
 	if err := window.Frame(&ops); err != nil {
 		t.Fatal(err)

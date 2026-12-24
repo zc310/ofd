@@ -2,7 +2,6 @@ package main
 
 import (
 	"image"
-	"image/color"
 
 	"gioui.org/app"
 	"gioui.org/io/system"
@@ -12,6 +11,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 )
 
 const initialWindowTitle = "OFD 阅读器"
@@ -49,14 +49,14 @@ func (t *viewerTitlebar) handle(gtx layout.Context, option func(...app.Option), 
 	}
 }
 
-func (t *viewerTitlebar) layout(gtx layout.Context, th *material.Theme) layout.Dimensions {
+func (t *viewerTitlebar) layout(gtx layout.Context, appTheme *theme.Theme) layout.Dimensions {
 	if !t.custom {
 		return layout.Dimensions{}
 	}
 	actions := system.ActionMinimize | system.ActionMaximize | system.ActionUnmaximize | system.ActionClose | system.ActionMove
-	style := material.Decorations(th, &t.decorations, actions, "\u2003\u2003"+t.title)
-	style.Background = color.NRGBA{R: 243, G: 244, B: 246, A: 255}
-	style.Foreground = color.NRGBA{R: 45, G: 49, B: 56, A: 255}
+	style := material.Decorations(appTheme.Material(), &t.decorations, actions, "\u2003\u2003"+t.title)
+	style.Background = appTheme.Colors.TitlebarBg
+	style.Foreground = appTheme.Colors.TitlebarFg
 	style.Title.Color = style.Foreground
 	style.Title.MaxLines = 1
 	dims := style.Layout(gtx)

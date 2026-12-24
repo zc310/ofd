@@ -17,6 +17,7 @@ type request struct {
 	pages       []int // 非 nil 时为批量读取，不改变当前页。
 	metadata    bool  // 读取全部页面尺寸元数据，不改变当前页。
 	credentials *unlockCredentials
+	seal        *sealRequest // 读取印章图像，不改变当前页。
 }
 
 type pageResult struct {
@@ -30,6 +31,8 @@ type result struct {
 	pages          []pageResult
 	metadata       []continuousPageMetadata
 	navigation     *documentNavigation
+	signatures     *documentSignatures
+	seal           *sealResult
 	session        *continuousSession
 	filename       string
 	page           int
@@ -130,6 +133,24 @@ func runWorkerWithPickerReady(ctx context.Context, requests <-chan request, resu
 			if req.credentials != nil && req.filename == locked.name {
 				req.input = locked.data
 			}
+			if req.seal != nil {
+				switch {
+				case req.choose || req.filename != "" || req.pages != nil || req.metadata || req.close:
+					response.seal = &sealResult{err: errSealMixed}
+				case model == nil:
+					response.seal = &sealResult{err: errNoDocument}
+				default:
+					result := model.sealImage(ctx, *req.seal)
+					response.seal = &result
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case results <- response:
+					wake()
+				}
+				continue
+			}
 			if req.filename != "" && fontReady != nil {
 				select {
 				case <-ctx.Done():
@@ -193,6 +214,7 @@ func runWorkerWithPickerReady(ctx context.Context, requests <-chan request, resu
 				response.session = session
 				response.transient = model.input != nil
 				response.navigation = model.navigation
+				response.signatures = model.signatures
 			}
 			select {
 			case <-ctx.Done():

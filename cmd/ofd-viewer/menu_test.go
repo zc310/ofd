@@ -272,8 +272,13 @@ func TestPageControlsMenuItemReceivesPointerWithoutDocument(t *testing.T) {
 		router.Frame(&ops)
 	}
 	frame()
-	router.Queue(pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonPrimary, Position: f32.Pt(700, 300)})
-	router.Queue(pointer.Event{Kind: pointer.Release, Position: f32.Pt(700, 300)})
+	bounds, ok := navigationSemanticBounds(&router, "显示底部页码：开")
+	if !ok {
+		t.Fatal("菜单中找不到页码栏选项")
+	}
+	point := f32.Pt(float32(bounds.Min.X+bounds.Dx()/2), float32(bounds.Min.Y+bounds.Dy()/2))
+	router.Queue(pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonPrimary, Position: point})
+	router.Queue(pointer.Event{Kind: pointer.Release, Position: point})
 	frame()
 	if !v.hidePageControls || !settings.HidePageControls || v.menu.open {
 		t.Fatalf("无文档时无法通过菜单隐藏页码栏: hidden=%v settings=%v menu=%v", v.hidePageControls, settings.HidePageControls, v.menu.open)

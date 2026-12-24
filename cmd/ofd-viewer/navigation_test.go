@@ -150,7 +150,7 @@ func TestNavigationCollapsesWithoutMutatingPublishedModelAndKeepsTabsIndependent
 	persist := func() { saved++ }
 	frame := func() {
 		ops.Reset()
-		v.navigation.layout(gtx, continuousTestTheme(), 0, false)
+		v.navigation.layout(gtx, continuousTestAppTheme(), 0, false)
 	}
 	frame()
 	if !slices.Equal(v.navigation.visible, []int{0, 2, 3, 4}) {
@@ -186,13 +186,13 @@ func TestNavigationListVirtualizesButtonsForLargeDocuments(t *testing.T) {
 	}
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(280, 400)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	s.layout(gtx, continuousTestTheme(), 0, false)
+	s.layout(gtx, continuousTestAppTheme(), 0, false)
 	if len(s.rows) == 0 || len(s.rows) > 16 {
 		t.Fatalf("大书签列表未虚拟化: %d", len(s.rows))
 	}
 	s.lists[navigationBookmarks].Position.First = 99990
 	ops.Reset()
-	s.layout(gtx, continuousTestTheme(), 0, false)
+	s.layout(gtx, continuousTestAppTheme(), 0, false)
 	if _, ok := s.rows[99990]; !ok || len(s.rows) > 16 {
 		t.Fatalf("滚动后未复用可见按钮窗口: %d", len(s.rows))
 	}
@@ -270,7 +270,7 @@ func TestNavigationInvalidLeafIsDisabledAndExternalTargetUsesSafeOpener(t *testi
 	v.navigation.reset(m.navigation)
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(280, 400)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	v.navigation.layout(gtx, continuousTestTheme(), 0, false)
+	v.navigation.layout(gtx, continuousTestAppTheme(), 0, false)
 	var opened string
 	v.openURL = func(uri string) { opened = uri }
 	v.navigation.rows[3].selectButton.Click()
@@ -299,7 +299,7 @@ func TestNavigationGPUHighlightsCurrentGlobalPageAndSelectedTab(t *testing.T) {
 	var ops op.Ops
 	var router input.Router
 	gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(280, 400)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	s.layout(gtx, continuousTestTheme(), 3, false)
+	s.layout(gtx, continuousTestAppTheme(), 3, false)
 	router.Frame(&ops)
 	bounds, ok := navigationSemanticBounds(&router, "chapter")
 	if !ok {

@@ -30,6 +30,7 @@ type continuousEntry struct {
 	scene     pageScene
 	recording sceneRecording
 	links     pageLinkPointer
+	seals     sealHotspotPointer
 }
 
 type continuousView struct {
@@ -258,6 +259,7 @@ func (c *continuousView) accept(response result) {
 
 // layout 使用 Gio 虚拟列表，只重放前四个可见页面；滚动期间不遍历整篇文档。
 func (v *viewer) layoutContinuous(gtx layout.Context, th *material.Theme) layout.Dimensions {
+	t := v.appThemeOrDefault()
 	c := &v.continuous
 	size := gtx.Constraints.Max
 	if v.busy {
@@ -271,7 +273,7 @@ func (v *viewer) layoutContinuous(gtx layout.Context, th *material.Theme) layout
 		if c.metadataFailed {
 			label = "无法读取页面尺寸"
 		}
-		return layout.Center.Layout(gtx, material.Body1(th, label).Layout)
+		return layout.Center.Layout(gtx, t.BodyLarge(label).Layout)
 	}
 	v.applyContinuousLinkDestination(size, gtx.Metric.PxPerDp)
 	c.handlePointer(gtx, &v.viewport, v.doubleTapZoom)
@@ -296,10 +298,10 @@ func (v *viewer) layoutContinuous(gtx layout.Context, th *material.Theme) layout
 			rowWidth += c.metadata[page].size.width
 			rowHeight = max(rowHeight, c.metadata[page].size.height)
 		}
-		gap := gtx.Dp(unit.Dp(12))
+		gap := gtx.Dp(t.Space.M)
 		innerGap := gap * (end - first - 1)
-		width := max(1, size.X-gtx.Dp(unit.Dp(24)))
-		height := max(1, size.Y-gtx.Dp(unit.Dp(24)))
+		width := max(1, size.X-gtx.Dp(t.Space.XL))
+		height := max(1, size.Y-gtx.Dp(t.Space.XL))
 		scale := float64(max(1, width-innerGap)) / rowWidth
 		if v.viewport.mode == fitWhole {
 			scale = min(scale, float64(height)/rowHeight)
@@ -358,6 +360,7 @@ func (v *viewer) layoutContinuous(gtx layout.Context, th *material.Theme) layout
 					drawn = true
 				}
 				v.layoutPageLinks(gtx, &entry.links, entry.scene, float32(scale), c.dragging)
+				v.layoutPageSeals(gtx, &entry.seals, entry.scene, float32(scale), c.dragging)
 				transformScale.Pop()
 			}
 			if !drawn {
@@ -372,7 +375,7 @@ func (v *viewer) layoutContinuous(gtx layout.Context, th *material.Theme) layout
 				}
 				labelContext := gtx
 				labelContext.Constraints = layout.Exact(image.Pt(pageWidth, pageHeight))
-				layout.Center.Layout(labelContext, material.Caption(th, label).Layout)
+				layout.Center.Layout(labelContext, t.Caption(label).Layout)
 			}
 			paper.Pop()
 			transform.Pop()

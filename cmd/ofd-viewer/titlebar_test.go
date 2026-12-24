@@ -17,6 +17,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	"golang.org/x/image/math/fixed"
 )
@@ -84,7 +85,7 @@ func TestTitlebarRendersDistinctChineseGlyphsWithSystemFont(t *testing.T) {
 		t.Helper()
 		ops.Reset()
 		titlebar.title = title
-		titlebar.layout(gtx, th)
+		titlebar.layout(gtx, theme.WithBase(th))
 		if err := window.Frame(&ops); err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +138,7 @@ func TestTitlebarPreservesWindowMoveArea(t *testing.T) {
 	var router input.Router
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(600, 100)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	dims := titlebar.layout(gtx, continuousTestTheme())
+	dims := titlebar.layout(gtx, continuousTestAppTheme())
 	if dims.Size.Y <= 0 {
 		t.Fatal("客户端标题栏未布局")
 	}

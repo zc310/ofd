@@ -15,6 +15,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 )
 
 func recentFilesFrame(window image.Point, toolbarBottom, count int, scale float32) image.Rectangle {
@@ -30,6 +31,7 @@ func recentFilesFrame(window image.Point, toolbarBottom, count int, scale float3
 
 // 最近文档叠放在阅读区上方，不改变页面视口；卡片外点击只关闭列表，不传给正文。
 func (v *viewer) layoutRecentOverlay(gtx layout.Context, th *material.Theme) {
+	t := v.appThemeOrDefault()
 	if !v.showRecent {
 		return
 	}
@@ -48,83 +50,83 @@ func (v *viewer) layoutRecentOverlay(gtx layout.Context, th *material.Theme) {
 	area.Pop()
 	defer op.Offset(frame.Min).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(frame.Size())
-	paintLinkPreviewShadow(gtx)
-	defer clip.UniformRRect(image.Rectangle{Max: frame.Size()}, gtx.Dp(unit.Dp(8))).Push(gtx.Ops).Pop()
+	t.Shadow(gtx, frame.Size(), t.Radius.L, 1)
+	defer clip.UniformRRect(image.Rectangle{Max: frame.Size()}, gtx.Dp(t.Radius.L)).Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &v.recentPanel)
-	paint.Fill(gtx.Ops, color.NRGBA{R: 183, G: 192, B: 204, A: 255})
+	paint.Fill(gtx.Ops, t.Colors.OutlineStrong)
 	layout.UniformInset(unit.Dp(1)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Max}, gtx.Dp(unit.Dp(7))).Push(gtx.Ops).Pop()
-		paint.Fill(gtx.Ops, color.NRGBA{R: 250, G: 251, B: 253, A: 255})
+		defer clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Max}, gtx.Dp(t.Radius.M)).Push(gtx.Ops).Pop()
+		paint.Fill(gtx.Ops, t.Colors.Surface)
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return v.layoutRecentHeader(gtx, th)
+				return v.layoutRecentHeader(gtx, t)
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				if len(v.recentFiles) == 0 {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.UniformInset(unit.Dp(12)).Layout(gtx, material.Body2(th, "暂无最近文档，打开文件后会显示在这里").Layout)
+						return layout.UniformInset(t.Space.M).Layout(gtx, t.Body("暂无最近文档，打开文件后会显示在这里").Layout)
 					})
 				}
 				if v.busy {
 					gtx = gtx.Disabled()
 				}
 				v.recentList.Axis = layout.Vertical
-				return material.List(th, &v.recentList).Layout(gtx, len(v.recentFiles), func(gtx layout.Context, index int) layout.Dimensions {
-					return v.layoutRecentEntry(gtx, th, index)
+				return material.List(t.Material(), &v.recentList).Layout(gtx, len(v.recentFiles), func(gtx layout.Context, index int) layout.Dimensions {
+					return v.layoutRecentEntry(gtx, t, index)
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: t.Space.S, Right: t.Space.S, Bottom: t.Space.XS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					if v.busy || len(v.recentFiles) == 0 {
 						gtx = gtx.Disabled()
 					}
-					button := material.Button(th, &v.clearRecent, "清空记录")
+					button := material.Button(t.Material(), &v.clearRecent, "清空记录")
 					button.Background = color.NRGBA{}
-					button.Color = color.NRGBA{R: 105, G: 115, B: 130, A: 255}
+					button.Color = t.Colors.FgMuted
 					button.TextSize = unit.Sp(12)
-					button.Inset = layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(8), Right: unit.Dp(8)}
+					button.Inset = layout.Inset{Top: t.Space.S, Bottom: t.Space.S, Left: t.Space.S, Right: t.Space.S}
 					return layout.E.Layout(gtx, button.Layout)
 				})
 			}))
 	})
 }
 
-func (v *viewer) layoutRecentHeader(gtx layout.Context, th *material.Theme) layout.Dimensions {
-	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(6), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+func (v *viewer) layoutRecentHeader(gtx layout.Context, t *theme.Theme) layout.Dimensions {
+	return layout.Inset{Left: t.Space.L, Right: unit.Dp(6), Top: t.Space.XS, Bottom: t.Space.XS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				title := material.Body1(th, "最近文档")
+				title := t.BodyLarge("最近文档")
 				title.Font.Weight = font.SemiBold
 				title.MaxLines = 1
 				return title.Layout(gtx)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				label := material.Caption(th, strconv.Itoa(len(v.recentFiles))+" 项")
-				label.Color = color.NRGBA{R: 115, G: 125, B: 140, A: 255}
+				label := t.Caption(strconv.Itoa(len(v.recentFiles)) + " 项")
+				label.Color = t.Colors.FgMuted
 				return label.Layout(gtx)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return material.Clickable(gtx, &v.closeRecent, func(gtx layout.Context) layout.Dimensions {
 					semantic.DescriptionOp("关闭最近文档").Add(gtx.Ops)
-					return layout.UniformInset(unit.Dp(10)).Layout(gtx, material.Body1(th, "×").Layout)
+					return layout.UniformInset(unit.Dp(10)).Layout(gtx, t.BodyLarge("×").Layout)
 				})
 			}))
 	})
 }
 
-func (v *viewer) layoutRecentEntry(gtx layout.Context, th *material.Theme, index int) layout.Dimensions {
+func (v *viewer) layoutRecentEntry(gtx layout.Context, t *theme.Theme, index int) layout.Dimensions {
 	path := v.recentFiles[index]
 	button := &v.recentEntries[index]
 	current := v.isCurrentRecentFile(path)
 	return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Bottom: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		background := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+		background := t.Colors.Surface
 		if current {
-			background = color.NRGBA{R: 232, G: 241, B: 252, A: 255}
+			background = t.Colors.InfoBg
 		}
 		if button.Hovered() {
-			background = color.NRGBA{R: 220, G: 233, B: 249, A: 255}
+			background = t.Colors.PrimaryContainer
 		}
-		style := material.ButtonLayout(th, button)
+		style := material.ButtonLayout(t.Material(), button)
 		style.Background, style.CornerRadius = background, unit.Dp(6)
 		return style.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			semantic.DescriptionOp(path).Add(gtx.Ops)
@@ -139,20 +141,20 @@ func (v *viewer) layoutRecentEntry(gtx layout.Context, th *material.Theme, index
 							if v.toolbarIcons.document == nil {
 								return layout.Dimensions{Size: gtx.Constraints.Min}
 							}
-							return v.toolbarIcons.document.Layout(gtx, color.NRGBA{R: 83, G: 120, B: 162, A: 255})
+							return v.toolbarIcons.document.Layout(gtx, t.Colors.Primary)
 						})
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								title := material.Body2(th, filepath.Base(path))
+								title := t.Body(filepath.Base(path))
 								title.Font.Weight, title.MaxLines = font.SemiBold, 1
 								return title.Layout(gtx)
 							}),
 							layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								directory := material.Caption(th, filepath.Dir(path))
-								directory.Color = color.NRGBA{R: 111, G: 122, B: 138, A: 255}
+								directory := t.Caption(filepath.Dir(path))
+								directory.Color = t.Colors.FgMuted
 								directory.MaxLines = 1
 								return directory.Layout(gtx)
 							}))
@@ -161,9 +163,9 @@ func (v *viewer) layoutRecentEntry(gtx layout.Context, th *material.Theme, index
 						if !current {
 							return layout.Dimensions{}
 						}
-						return layout.Inset{Left: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							label := material.Caption(th, "当前")
-							label.Color = color.NRGBA{R: 61, G: 106, B: 161, A: 255}
+						return layout.Inset{Left: t.Space.S}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							label := t.Caption("当前")
+							label.Color = t.Colors.Primary
 							return label.Layout(gtx)
 						})
 					}))

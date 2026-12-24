@@ -14,6 +14,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 	"gioui.org/x/colorpicker"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 )
 
 type backgroundPreset struct {
@@ -21,34 +22,34 @@ type backgroundPreset struct {
 	color      color.NRGBA
 }
 
-func (v *viewer) layoutBackgroundMenu(gtx layout.Context, th *material.Theme) {
+func (v *viewer) layoutBackgroundMenu(gtx layout.Context, t *theme.Theme) {
 	m := &v.menu
 	m.backgroundList.Axis = layout.Vertical
-	material.List(th, &m.backgroundList).Layout(gtx, len(backgroundPresets)+2, func(gtx layout.Context, i int) layout.Dimensions {
+	material.List(t.Material(), &m.backgroundList).Layout(gtx, len(backgroundPresets)+2, func(gtx layout.Context, i int) layout.Dimensions {
 		if i == 0 {
-			return menuItem(th, &m.backgroundBack, nil, "‹ 返回菜单")(gtx)
+			return menuItem(t, &m.backgroundBack, nil, "‹ 返回菜单")(gtx)
 		}
 		if i <= len(backgroundPresets) {
 			preset := backgroundPresets[i-1]
 			return material.Clickable(gtx, &m.backgroundButtons[i-1], func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return layout.UniformInset(unit.Dp(12)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.UniformInset(t.Space.M).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							size := min(gtx.Dp(unit.Dp(20)), gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
-							paint.FillShape(gtx.Ops, color.NRGBA{R: 160, G: 160, B: 160, A: 255}, clip.Rect{Max: image.Pt(size, size)}.Op())
+							paint.FillShape(gtx.Ops, t.Colors.FgDisabled, clip.Rect{Max: image.Pt(size, size)}.Op())
 							if size > 2 {
 								paint.FillShape(gtx.Ops, preset.color, clip.Rect{Min: image.Pt(1, 1), Max: image.Pt(size-1, size-1)}.Op())
 							}
 							return layout.Dimensions{Size: image.Pt(size, size)}
 						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+						layout.Rigid(layout.Spacer{Width: t.Space.S}.Layout),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							label := preset.label
 							if v.background == preset.key || (v.background == "" && preset.key == "white") {
 								label = "✓ " + label
 							}
-							return material.Body1(th, label).Layout(gtx)
+							return t.BodyLarge(label).Layout(gtx)
 						}))
 				})
 			})
@@ -57,38 +58,38 @@ func (v *viewer) layoutBackgroundMenu(gtx layout.Context, th *material.Theme) {
 		if v.background == "custom" {
 			label = "✓ " + label
 		}
-		return menuItem(th, &m.backgroundCustomItem, v.toolbarIcons.background, label)(gtx)
+		return menuItem(t, &m.backgroundCustomItem, v.toolbarIcons.background, label)(gtx)
 	})
 }
 
 // 独立弹层给滑块留出空间，矮窗口中可纵向滚动。
-func (v *viewer) layoutBackgroundPicker(gtx layout.Context, th *material.Theme, size image.Point) {
-	width := max(0, min(gtx.Dp(unit.Dp(460)), size.X-gtx.Dp(unit.Dp(24))))
-	height := max(0, min(gtx.Dp(unit.Dp(340)), size.Y-gtx.Dp(unit.Dp(24))))
+func (v *viewer) layoutBackgroundPicker(gtx layout.Context, t *theme.Theme, size image.Point) {
+	width := max(0, min(gtx.Dp(unit.Dp(460)), size.X-gtx.Dp(t.Space.XL)))
+	height := max(0, min(gtx.Dp(unit.Dp(340)), size.Y-gtx.Dp(t.Space.XL)))
 	offset := op.Offset(image.Pt((size.X-width)/2, (size.Y-height)/2)).Push(gtx.Ops)
 	defer offset.Pop()
 	panel := clip.Rect{Max: image.Pt(width, height)}.Push(gtx.Ops)
 	defer panel.Pop()
 	event.Op(gtx.Ops, &v.menu.panel)
-	paint.Fill(gtx.Ops, color.NRGBA{R: 250, G: 250, B: 250, A: 255})
+	paint.Fill(gtx.Ops, t.Colors.Surface)
 	gtx.Constraints = layout.Exact(image.Pt(width, height))
 	v.menu.backgroundPickerList.Axis = layout.Vertical
-	material.List(th, &v.menu.backgroundPickerList).Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
-		return layout.UniformInset(unit.Dp(12)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	material.List(t.Material(), &v.menu.backgroundPickerList).Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+		return layout.UniformInset(t.Space.M).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(material.H6(th, "自定义背景色").Layout),
+				layout.Rigid(t.Title("自定义背景色").Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if gtx.Constraints.Max.X < gtx.Dp(unit.Dp(220)) {
-						return material.Body1(th, "窗口过窄，请加宽后选择颜色。").Layout(gtx)
+						return t.BodyLarge("窗口过窄，请加宽后选择颜色。").Layout(gtx)
 					}
-					return colorpicker.Picker(th, &v.menu.backgroundPicker, "颜色").Layout(gtx)
+					return colorpicker.Picker(t.Material(), &v.menu.backgroundPicker, "颜色").Layout(gtx)
 				}),
-				layout.Rigid(material.Caption(th, v.menu.backgroundError).Layout),
+				layout.Rigid(t.Caption(v.menu.backgroundError).Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(material.Button(th, &v.menu.backgroundCancel, "取消").Layout),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-						layout.Rigid(material.Button(th, &v.menu.backgroundApply, "应用").Layout))
+						layout.Rigid(material.Button(t.Material(), &v.menu.backgroundCancel, "取消").Layout),
+						layout.Rigid(layout.Spacer{Width: t.Space.S}.Layout),
+						layout.Rigid(material.Button(t.Material(), &v.menu.backgroundApply, "应用").Layout))
 				}))
 		})
 	})

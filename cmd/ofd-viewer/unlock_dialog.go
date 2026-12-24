@@ -2,7 +2,6 @@ package main
 
 import (
 	"image"
-	"image/color"
 	"path/filepath"
 
 	"gioui.org/io/event"
@@ -40,24 +39,25 @@ func (m *viewerMenu) showUnlock(filename string, err error) {
 }
 
 func (v *viewer) layoutUnlockDialog(gtx layout.Context, th *material.Theme, size image.Point) {
+	t := v.appThemeOrDefault()
 	m := &v.menu
-	width := max(0, min(gtx.Dp(unit.Dp(460)), size.X-gtx.Dp(unit.Dp(24))))
-	height := max(0, min(gtx.Dp(unit.Dp(490)), size.Y-gtx.Dp(unit.Dp(24))))
+	width := max(0, min(gtx.Dp(unit.Dp(460)), size.X-gtx.Dp(t.Space.XL)))
+	height := max(0, min(gtx.Dp(unit.Dp(490)), size.Y-gtx.Dp(t.Space.XL)))
 	offset := op.Offset(image.Pt((size.X-width)/2, (size.Y-height)/2)).Push(gtx.Ops)
 	defer offset.Pop()
 	panel := clip.Rect{Max: image.Pt(width, height)}.Push(gtx.Ops)
 	defer panel.Pop()
 	event.Op(gtx.Ops, &m.panel)
-	paint.Fill(gtx.Ops, color.NRGBA{R: 250, G: 250, B: 250, A: 255})
+	paint.Fill(gtx.Ops, t.Colors.Surface)
 	gtx.Constraints = layout.Exact(image.Pt(width, height))
 	m.unlockList.Axis = layout.Vertical
 	material.List(th, &m.unlockList).Layout(gtx, 10, func(gtx layout.Context, i int) layout.Dimensions {
-		return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: t.Space.L, Right: t.Space.L, Top: t.Space.XS, Bottom: t.Space.XS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			switch i {
 			case 0:
-				return material.H6(th, "解锁加密文档").Layout(gtx)
+				return t.Title("解锁加密文档").Layout(gtx)
 			case 1:
-				return material.Body1(th, filepath.Base(m.unlockFilename)).Layout(gtx)
+				return t.BodyLarge(filepath.Base(m.unlockFilename)).Layout(gtx)
 			case 2:
 				return material.RadioButton(th, &m.unlockMethod, "password", "口令").Layout(gtx)
 			case 3:
@@ -72,11 +72,11 @@ func (v *viewer) layoutUnlockDialog(gtx layout.Context, th *material.Theme, size
 			case 6:
 				return material.Editor(th, &m.unlockUser, "接收者（可选）").Layout(gtx)
 			case 7:
-				return material.Caption(th, "口令文件保留空格和换行；凭据不会保存。").Layout(gtx)
+				return t.Caption("口令文件保留空格和换行；凭据不会保存。").Layout(gtx)
 			case 8:
-				return material.Caption(th, m.unlockError).Layout(gtx)
+				return t.Caption(m.unlockError).Layout(gtx)
 			default:
-				return layout.Flex{}.Layout(gtx, layout.Rigid(material.Button(th, &m.unlockCancel, "取消").Layout), layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout), layout.Rigid(material.Button(th, &m.unlockApply, "解锁并打开").Layout))
+				return layout.Flex{}.Layout(gtx, layout.Rigid(material.Button(th, &m.unlockCancel, "取消").Layout), layout.Rigid(layout.Spacer{Width: t.Space.S}.Layout), layout.Rigid(material.Button(th, &m.unlockApply, "解锁并打开").Layout))
 			}
 		})
 	})

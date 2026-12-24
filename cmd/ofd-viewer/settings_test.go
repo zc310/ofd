@@ -7,6 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gioui.org/font/gofont"
+	"gioui.org/text"
+	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 )
 
 func TestSettingsRoundTripAndMissingFile(t *testing.T) {
@@ -17,20 +22,20 @@ func TestSettingsRoundTripAndMissingFile(t *testing.T) {
 	}
 	want := viewerSettings{Fit: "page", Recent: []string{filepath.Join(t.TempDir(), "文档.ofd")}, Thumbnails: true, Continuous: true, DoublePage: true, HidePageControls: true,
 		Navigation: true, NavigationTab: "bookmarks", Background: "custom", BackgroundCustom: "#12345680",
-		WindowWidth: 1000, WindowHeight: 700, WindowMaximized: true}
+		Theme: "dark", WindowWidth: 1000, WindowHeight: 700, WindowMaximized: true}
 	if err := saveSettings(path, want); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadSettings(path)
 	if err != nil || got.Fit != want.Fit || got.Thumbnails != want.Thumbnails || got.Continuous != want.Continuous || got.DoublePage != want.DoublePage || got.HidePageControls != want.HidePageControls ||
 		got.WindowWidth != want.WindowWidth || got.WindowHeight != want.WindowHeight || got.WindowMaximized != want.WindowMaximized ||
-		got.Navigation != want.Navigation || got.NavigationTab != want.NavigationTab || got.Background != want.Background || got.BackgroundCustom != want.BackgroundCustom || !slices.Equal(got.Recent, want.Recent) {
+		got.Navigation != want.Navigation || got.NavigationTab != want.NavigationTab || got.Background != want.Background || got.BackgroundCustom != want.BackgroundCustom || got.Theme != want.Theme || !slices.Equal(got.Recent, want.Recent) {
 		t.Fatalf("偏好往返错误: got=%v err=%v", got, err)
 	}
 	var v viewer
 	v.applySettings(got)
 	if v.viewport.mode != fitWhole || !v.continuous.enabled || !v.continuous.double || !v.hidePageControls ||
-		v.background != want.Background || v.backgroundCustom != want.BackgroundCustom {
+		v.background != want.Background || v.backgroundCustom != want.BackgroundCustom || v.themeMode != want.Theme {
 		t.Fatalf("阅读偏好未恢复到视图: %+v", v)
 	}
 	info, err := os.Stat(path)
@@ -94,6 +99,41 @@ func TestNavigationSettingsDefaultToClosedOutlinesAndNormalizeUnknownTab(t *test
 		settings, err := loadSettings(path)
 		if err != nil || settings.Navigation || settings.NavigationTab != "outlines" {
 			t.Fatalf("旧配置或未知标签应回退为关闭的目录侧栏: %+v / %v", settings, err)
+		}
+	}
+}
+
+func TestThemeToggleSwitchesModeAndPreservesShaper(t *testing.T) {
+	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	base := material.NewTheme()
+	base.Shaper = shaper
+	v := viewer{appTheme: theme.WithBase(base), themeMode: "light"}
+	dark := v.toggleTheme(base)
+	if dark.Shaper != shaper || !v.appTheme.IsDark() || v.themeMode != "dark" {
+		t.Fatalf("切换到深色失败: mode=%q dark=%v shaper=%p", v.themeMode, v.appTheme.IsDark(), dark.Shaper)
+	}
+	light := v.toggleTheme(dark)
+	if light.Shaper != shaper || v.appTheme.IsDark() || v.themeMode != "light" {
+		t.Fatalf("切换回浅色失败: mode=%q dark=%v shaper=%p", v.themeMode, v.appTheme.IsDark(), light.Shaper)
+	}
+}
+
+func TestSettingsNormalizeUnknownTheme(t *testing.T) {
+	for _, tc := range []struct {
+		data string
+		want string
+	}{
+		{`{"theme":"dark"}`, "dark"},
+		{`{"theme":"blue"}`, "light"},
+		{`{}`, "light"},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := loadSettings(path)
+		if err != nil || got.Theme != tc.want {
+			t.Fatalf("配置 %s 主题 = %q, %v，期望 %q", tc.data, got.Theme, err, tc.want)
 		}
 	}
 }

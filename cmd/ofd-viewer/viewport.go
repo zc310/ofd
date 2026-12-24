@@ -228,6 +228,7 @@ func (v *viewer) layoutViewport(gtx layout.Context) layout.Dimensions {
 	paint.Fill(gtx.Ops, paperColor(v.background, v.backgroundCustom))
 	v.recording.draw(gtx, v.scene, v.viewport.scale)
 	v.layoutPageLinks(gtx, &v.pageLinks, v.scene, v.viewport.scale, v.viewport.dragging)
+	v.layoutPageSeals(gtx, &v.pageSeals, v.scene, v.viewport.scale, v.viewport.dragging)
 	paperClip.Pop()
 	transform.Pop()
 	cursor := pointer.CursorGrab

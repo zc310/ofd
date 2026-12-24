@@ -12,6 +12,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/cache"
 )
 
@@ -88,14 +89,14 @@ func (s *thumbnailState) handleClicks(gtx layout.Context, current int, busy bool
 }
 
 // 列表仅为当前可见项保留按钮，并在布局时选出一个待渲染项；不在布局中执行渲染。
-func (s *thumbnailState) layout(gtx layout.Context, th *material.Theme, total, current int, disabled bool) layout.Dimensions {
+func (s *thumbnailState) layout(gtx layout.Context, t *theme.Theme, total, current int, disabled bool) layout.Dimensions {
 	if disabled {
 		gtx = gtx.Disabled()
 	}
 	s.list.Axis = layout.Vertical
 	s.next = -1
 	visible := make(map[int]*widget.Clickable)
-	dims := material.List(th, &s.list).Layout(gtx, total, func(gtx layout.Context, page int) layout.Dimensions {
+	dims := material.List(t.Material(), &s.list).Layout(gtx, total, func(gtx layout.Context, page int) layout.Dimensions {
 		button := s.buttons[page]
 		if button == nil {
 			button = new(widget.Clickable)
@@ -115,9 +116,9 @@ func (s *thumbnailState) layout(gtx layout.Context, th *material.Theme, total, c
 			width := gtx.Constraints.Max.X
 			height := min(gtx.Constraints.Max.Y, gtx.Dp(unit.Dp(160)))
 			gtx.Constraints = layout.Exact(image.Pt(width, height))
-			background := color.NRGBA{R: 210, G: 214, B: 220, A: 255}
+			background := t.Colors.Thumbnail
 			if page == current {
-				background = color.NRGBA{R: 165, G: 194, B: 229, A: 255}
+				background = t.Colors.ThumbnailSelected
 			}
 			paint.FillShape(gtx.Ops, background, clip.Rect{Max: image.Pt(width, height)}.Op())
 			return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -128,7 +129,7 @@ func (s *thumbnailState) layout(gtx layout.Context, th *material.Theme, total, c
 						size := image.Pt(max(1, int(float64(imageSize.X)*scale)), max(1, int(float64(imageSize.Y)*scale)))
 						gtx.Constraints = layout.Exact(size)
 						paint.FillShape(gtx.Ops, s.paper, clip.Rect{Max: size}.Op())
-						return thumbnailWithPageBadge(gtx, th, page, func(gtx layout.Context) layout.Dimensions {
+						return thumbnailWithPageBadge(gtx, t, page, func(gtx layout.Context) layout.Dimensions {
 							return (widget.Image{Src: entry.op, Fit: widget.Contain, Position: layout.Center}).Layout(gtx)
 						})
 					})
@@ -137,8 +138,8 @@ func (s *thumbnailState) layout(gtx layout.Context, th *material.Theme, total, c
 				if failed {
 					label = "无法生成"
 				}
-				return thumbnailWithPageBadge(gtx, th, page, func(gtx layout.Context) layout.Dimensions {
-					return layout.Center.Layout(gtx, material.Caption(th, label).Layout)
+				return thumbnailWithPageBadge(gtx, t, page, func(gtx layout.Context) layout.Dimensions {
+					return layout.Center.Layout(gtx, t.Caption(label).Layout)
 				})
 			})
 		})
@@ -148,19 +149,19 @@ func (s *thumbnailState) layout(gtx layout.Context, th *material.Theme, total, c
 }
 
 // 页码覆盖在图片右下角，背景增强深色或透明纸张上的可读性。
-func thumbnailWithPageBadge(gtx layout.Context, th *material.Theme, page int, content layout.Widget) layout.Dimensions {
+func thumbnailWithPageBadge(gtx layout.Context, t *theme.Theme, page int, content layout.Widget) layout.Dimensions {
 	return layout.Stack{Alignment: layout.SE}.Layout(gtx,
 		layout.Expanded(content),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Right: unit.Dp(3), Bottom: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Background{}.Layout(gtx,
 					func(gtx layout.Context) layout.Dimensions {
-						paint.FillShape(gtx.Ops, color.NRGBA{R: 20, G: 24, B: 30, A: 210}, clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(3))).Op(gtx.Ops))
+						paint.FillShape(gtx.Ops, t.Colors.PageBadgeBg, clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(3))).Op(gtx.Ops))
 						return layout.Dimensions{Size: gtx.Constraints.Min}
 					},
 					func(gtx layout.Context) layout.Dimensions {
-						label := material.Caption(th, strconv.Itoa(page+1))
-						label.Color = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+						label := t.Caption(strconv.Itoa(page + 1))
+						label.Color = t.Colors.PageBadgeFg
 						label.MaxLines = 1
 						return layout.Inset{Left: unit.Dp(5), Right: unit.Dp(5), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, label.Layout)
 					})

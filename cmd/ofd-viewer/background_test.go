@@ -190,7 +190,7 @@ func TestThumbnailPaperChangesWithoutRegeneratingImage(t *testing.T) {
 	var router input.Router
 	gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(120, 160)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
 	state.paper = paperColor("mint-green", "")
-	state.layout(gtx, continuousTestTheme(), 1, 0, false)
+	state.layout(gtx, continuousTestAppTheme(), 1, 0, false)
 	if err := window.Frame(&ops); err != nil {
 		t.Fatal(err)
 	}

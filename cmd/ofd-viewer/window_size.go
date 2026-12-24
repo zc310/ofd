@@ -10,6 +10,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 )
 
 func rememberWindowGeometry() bool {
@@ -84,16 +85,16 @@ func defaultWindowSize(th *material.Theme) (unit.Dp, unit.Dp) {
 		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Constraints: layout.Constraints{Max: image.Pt(int(defaultWindowWidth), 2000)},
 	}
-	var v viewer
+	v := viewer{appTheme: theme.WithBase(th)}
 	header := v.layoutHeader(gtx, th).Size.Y
 	ops.Reset()
-	status := v.layoutStatus(gtx, th).Size.Y
+	status := v.layoutStatus(gtx).Size.Y
 	pageWidth := float64(defaultWindowWidth - 2*readingMargin)
 	pageHeight := math.Ceil(pageWidth * 297 / 210)
 	return defaultWindowWidth, unit.Dp(pageHeight) + 2*readingMargin + unit.Dp(header+status)
 }
 
-func (v *viewer) layoutStatus(gtx layout.Context, th *material.Theme) layout.Dimensions {
+func (v *viewer) layoutStatus(gtx layout.Context) layout.Dimensions {
 	status := v.status
 	if status == "" {
 		if v.compactToolbar {
@@ -105,5 +106,6 @@ func (v *viewer) layoutStatus(gtx layout.Context, th *material.Theme) layout.Dim
 			status = "Ctrl+滚轮：缩放 | 拖动 / 滚轮：平移 | 方向键：翻页 | G：跳转 | Esc：退出"
 		}
 	}
-	return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, material.Caption(th, status).Layout)
+	space := v.appThemeOrDefault().Space.S
+	return layout.Inset{Left: space, Right: space}.Layout(gtx, v.appThemeOrDefault().Caption(status).Layout)
 }

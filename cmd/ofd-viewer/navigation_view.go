@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"slices"
 	"strconv"
 
@@ -14,6 +13,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 )
 
 type navigationTab uint8
@@ -69,7 +69,7 @@ func (s *navigationState) rebuildVisible() {
 }
 
 func (v *viewer) persistNavigation(settings *viewerSettings, persist func()) {
-	settings.Navigation, settings.Thumbnails = v.navigation.open, v.thumbnails.open
+	settings.Navigation, settings.Thumbnails, settings.Signatures = v.navigation.open, v.thumbnails.open, v.signatures.open
 	settings.NavigationTab = "outlines"
 	if v.navigation.tab == navigationBookmarks {
 		settings.NavigationTab = "bookmarks"
@@ -83,6 +83,7 @@ func (v *viewer) handleNavigation(gtx layout.Context, settings *viewerSettings, 
 		s.open = !s.open
 		if s.open {
 			v.thumbnails.open, v.thumbnails.buttons = false, nil
+			v.signatures.open = false
 			v.showRecent = false
 		}
 		v.persistNavigation(settings, persist)
@@ -135,7 +136,7 @@ func (v *viewer) handleNavigation(gtx layout.Context, settings *viewerSettings, 
 }
 
 func (v *viewer) sidebarOpen() bool {
-	return v.thumbnails.open || v.navigation.open
+	return v.thumbnails.open || v.navigation.open || v.signatures.open
 }
 
 func (v *viewer) sidebarWidth(gtx layout.Context, compact bool) int {
@@ -143,8 +144,8 @@ func (v *viewer) sidebarWidth(gtx layout.Context, compact bool) int {
 	if compact {
 		width = 220
 	}
-	if v.navigation.open {
-		width = 280
+	if v.navigation.open || v.signatures.open {
+		width = signatureSidebarWidth
 	}
 	limit := gtx.Constraints.Max.X / 3
 	if compact {
@@ -155,22 +156,25 @@ func (v *viewer) sidebarWidth(gtx layout.Context, compact bool) int {
 
 func (v *viewer) layoutSidebar(gtx layout.Context, th *material.Theme) layout.Dimensions {
 	if v.navigation.open {
-		return v.navigation.layout(gtx, th, v.page, v.busy)
+		return v.navigation.layout(gtx, v.appThemeOrDefault(), v.page, v.busy)
 	}
-	return v.thumbnails.layout(gtx, th, v.total, v.page, v.busy)
+	if v.signatures.open {
+		return v.signatures.layout(gtx, v.appThemeOrDefault(), v.page, v.busy)
+	}
+	return v.thumbnails.layout(gtx, v.appThemeOrDefault(), v.total, v.page, v.busy)
 }
 
-func (s *navigationState) layout(gtx layout.Context, th *material.Theme, current int, busy bool) layout.Dimensions {
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 242, G: 244, B: 247, A: 255}, clip.Rect{Max: gtx.Constraints.Max}.Op())
+func (s *navigationState) layout(gtx layout.Context, t *theme.Theme, current int, busy bool) layout.Dimensions {
+	paint.FillShape(gtx.Ops, t.Colors.SurfaceVariant, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, s.tabButton(th, navigationOutlines, "目录")),
-				layout.Flexed(1, s.tabButton(th, navigationBookmarks, "书签")),
+				layout.Flexed(1, s.tabButton(t, navigationOutlines, "目录")),
+				layout.Flexed(1, s.tabButton(t, navigationBookmarks, "书签")),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return material.Clickable(gtx, &s.close, func(gtx layout.Context) layout.Dimensions {
 						semantic.DescriptionOp("关闭书签/目录侧栏").Add(gtx.Ops)
-						return layout.UniformInset(unit.Dp(10)).Layout(gtx, material.Body1(th, "×").Layout)
+						return layout.UniformInset(unit.Dp(10)).Layout(gtx, t.BodyLarge("×").Layout)
 					})
 				}))
 		}),
@@ -180,7 +184,7 @@ func (s *navigationState) layout(gtx layout.Context, th *material.Theme, current
 				if s.tab == navigationBookmarks {
 					label = "文档没有书签"
 				}
-				return layout.Center.Layout(gtx, material.Body2(th, label).Layout)
+				return layout.Center.Layout(gtx, t.Body(label).Layout)
 			}
 			if busy {
 				gtx = gtx.Disabled()
@@ -188,35 +192,35 @@ func (s *navigationState) layout(gtx layout.Context, th *material.Theme, current
 			list := &s.lists[s.tab]
 			list.Axis = layout.Vertical
 			rows := make(map[int]*navigationRow)
-			dims := material.List(th, list).Layout(gtx, len(s.visible), func(gtx layout.Context, rowIndex int) layout.Dimensions {
+			dims := material.List(t.Material(), list).Layout(gtx, len(s.visible), func(gtx layout.Context, rowIndex int) layout.Dimensions {
 				index := s.visible[rowIndex]
 				row := s.rows[index]
 				if row == nil {
 					row = new(navigationRow)
 				}
 				rows[index] = row
-				return s.layoutRow(gtx, th, index, row, current)
+				return s.layoutRow(gtx, t, index, row, current)
 			})
 			s.rows = rows
 			return dims
 		}))
 }
 
-func (s *navigationState) tabButton(th *material.Theme, tab navigationTab, title string) layout.Widget {
+func (s *navigationState) tabButton(t *theme.Theme, tab navigationTab, title string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		button := material.Button(th, &s.tabs[tab], title)
+		button := material.Button(t.Material(), &s.tabs[tab], title)
 		button.Inset = layout.UniformInset(unit.Dp(10))
 		button.CornerRadius = 0
-		button.Background = color.NRGBA{R: 233, G: 237, B: 242, A: 255}
-		button.Color = th.Fg
+		button.Background = t.Colors.Control
+		button.Color = t.Colors.Fg
 		if s.tab == tab {
-			button.Background = color.NRGBA{R: 185, G: 208, B: 232, A: 255}
+			button.Background = t.Colors.ControlActive
 		}
 		return button.Layout(gtx)
 	}
 }
 
-func (s *navigationState) layoutRow(gtx layout.Context, th *material.Theme, index int, row *navigationRow, current int) layout.Dimensions {
+func (s *navigationState) layoutRow(gtx layout.Context, t *theme.Theme, index int, row *navigationRow, current int) layout.Dimensions {
 	item := &s.items[s.tab][index]
 	selected := item.link.target != nil && item.link.target.Page == current
 	recording := op.Record(gtx.Ops)
@@ -225,7 +229,7 @@ func (s *navigationState) layoutRow(gtx layout.Context, th *material.Theme, inde
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if s.tab != navigationOutlines || item.end <= index+1 {
-					return layout.Spacer{Width: unit.Dp(24)}.Layout(gtx)
+					return layout.Spacer{Width: t.Space.XL}.Layout(gtx)
 				}
 				return material.Clickable(gtx, &row.toggleButton, func(gtx layout.Context) layout.Dimensions {
 					label, description := "▸", "展开 "+item.title
@@ -233,7 +237,7 @@ func (s *navigationState) layoutRow(gtx layout.Context, th *material.Theme, inde
 						label, description = "▾", "折叠 "+item.title
 					}
 					semantic.DescriptionOp(description).Add(gtx.Ops)
-					return layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(10), Right: unit.Dp(8)}.Layout(gtx, material.Body2(th, label).Layout)
+					return layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(10), Right: t.Space.S}.Layout(gtx, t.Body(label).Layout)
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -243,7 +247,7 @@ func (s *navigationState) layoutRow(gtx layout.Context, th *material.Theme, inde
 				return material.Clickable(gtx, &row.selectButton, func(gtx layout.Context) layout.Dimensions {
 					semantic.DescriptionOp(item.title).Add(gtx.Ops)
 					semantic.SelectedOp(selected).Add(gtx.Ops)
-					return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: t.Space.M, Bottom: t.Space.M, Right: t.Space.S}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								if item.link.target == nil {
@@ -252,15 +256,15 @@ func (s *navigationState) layoutRow(gtx layout.Context, th *material.Theme, inde
 								// 页码固定宽度，长标题不能挤掉全局目标页码。
 								width := min(gtx.Dp(unit.Dp(40)), gtx.Constraints.Max.X/3)
 								gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
-								label := material.Caption(th, strconv.Itoa(item.link.target.Page+1))
+								label := t.Caption(strconv.Itoa(item.link.target.Page + 1))
 								label.MaxLines = 1
 								return label.Layout(gtx)
 							}),
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-								label := material.Body2(th, item.title)
+								label := t.Body(item.title)
 								label.MaxLines = 1
 								if !gtx.Enabled() {
-									label.Color = color.NRGBA{R: 135, G: 140, B: 147, A: 255}
+									label.Color = t.Colors.FgDisabled
 								}
 								return label.Layout(gtx)
 							}))
@@ -270,7 +274,7 @@ func (s *navigationState) layoutRow(gtx layout.Context, th *material.Theme, inde
 	})
 	call := recording.Stop()
 	if selected {
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 208, G: 225, B: 244, A: 255}, clip.Rect{Max: dims.Size}.Op())
+		paint.FillShape(gtx.Ops, t.Colors.PrimaryContainer, clip.Rect{Max: dims.Size}.Op())
 	}
 	call.Add(gtx.Ops)
 	return dims

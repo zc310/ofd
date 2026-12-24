@@ -2,7 +2,6 @@ package main
 
 import (
 	"image"
-	"image/color"
 	"math"
 	"strconv"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/render/drawing"
 )
 
@@ -82,6 +82,7 @@ func (v *viewer) layoutPageLinks(gtx layout.Context, p *pageLinkPointer, scene p
 }
 
 func (v *viewer) layoutLinkPreview(gtx layout.Context, th *material.Theme) {
+	t := v.appThemeOrDefault()
 	s := &v.linkPreview
 	if !s.active || v.busy || v.menu.open || v.menu.about || v.showRecent {
 		s.source = nil
@@ -99,19 +100,19 @@ func (v *viewer) layoutLinkPreview(gtx layout.Context, th *material.Theme) {
 	}
 	defer op.Offset(frame.Min).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(frame.Size())
-	paintLinkPreviewShadow(gtx)
-	radius := gtx.Dp(unit.Dp(7))
+	t.Shadow(gtx, frame.Size(), t.Radius.L, 1)
+	radius := gtx.Dp(t.Radius.L)
 	defer clip.UniformRRect(image.Rectangle{Max: frame.Size()}, radius).Push(gtx.Ops).Pop()
-	paint.Fill(gtx.Ops, color.NRGBA{R: 130, G: 143, B: 162, A: 255})
+	paint.Fill(gtx.Ops, t.Colors.Border)
 	layout.UniformInset(unit.Dp(1)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		// 内外圆角保持同心，底板和图片都不能覆盖转角处的灰色边框。
 		innerRadius := max(0, radius-gtx.Dp(unit.Dp(1)))
 		defer clip.UniformRRect(image.Rectangle{Max: size}, innerRadius).Push(gtx.Ops).Pop()
 		// 透明纸张仍需不透明底板，避免预览内容与下层正文重叠。
-		paint.Fill(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+		paint.Fill(gtx.Ops, t.Colors.Surface)
 		paint.Fill(gtx.Ops, paperColor(v.background, v.backgroundCustom))
-		return linkPreviewWithPageBadge(gtx, th, s.target.Page, func(gtx layout.Context) layout.Dimensions {
+		return linkPreviewWithPageBadge(gtx, t, s.target.Page, func(gtx layout.Context) layout.Dimensions {
 			if v.thumbnails.previews != nil {
 				if entry, ok := v.thumbnails.previews.Get(s.target.Page); ok {
 					offset, imageSize := linkPreviewCrop(size, entry.image.Bounds().Size(), s.target)
@@ -126,13 +127,13 @@ func (v *viewer) layoutLinkPreview(gtx layout.Context, th *material.Theme) {
 					label = "无法生成预览"
 				}
 			}
-			return layout.Center.Layout(gtx, material.Body2(th, label).Layout)
+			return layout.Center.Layout(gtx, t.Body(label).Layout)
 		})
 	})
 }
 
 // 页码固定在浮层右下角，不跟随目标图片的局部裁剪，也不注册交互热区。
-func linkPreviewWithPageBadge(gtx layout.Context, th *material.Theme, page int, content layout.Widget) layout.Dimensions {
+func linkPreviewWithPageBadge(gtx layout.Context, t *theme.Theme, page int, content layout.Widget) layout.Dimensions {
 	size := gtx.Constraints.Max
 	text := "第 " + strconv.Itoa(page+1) + " 页"
 	return layout.Stack{Alignment: layout.SE}.Layout(gtx,
@@ -147,28 +148,17 @@ func linkPreviewWithPageBadge(gtx layout.Context, th *material.Theme, page int, 
 					func(gtx layout.Context) layout.Dimensions {
 						defer clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(4))).Push(gtx.Ops).Pop()
 						semantic.DescriptionOp(text).Add(gtx.Ops)
-						paint.Fill(gtx.Ops, color.NRGBA{R: 20, G: 24, B: 30, A: 210})
+						paint.Fill(gtx.Ops, t.Colors.PageBadgeBg)
 						return layout.Dimensions{Size: gtx.Constraints.Min}
 					},
 					func(gtx layout.Context) layout.Dimensions {
-						label := material.Caption(th, text)
-						label.Color = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+						label := t.Caption(text)
+						label.Color = t.Colors.PageBadgeFg
 						label.MaxLines = 1
 						return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(3), Bottom: unit.Dp(3)}.Layout(gtx, label.Layout)
 					})
 			})
 		}))
-}
-
-// 多层低透明度圆角扩散形成柔和外阴影；在内容裁剪前绘制，避免阴影被卡片边缘截掉。
-func paintLinkPreviewShadow(gtx layout.Context) {
-	offset := image.Pt(0, gtx.Dp(unit.Dp(5)))
-	bounds := image.Rectangle{Max: gtx.Constraints.Max}.Add(offset)
-	for spread := 12; spread > 0; spread-- {
-		radius := gtx.Dp(unit.Dp(spread))
-		paint.FillShape(gtx.Ops, color.NRGBA{R: 23, G: 32, B: 51, A: uint8(3 + (12-spread)/2)},
-			clip.UniformRRect(bounds.Inset(-radius), gtx.Dp(unit.Dp(7+spread))).Op(gtx.Ops))
-	}
 }
 
 // 浮层尺寸和摆放沿用 WASM：宽至多820 dp、高至多420 dp或窗口45%，优先放在链接上方。

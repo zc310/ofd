@@ -18,6 +18,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
@@ -28,7 +29,7 @@ type toolbarIcons struct {
 	zoomOut, zoomIn              *widget.Icon
 	menu                         *widget.Icon
 	thumbnail, fitPage, fitWidth *widget.Icon
-	navigation                   *widget.Icon
+	navigation, signature        *widget.Icon
 	continuous, pageControls     *widget.Icon
 	about, exit                  *widget.Icon
 	background                   *widget.Icon
@@ -56,6 +57,7 @@ func (i *toolbarIcons) init() {
 	i.menu = load("菜单", icons.NavigationMoreVert)
 	i.thumbnail = load("缩略图", icons.ActionViewModule)
 	i.navigation = load("书签/目录", icons.ActionBookmarkBorder)
+	i.signature = load("签章", icons.ActionVerifiedUser)
 	i.fitPage = load("适合页面", icons.ImageCropFree)
 	i.fitWidth = load("适合宽度", icons.ImageCropLandscape)
 	i.continuous = load("连续阅读", icons.ActionViewStream)
@@ -68,21 +70,22 @@ func (i *toolbarIcons) init() {
 
 // 菜单固定在工具栏右侧，不随工具栏换行或滚动离开窗口。
 func (v *viewer) layoutHeader(gtx layout.Context, th *material.Theme) layout.Dimensions {
+	t := v.appThemeOrDefault()
 	v.compactToolbar = gtx.Constraints.Max.X < gtx.Dp(unit.Dp(600))
 	return layout.Flex{Alignment: layout.Start}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return v.layoutToolbar(gtx, th) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.UniformInset(t.Space.S).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				v.toolbarIcons.init()
-				return toolbarSquareButton(th, &v.menu.button, v.toolbarIcons.menu, "菜单", false, v.menu.open)(gtx)
+				return toolbarSquareButton(v.appThemeOrDefault(), &v.menu.button, v.toolbarIcons.menu, "菜单", false, v.menu.open)(gtx)
 			})
 		}))
 }
 
 // 顶栏使用中性圆角矩形，与 Fyne 版工具栏一致，并保留适合触摸的点击面积。
-func toolbarSquareButton(th *material.Theme, button *widget.Clickable, icon *widget.Icon, label string, disabled, active bool) layout.Widget {
+func toolbarSquareButton(t *theme.Theme, button *widget.Clickable, icon *widget.Icon, label string, disabled, active bool) layout.Widget {
 	if icon == nil {
-		return toolbarButton(th, button, label, disabled, active)
+		return toolbarButton(t, button, label, disabled, active)
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		if disabled {
@@ -91,20 +94,20 @@ func toolbarSquareButton(th *material.Theme, button *widget.Clickable, icon *wid
 		size := min(gtx.Dp(unit.Dp(54)), gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
 		gtx.Constraints = layout.Exact(image.Pt(size, size))
 		return layout.UniformInset(unit.Dp(3)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			style := material.ButtonLayout(th, button)
-			style.CornerRadius = unit.Dp(5)
-			style.Background = color.NRGBA{R: 229, G: 231, B: 234, A: 255}
+			style := material.ButtonLayout(t.Material(), button)
+			style.CornerRadius = t.Radius.S + unit.Dp(1)
+			style.Background = t.Colors.Control
 			if active {
-				style.Background = color.NRGBA{R: 185, G: 208, B: 232, A: 255}
+				style.Background = t.Colors.ControlActive
 			}
 			return style.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				semantic.DescriptionOp(label).Add(gtx.Ops)
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					iconSize := min(gtx.Dp(unit.Dp(22)), gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
 					gtx.Constraints = layout.Exact(image.Pt(iconSize, iconSize))
-					foreground := color.NRGBA{R: 48, G: 52, B: 58, A: 255}
+					foreground := t.Colors.ControlFg
 					if disabled {
-						foreground = color.NRGBA{R: 155, G: 158, B: 163, A: 255}
+						foreground = t.Colors.FgDisabled
 					}
 					return icon.Layout(gtx, foreground)
 				})
@@ -139,64 +142,65 @@ func (v *viewer) handleScaleButtons(gtx layout.Context, settings *viewerSettings
 
 // 页码控件叠放在阅读区底部，不改变页面视口尺寸。
 func (v *viewer) layoutPageControls(gtx layout.Context, th *material.Theme) layout.Dimensions {
+	t := v.appThemeOrDefault()
 	v.toolbarIcons.init()
-	return layout.Inset{Bottom: unit.Dp(12), Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Bottom: t.Space.M, Left: t.Space.XS, Right: t.Space.XS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Stack{}.Layout(gtx,
 			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 242, G: 243, B: 245, A: 248}, clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(14))).Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, t.Colors.PageControls, clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(14))).Op(gtx.Ops))
 				return layout.Dimensions{Size: gtx.Constraints.Min}
 			}),
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(pageNavigationButton(th, &v.previous, v.toolbarIcons.previous, "上一页", v.busy || v.total == 0 || v.page <= 0)),
+					layout.Rigid(pageNavigationButton(v.appThemeOrDefault(), &v.previous, v.toolbarIcons.previous, "上一页", v.busy || v.total == 0 || v.page <= 0)),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if v.busy || v.total == 0 {
 							gtx = gtx.Disabled()
 						}
 						width := min(gtx.Dp(unit.Dp(55)), gtx.Constraints.Max.X)
 						gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
-						borderColor := color.NRGBA{R: 185, G: 190, B: 197, A: 255}
+						borderColor := t.Colors.Outline
 						if gtx.Focused(&v.pageInput) {
-							borderColor = color.NRGBA{R: 67, G: 117, B: 173, A: 255}
+							borderColor = t.Colors.Info
 						}
 						border := widget.Border{Color: borderColor, CornerRadius: unit.Dp(6), Width: unit.Dp(1)}
 						return border.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, material.Editor(th, &v.pageInput, "页码").Layout)
+							return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: t.Space.XS, Bottom: t.Space.XS}.Layout(gtx, material.Editor(th, &v.pageInput, "页码").Layout)
 						})
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Left: unit.Dp(5), Right: unit.Dp(5)}.Layout(gtx, material.Body1(th, fmt.Sprintf("/ %d", v.total)).Layout)
+						return layout.Inset{Left: unit.Dp(5), Right: unit.Dp(5)}.Layout(gtx, t.BodyLarge(fmt.Sprintf("/ %d", v.total)).Layout)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if v.busy || v.total == 0 {
 							gtx = gtx.Disabled()
 						}
 						button := material.Button(th, &v.jumpButton, "跳转")
-						button.Background = color.NRGBA{R: 221, G: 225, B: 230, A: 255}
-						button.Color = color.NRGBA{R: 48, G: 52, B: 58, A: 255}
+						button.Background = t.Colors.Control
+						button.Color = t.Colors.ControlFg
 						button.CornerRadius = unit.Dp(6)
 						return button.Layout(gtx)
 					}),
-					layout.Rigid(pageNavigationButton(th, &v.next, v.toolbarIcons.next, "下一页", v.busy || v.total == 0 || v.page+1 >= v.total)),
+					layout.Rigid(pageNavigationButton(v.appThemeOrDefault(), &v.next, v.toolbarIcons.next, "下一页", v.busy || v.total == 0 || v.page+1 >= v.total)),
 				)
 			}))
 	})
 }
 
 // 翻页图标使用透明背景，避免在浮动栏上出现与工具栏不一致的实心圆。
-func pageNavigationButton(th *material.Theme, button *widget.Clickable, icon *widget.Icon, label string, disabled bool) layout.Widget {
+func pageNavigationButton(t *theme.Theme, button *widget.Clickable, icon *widget.Icon, label string, disabled bool) layout.Widget {
 	if icon == nil {
-		return toolbarButton(th, button, label, disabled, false)
+		return toolbarButton(t, button, label, disabled, false)
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		if disabled {
 			gtx = gtx.Disabled()
 		}
-		style := material.IconButton(th, button, icon, label)
+		style := material.IconButton(t.Material(), button, icon, label)
 		style.Background = color.NRGBA{}
-		style.Color = color.NRGBA{R: 48, G: 52, B: 58, A: 255}
+		style.Color = t.Colors.ControlFg
 		if disabled {
-			style.Color = color.NRGBA{R: 160, G: 164, B: 170, A: 255}
+			style.Color = t.Colors.FgDisabled
 		}
 		return style.Layout(gtx)
 	}
@@ -229,31 +233,28 @@ func toolbarFlow(gtx layout.Context, gap int, items ...layout.Widget) layout.Dim
 	return layout.Dimensions{Size: gtx.Constraints.Constrain(image.Pt(width, y+rowHeight))}
 }
 
-func toolbarButton(th *material.Theme, button *widget.Clickable, label string, disabled, active bool) layout.Widget {
+func toolbarButton(t *theme.Theme, button *widget.Clickable, label string, disabled, active bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		if disabled {
 			gtx = gtx.Disabled()
 		}
-		style := material.Button(th, button, label)
-		if active {
-			style.Background = color.NRGBA{R: 30, G: 92, B: 155, A: 255}
-		}
-		return style.Layout(gtx)
+		return t.ToolbarButton(button, label, active).Layout(gtx)
 	}
 }
 
 // toolbarIconButton 保留可见文字与语义描述；图标不可用时退回文字按钮。
-func toolbarIconButton(th *material.Theme, button *widget.Clickable, icon *widget.Icon, label string, disabled, active bool) layout.Widget {
+func toolbarIconButton(t *theme.Theme, button *widget.Clickable, icon *widget.Icon, label string, disabled, active bool) layout.Widget {
 	if icon == nil {
-		return toolbarButton(th, button, label, disabled, active)
+		return toolbarButton(t, button, label, disabled, active)
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		if disabled {
 			gtx = gtx.Disabled()
 		}
-		style := material.ButtonLayout(th, button)
+		style := material.ButtonLayout(t.Material(), button)
+		style.Background = t.Colors.Control
 		if active {
-			style.Background = color.NRGBA{R: 30, G: 92, B: 155, A: 255}
+			style.Background = t.Colors.Primary
 		}
 		return style.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			semantic.DescriptionOp(label).Add(gtx.Ops)
@@ -265,12 +266,12 @@ func toolbarIconButton(th *material.Theme, button *widget.Clickable, icon *widge
 							return layout.Dimensions{}
 						}
 						gtx.Constraints.Min = image.Pt(size, size)
-						return icon.Layout(gtx, th.ContrastFg)
+						return icon.Layout(gtx, t.Colors.OnPrimary)
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(5)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						labelStyle := material.Body2(th, label)
-						labelStyle.Color = th.ContrastFg
+						labelStyle := t.Body(label)
+						labelStyle.Color = t.Colors.OnPrimary
 						return labelStyle.Layout(gtx)
 					}))
 			})
@@ -288,8 +289,8 @@ func (v *viewer) layoutToolbar(gtx layout.Context, th *material.Theme) layout.Di
 	})
 }
 
-func (v *viewer) layoutToolbarContent(gtx layout.Context, th *material.Theme) layout.Dimensions {
-	return v.layoutToolbarContentForOS(gtx, th, runtime.GOOS)
+func (v *viewer) layoutToolbarContent(gtx layout.Context, _ *material.Theme) layout.Dimensions {
+	return v.layoutToolbarContentForOS(gtx, v.appThemeOrDefault(), runtime.GOOS)
 }
 
 func (v *viewer) toolbarDocumentName() string {
@@ -299,8 +300,8 @@ func (v *viewer) toolbarDocumentName() string {
 	return filepath.Base(v.thumbnails.filename)
 }
 
-func (v *viewer) layoutToolbarContentForOS(gtx layout.Context, th *material.Theme, goos string) layout.Dimensions {
-	return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+func (v *viewer) layoutToolbarContentForOS(gtx layout.Context, t *theme.Theme, goos string) layout.Dimensions {
+	return layout.UniformInset(t.Space.S).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		v.toolbarIcons.init()
 		disabled := v.busy || v.scene == nil
 		thumbnails := "缩略图：关"
@@ -309,21 +310,22 @@ func (v *viewer) layoutToolbarContentForOS(gtx layout.Context, th *material.Them
 		}
 		zoom := v.zoomLabel(gtx.Metric.PxPerDp)
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(toolbarSquareButton(th, &v.open, v.toolbarIcons.open, "打开 (O)", v.busy, false)),
+			layout.Rigid(toolbarSquareButton(t, &v.open, v.toolbarIcons.open, "打开 (O)", v.busy, false)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if goos == "android" || goos == "js" {
 					return layout.Dimensions{}
 				}
-				return toolbarSquareButton(th, &v.recentButton, v.toolbarIcons.recent, "最近文件", v.busy, v.showRecent)(gtx)
+				return toolbarSquareButton(t, &v.recentButton, v.toolbarIcons.recent, "最近文件", v.busy, v.showRecent)(gtx)
 			}),
-			layout.Rigid(toolbarSquareButton(th, &v.thumbnailButton, v.toolbarIcons.thumbnail, thumbnails, disabled, v.thumbnails.open)),
-			layout.Rigid(toolbarSquareButton(th, &v.navigationButton, v.toolbarIcons.navigation, "书签/目录", disabled, v.navigation.open)),
+			layout.Rigid(toolbarSquareButton(t, &v.thumbnailButton, v.toolbarIcons.thumbnail, thumbnails, disabled, v.thumbnails.open)),
+			layout.Rigid(toolbarSquareButton(t, &v.navigationButton, v.toolbarIcons.navigation, "书签/目录", disabled, v.navigation.open)),
+			layout.Rigid(toolbarSquareButton(t, &v.signatureButton, v.toolbarIcons.signature, "签章", disabled, v.signatures.open)),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				title := v.toolbarDocumentName()
 				if goos != "android" || title == "" {
 					return layout.Dimensions{Size: gtx.Constraints.Min}
 				}
-				label := material.Body2(th, title)
+				label := t.Body(title)
 				label.MaxLines = 1
 				return layout.Center.Layout(gtx, label.Layout)
 			}),
@@ -332,9 +334,9 @@ func (v *viewer) layoutToolbarContentForOS(gtx layout.Context, th *material.Them
 					return layout.Dimensions{}
 				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(toolbarSquareButton(th, &v.zoomOut, v.toolbarIcons.zoomOut, "缩小", disabled, false)),
-					layout.Rigid(zoomIndicator(th, zoom)),
-					layout.Rigid(toolbarSquareButton(th, &v.zoomIn, v.toolbarIcons.zoomIn, "放大", disabled, false)))
+					layout.Rigid(toolbarSquareButton(t, &v.zoomOut, v.toolbarIcons.zoomOut, "缩小", disabled, false)),
+					layout.Rigid(zoomIndicator(t, zoom)),
+					layout.Rigid(toolbarSquareButton(t, &v.zoomIn, v.toolbarIcons.zoomIn, "放大", disabled, false)))
 			}),
 		)
 	})
@@ -350,11 +352,11 @@ func (v *viewer) zoomLabel(pixelsPerDp float32) string {
 }
 
 // 固定比例文本宽度，避免跨页或缩放时数字位数变化推动相邻按钮。
-func zoomIndicator(th *material.Theme, value string) layout.Widget {
+func zoomIndicator(t *theme.Theme, value string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Dp(unit.Dp(72)), gtx.Constraints.Max.X)
 		gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
-		label := material.Body1(th, value)
+		label := t.BodyLarge(value)
 		label.MaxLines = 1
 		return layout.Center.Layout(gtx, label.Layout)
 	}

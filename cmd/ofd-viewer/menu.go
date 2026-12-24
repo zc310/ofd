@@ -5,12 +5,12 @@ import (
 	_ "embed"
 	"fmt"
 	"image"
-	"image/color"
 	_ "image/png"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -19,6 +19,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"gioui.org/x/colorpicker"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/version"
 )
 
@@ -43,6 +44,7 @@ type viewerMenu struct {
 	aboutLink                                         widget.Clickable
 	defaultReaderItem                                 widget.Clickable
 	backgroundItem, backgroundBack, backgroundApply   widget.Clickable
+	themeToggle                                       widget.Clickable
 	exportItem, exportCancel, exportApply             widget.Clickable
 	exportFormat, exportBackground                    widget.Enum
 	exportDPIInput                                    widget.Editor
@@ -239,6 +241,7 @@ func aboutLines() []string {
 
 // 弹层最后绘制，并覆盖输入区域；底层文档不接收弹层内外的点击。
 func (v *viewer) layoutMenuOverlay(gtx layout.Context, th *material.Theme) {
+	t := v.appThemeOrDefault()
 	m := &v.menu
 	if !m.open && !m.about && !m.unlockOpen {
 		return
@@ -249,7 +252,7 @@ func (v *viewer) layoutMenuOverlay(gtx layout.Context, th *material.Theme) {
 	background.Constraints = layout.Exact(size)
 	m.backdrop.Layout(background, func(gtx layout.Context) layout.Dimensions {
 		if m.about || m.backgroundPicking || m.exportOpen || m.unlockOpen {
-			paint.Fill(gtx.Ops, color.NRGBA{A: 110})
+			paint.Fill(gtx.Ops, t.Colors.Overlay)
 		}
 		return layout.Dimensions{Size: size}
 	})
@@ -262,7 +265,7 @@ func (v *viewer) layoutMenuOverlay(gtx layout.Context, th *material.Theme) {
 		return
 	}
 	if m.backgroundPicking {
-		v.layoutBackgroundPicker(gtx, th, size)
+		v.layoutBackgroundPicker(gtx, t, size)
 		return
 	}
 	if m.exportOpen {
@@ -277,12 +280,12 @@ func (v *viewer) layoutMenuOverlay(gtx layout.Context, th *material.Theme) {
 	panel := clip.Rect{Max: image.Pt(width, height)}.Push(gtx.Ops)
 	defer panel.Pop()
 	event.Op(gtx.Ops, &m.panel)
-	paint.Fill(gtx.Ops, color.NRGBA{R: 250, G: 250, B: 250, A: 255})
+	paint.Fill(gtx.Ops, t.Colors.Surface)
 	gtx.Constraints = layout.Exact(image.Pt(width, height))
 	m.list.Axis = layout.Vertical
 	v.toolbarIcons.init()
 	if m.backgroundOpen {
-		v.layoutBackgroundMenu(gtx, th)
+		v.layoutBackgroundMenu(gtx, t)
 		return
 	}
 	items := v.viewMenuItems()
@@ -291,7 +294,7 @@ func (v *viewer) layoutMenuOverlay(gtx layout.Context, th *material.Theme) {
 		if item.disabled {
 			gtx = gtx.Disabled()
 		}
-		return menuItem(th, item.button, item.icon, item.label)(gtx)
+		return menuItem(t, item.button, item.icon, item.label)(gtx)
 	})
 }
 
@@ -332,8 +335,13 @@ func (v *viewer) viewMenuItems() []viewMenuItem {
 	if v.compactToolbar {
 		items = append(items, viewMenuItem{"缩小", &v.zoomOut, v.toolbarIcons.zoomOut, unavailable}, viewMenuItem{"放大", &v.zoomIn, v.toolbarIcons.zoomIn, unavailable})
 	}
+	themeLabel := "深色主题：关"
+	if v.themeMode == string(theme.Dark) {
+		themeLabel = "深色主题：开"
+	}
 	items = append(items,
 		viewMenuItem{"背景色", &m.backgroundItem, v.toolbarIcons.background, false},
+		viewMenuItem{themeLabel, &m.themeToggle, nil, false},
 		viewMenuItem{pageControls, &v.pageControlsButton, v.toolbarIcons.pageControls, false},
 		viewMenuItem{"导出…", &m.exportItem, nil, unavailable || v.exporting})
 	if v.defaultReader != defaultReaderUnavailable {
@@ -348,11 +356,12 @@ func (v *viewer) viewMenuItems() []viewMenuItem {
 		viewMenuItem{"退出程序", &m.exitItem, v.toolbarIcons.exit, false})
 }
 
-func menuItem(th *material.Theme, button *widget.Clickable, icon *widget.Icon, label string) layout.Widget {
+func menuItem(t *theme.Theme, button *widget.Clickable, icon *widget.Icon, label string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return material.Clickable(gtx, button, func(gtx layout.Context) layout.Dimensions {
+			semantic.DescriptionOp(label).Add(gtx.Ops)
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Inset{Left: unit.Dp(12), Right: unit.Dp(8), Top: unit.Dp(12), Bottom: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: t.Space.M, Right: t.Space.S, Top: t.Space.M, Bottom: t.Space.M}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if icon == nil {
@@ -360,10 +369,10 @@ func menuItem(th *material.Theme, button *widget.Clickable, icon *widget.Icon, l
 						}
 						size := min(gtx.Dp(unit.Dp(20)), gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
 						gtx.Constraints = layout.Exact(image.Pt(size, size))
-						return icon.Layout(gtx, th.Fg)
+						return icon.Layout(gtx, t.Colors.Fg)
 					}),
-					layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-					layout.Flexed(1, material.Body1(th, label).Layout))
+					layout.Rigid(layout.Spacer{Width: t.Space.S}.Layout),
+					layout.Flexed(1, t.BodyLarge(label).Layout))
 			})
 		})
 	}

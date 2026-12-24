@@ -22,6 +22,7 @@ type linkedPageScene struct {
 	pageScene
 
 	links  []pageLink
+	seals  []pageSeal
 	weight int64
 }
 
@@ -46,8 +47,8 @@ func webURL(raw string) (string, bool) {
 	return u.String(), true
 }
 
-func newLinkedPageScene(scene pageScene, links []drawing.PageLink) *linkedPageScene {
-	s := &linkedPageScene{pageScene: scene}
+func newLinkedPageScene(scene pageScene, links []drawing.PageLink, seals ...pageSeal) *linkedPageScene {
+	s := &linkedPageScene{pageScene: scene, seals: seals}
 	if weighted, ok := scene.(interface{ Weight() int64 }); ok {
 		s.weight = weighted.Weight()
 	}
@@ -94,11 +95,12 @@ type pageLinkPointer struct {
 	pressed    int // 0 表示未按下，其他值为热区下标加一。
 	id         pointer.ID
 	start      f32.Point
-	cursorTags []linkHoverTag
+	cursorTags []hotspotHoverTag
 	hovered    int // 0 表示未悬停，其他值为热区下标加一。
 }
 
-type linkHoverTag struct {
+// hotspotHoverTag 记录鼠标在热区内的归一化位置，供浮层计算锚点。
+type hotspotHoverTag struct {
 	inside   bool
 	position f32.Point // 热区归一化坐标。
 }
@@ -133,7 +135,7 @@ func (p *pageLinkPointer) layout(gtx layout.Context, scene pageScene, scale floa
 		return
 	}
 	if len(p.cursorTags) != len(s.links) {
-		p.cursorTags = make([]linkHoverTag, len(s.links))
+		p.cursorTags = make([]hotspotHoverTag, len(s.links))
 	}
 	// 让 Gio 根据每帧热区位置决定光标，滚动或缩放时不依赖新的鼠标移动事件。
 	// 光标使用热区外接矩形；点击仍按原始 Region 精确命中。

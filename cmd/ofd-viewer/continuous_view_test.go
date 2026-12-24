@@ -19,6 +19,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 )
 
@@ -26,6 +27,10 @@ func continuousTestTheme() *material.Theme {
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
 	return th
+}
+
+func continuousTestAppTheme() *theme.Theme {
+	return theme.WithBase(continuousTestTheme())
 }
 
 func BenchmarkContinuousViewZoom(b *testing.B) {

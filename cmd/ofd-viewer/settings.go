@@ -24,35 +24,45 @@ type viewerSettings struct {
 	Recent           []string `json:"recent"`
 	Thumbnails       bool     `json:"thumbnails"`
 	Navigation       bool     `json:"navigation"`
+	Signatures       bool     `json:"signatures"`
 	NavigationTab    string   `json:"navigation_tab"`
 	Continuous       bool     `json:"continuous"`
 	DoublePage       bool     `json:"double_page"`
 	HidePageControls bool     `json:"hide_page_controls"`
 	Background       string   `json:"background"`
 	BackgroundCustom string   `json:"background_custom"`
+	Theme            string   `json:"theme"`
 	WindowWidth      unit.Dp  `json:"window_width,omitempty"`
 	WindowHeight     unit.Dp  `json:"window_height,omitempty"`
 	WindowMaximized  bool     `json:"window_maximized,omitempty"`
 }
 
 func defaultViewerSettings() viewerSettings {
-	return viewerSettings{Fit: "width", Continuous: true, NavigationTab: "outlines"}
+	return viewerSettings{Fit: "width", Continuous: true, NavigationTab: "outlines", Theme: "light"}
 }
 
 func (v *viewer) applySettings(settings viewerSettings) {
 	v.recentFiles = slices.Clone(settings.Recent)
 	v.thumbnails.open = settings.Thumbnails
 	v.navigation.open = settings.Navigation
+	v.signatures.open = settings.Signatures
 	if settings.NavigationTab == "bookmarks" {
 		v.navigation.tab = navigationBookmarks
 	}
-	if v.navigation.open {
+	if v.navigation.open || v.signatures.open {
 		v.thumbnails.open = false
+	}
+	if v.navigation.open {
+		v.signatures.open = false
 	}
 	v.continuous.enabled = settings.Continuous
 	v.continuous.double = settings.DoublePage && settings.Continuous
 	v.hidePageControls = settings.HidePageControls
 	v.background, v.backgroundCustom = settings.Background, settings.BackgroundCustom
+	v.themeMode = settings.Theme
+	if v.themeMode != "dark" {
+		v.themeMode = "light"
+	}
 	if settings.Fit == "width" {
 		v.viewport.mode = fitWidth
 	} else {
@@ -86,6 +96,9 @@ func loadSettings(path string) (viewerSettings, error) {
 	}
 	if settings.NavigationTab != "bookmarks" {
 		settings.NavigationTab = "outlines"
+	}
+	if settings.Theme != "dark" {
+		settings.Theme = "light"
 	}
 	if !validWindowSize(settings.WindowWidth, settings.WindowHeight) {
 		settings.WindowWidth, settings.WindowHeight = 0, 0

@@ -14,6 +14,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 )
 
@@ -37,7 +38,7 @@ func TestToolbarHidesRecentFilesOnAndroidAndWASM(t *testing.T) {
 			var router input.Router
 			var ops op.Ops
 			gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(500, 80)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-			v.layoutToolbarContentForOS(gtx, continuousTestTheme(), goos)
+			v.layoutToolbarContentForOS(gtx, continuousTestAppTheme(), goos)
 			router.Frame(&ops)
 			router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(85, 35)})
 			router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(85, 35)})
@@ -79,7 +80,7 @@ func TestAndroidLongDocumentTitleDoesNotDisplaceToolbarButtons(t *testing.T) {
 	var router input.Router
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(220, 80)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	v.layoutToolbarContentForOS(gtx, continuousTestTheme(), "android")
+	v.layoutToolbarContentForOS(gtx, continuousTestAppTheme(), "android")
 	router.Frame(&ops)
 	router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(85, 35)})
 	router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(85, 35)})
@@ -93,7 +94,7 @@ func TestMenuAndToolbarIconsHaveSameSize(t *testing.T) {
 	v.toolbarIcons.init()
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(200, 100)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	th := continuousTestTheme()
+	th := continuousTestAppTheme()
 	menu := toolbarSquareButton(th, &v.menu.button, v.toolbarIcons.menu, "菜单", false, false)(gtx)
 	other := toolbarSquareButton(th, &v.open, v.toolbarIcons.open, "打开", false, false)(gtx)
 	if menu.Size != other.Size || menu.Size.X < 48 || menu.Size.Y < 48 {
@@ -104,7 +105,7 @@ func TestMenuAndToolbarIconsHaveSameSize(t *testing.T) {
 func TestZoomIndicatorKeepsWidthAcrossPageScaleChanges(t *testing.T) {
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(200, 60)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	th := continuousTestTheme()
+	th := continuousTestAppTheme()
 	for _, text := range []string{"—", "9%", "99%", "100%", "800%", "1000%"} {
 		ops.Reset()
 		if dims := zoomIndicator(th, text)(gtx); dims.Size.X != 72 {
@@ -140,7 +141,7 @@ func TestToolbarSquareButtonRendersNeutralAndSelectedStates(t *testing.T) {
 	render := func(active bool) color.RGBA {
 		t.Helper()
 		ops.Reset()
-		toolbarSquareButton(continuousTestTheme(), &button, icons.thumbnail, "缩略图", false, active)(gtx)
+		toolbarSquareButton(continuousTestAppTheme(), &button, icons.thumbnail, "缩略图", false, active)(gtx)
 		if err := window.Frame(&ops); err != nil {
 			t.Fatal(err)
 		}
@@ -156,6 +157,30 @@ func TestToolbarSquareButtonRendersNeutralAndSelectedStates(t *testing.T) {
 	}
 }
 
+func TestDarkThemeToolbarUsesDarkSurface(t *testing.T) {
+	window, err := headless.NewWindow(48, 48)
+	if err != nil {
+		t.Skipf("无可用的无头 GPU 环境: %v", err)
+	}
+	defer window.Release()
+	var v viewer
+	v.toolbarIcons.init()
+	var button widget.Clickable
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(48, 48)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
+	toolbarSquareButton(theme.NewDark(), &button, v.toolbarIcons.open, "打开", false, false)(gtx)
+	if err := window.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	pixels := image.NewRGBA(image.Rect(0, 0, 48, 48))
+	if err := window.Screenshot(pixels); err != nil {
+		t.Fatal(err)
+	}
+	if c := pixels.RGBAAt(8, 8); c.R > 100 || c.G > 100 || c.B > 100 {
+		t.Fatalf("深色主题工具栏背景过亮: %v", c)
+	}
+}
+
 func TestToolbarIconAndTextShareClickTarget(t *testing.T) {
 	var icons toolbarIcons
 	icons.init()
@@ -163,7 +188,7 @@ func TestToolbarIconAndTextShareClickTarget(t *testing.T) {
 	var router input.Router
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Constraints{Max: image.Pt(200, 100)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	th := continuousTestTheme()
+	th := continuousTestAppTheme()
 	widget := toolbarIconButton(th, &button, icons.open, "打开", false, false)
 	widget(gtx)
 	router.Frame(&ops)
@@ -190,7 +215,7 @@ func TestToolbarIconAppearsOnGPU(t *testing.T) {
 	var button widget.Clickable
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(160, 60)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	toolbarIconButton(continuousTestTheme(), &button, icons.open, "Open", false, false)(gtx)
+	toolbarIconButton(continuousTestAppTheme(), &button, icons.open, "Open", false, false)(gtx)
 	if err := window.Frame(&ops); err != nil {
 		t.Fatal(err)
 	}
@@ -239,11 +264,11 @@ func TestToolbarFlowWrapsWithoutLosingClickTarget(t *testing.T) {
 
 func TestToolbarSwitchesToCompactAtNarrowWindowWidth(t *testing.T) {
 	v := viewer{scene: &countedScene{Canvas: canvas.New(210, 297)}, page: 1, total: 3}
-	th := continuousTestTheme()
+	th := continuousTestAppTheme()
 	measure := func(width int) image.Point {
 		var ops op.Ops
 		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(width, 1000)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-		return v.layoutHeader(gtx, th).Size
+		return v.layoutHeader(gtx, th.Material()).Size
 	}
 	wide, narrow := measure(1200), measure(320)
 	if wide.X != 1200 || narrow.X != 320 || narrow.Y > wide.Y || !v.compactToolbar {
@@ -256,8 +281,8 @@ func TestToolbarFitsInShortWindow(t *testing.T) {
 	var router input.Router
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Source: router.Source(), Constraints: layout.Constraints{Max: image.Pt(200, 240)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
-	th := continuousTestTheme()
-	dims := v.layoutToolbar(gtx, th)
+	th := continuousTestAppTheme()
+	dims := v.layoutToolbar(gtx, th.Material())
 	if dims.Size.Y > 120 {
 		t.Fatalf("工具栏不应占满矮窗口: %v", dims.Size)
 	}

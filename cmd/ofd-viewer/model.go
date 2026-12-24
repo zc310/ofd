@@ -54,6 +54,7 @@ type documentModel struct {
 	scenes      *cache.LRU[int, pageScene]
 	pageIndexes map[*render.Document]map[spec.StID]int
 	navigation  *documentNavigation
+	signatures  *documentSignatures
 }
 
 const (
@@ -101,6 +102,7 @@ func openDocumentInput(filename string, input any) (*documentModel, error) {
 		m.pageIndexes[page.document][page.page.ID] = index
 	}
 	m.navigation = m.readNavigation()
+	m.signatures = m.readSignatures()
 	if err := m.selectPage(0); err != nil {
 		return nil, err
 	}
@@ -114,6 +116,7 @@ func (m *documentModel) close() {
 	}
 	m.scene = nil
 	m.scenes = nil
+	m.signatures = nil
 	for _, document := range m.documents {
 		document.Close()
 	}
@@ -171,7 +174,11 @@ func (m *documentModel) sceneAt(index int) (pageScene, error) { //nolint:ireturn
 	if err != nil {
 		return nil, err
 	}
-	scene = newLinkedPageScene(scene, links)
+	var seals []pageSeal
+	if m.signatures != nil {
+		seals = m.signatures.byPage[index]
+	}
+	scene = newLinkedPageScene(scene, links, seals...)
 	if weighted, ok := scene.(interface{ Weight() int64 }); ok && m.scenes != nil {
 		if weight := weighted.Weight(); weight > 0 && weight <= pageSceneCacheBytes {
 			m.scenes.AddWeighted(index, scene, weight)

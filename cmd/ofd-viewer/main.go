@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"image"
-	"image/color"
 	"io"
 	"log/slog"
 	"os"
@@ -27,6 +26,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/zc310/ofd/cmd/ofd-viewer/theme"
 	"github.com/zc310/ofd/internal/version"
 )
 
@@ -67,11 +67,12 @@ func main() {
 	go func() {
 		if err := runViewerWindows(func() error {
 			window := new(app.Window)
-			th := material.NewTheme()
+			appTheme := theme.New()
+			th := appTheme.Material()
 			if err := configureViewerFont(th); err != nil {
 				slog.Error("加载默认字体失败", "error", err)
 			}
-			return run(window, filename, th)
+			return run(window, filename, appTheme)
 		}); err != nil {
 			slog.Error("Gio 阅读器退出", "error", err)
 			os.Exit(1)
@@ -99,6 +100,7 @@ type viewer struct {
 	jumpButton                                     widget.Clickable
 	thumbnailButton                                widget.Clickable
 	navigationButton                               widget.Clickable
+	signatureButton                                widget.Clickable
 	continuousButton                               widget.Clickable
 	doublePageButton                               widget.Clickable
 	compactToolbar                                 bool
@@ -110,6 +112,7 @@ type viewer struct {
 	menu                                           viewerMenu
 	thumbnails                                     thumbnailState
 	navigation                                     navigationState
+	signatures                                     signatureState
 	pendingOpen                                    bool
 	recentButton, clearRecent                      widget.Clickable
 	closeRecent, recentBackdrop                    widget.Clickable
@@ -120,13 +123,21 @@ type viewer struct {
 	recentList                                     widget.List
 	toolbarList                                    widget.List
 	toolbarIcons                                   toolbarIcons
+	appTheme                                       *theme.Theme
+	themeMode                                      string
 	titlebar                                       viewerTitlebar
 	recentFiles                                    []string
 	showRecent                                     bool
 	pageInput                                      widget.Editor
 	viewport                                       pageViewport
 	pageLinks                                      pageLinkPointer
+	pageSeals                                      sealHotspotPointer
 	linkPreview                                    linkPreviewState
+	sealPopover                                    sealPopoverState
+	sealPreview                                    sealPreviewState
+	pendingSeal                                    *pageSeal
+	submit                                         func(request)
+	submitSeal                                     func(sealRequest)
 	openURL                                        func(string)
 	linkJump                                       *linkNavigation
 	linkDestination                                *linkNavigation
@@ -148,7 +159,8 @@ type viewer struct {
 	scrollPage, scrollLanding, landOnPage          int
 }
 
-func run(window *app.Window, filename string, th *material.Theme) error { //nolint:maintidx // Gio 主事件循环集中协调各后台会话。
+func run(window *app.Window, filename string, appTheme *theme.Theme) error { //nolint:maintidx // Gio 主事件循环集中协调各后台会话。
+	th := appTheme.Material()
 	var windowIcon viewerWindowIcon
 	defer windowIcon.close()
 	settings, settingsPath := loadViewerSettings()
@@ -166,7 +178,7 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 	linkResults := make(chan error, 1)
 	defaultReaderResults := make(chan defaultReaderResult, 1)
 	go runThumbnailWorker(ctx, thumbnailRequests, thumbnailResults, window.Invalidate)
-	v := &viewer{pageInput: widget.Editor{SingleLine: true, Submit: true, InputHint: key.HintNumeric}}
+	v := &viewer{appTheme: appTheme, pageInput: widget.Editor{SingleLine: true, Submit: true, InputHint: key.HintNumeric}}
 	if defaultReaderSupported() {
 		v.defaultReader = defaultReaderUnknown
 		go func() {
@@ -202,11 +214,13 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 	v.titlebar.title = initialWindowTitle
 	defer func() { v.sceneLease.release() }()
 	v.applySettings(settings)
+	th = v.applyThemeMode(settings.Theme, th)
 	persist := func() {
 		if settingsPath == "" {
 			return
 		}
 		settings.Recent = slices.Clone(v.recentFiles)
+		settings.Theme = v.themeMode
 		if err := saveSettings(settingsPath, settings); err != nil {
 			slog.Warn("保存阅读器偏好失败", "error", err)
 			v.status = "保存阅读偏好失败：" + err.Error()
@@ -246,7 +260,21 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 		v.recording.clear()
 		v.viewport.dragging = false
 		v.pageLinks = pageLinkPointer{}
+		if !req.metadata && req.pages == nil {
+			v.pageSeals = sealHotspotPointer{}
+			v.sealPopover.close()
+			v.sealPreview.closePreview()
+		}
 		requests <- req
+	}
+	v.submit = submit
+	v.submitSeal = func(req sealRequest) {
+		go func() {
+			select {
+			case requests <- request{seal: &req}:
+			case <-ctx.Done():
+			}
+		}()
 	}
 	if filename != "" {
 		submit(request{filename: filename})
@@ -366,6 +394,12 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 			v.titlebar.handle(gtx, window.Option, window.Perform)
 			v.handlePlatformBack(gtx, submit, closeWindow)
 			v.handleMenu(gtx, closeWindow)
+			if v.menu.themeToggle.Clicked(gtx) {
+				th = v.toggleTheme(th)
+				settings.Theme = v.themeMode
+				persist()
+				window.Invalidate()
+			}
 			if v.menu.unlockOpen {
 				v.menu.unlockMethod.Update(gtx)
 				if v.menu.unlockCancel.Clicked(gtx) {
@@ -440,6 +474,7 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 				v.thumbnails.open = !v.thumbnails.open
 				if v.thumbnails.open {
 					v.navigation.open = false
+					v.signatures.open = false
 				}
 				v.persistNavigation(&settings, persist)
 				if v.thumbnails.open {
@@ -450,9 +485,12 @@ func run(window *app.Window, filename string, th *material.Theme) error { //noli
 				}
 			}
 			v.handleNavigation(gtx, &settings, persist)
+			v.handleSignatures(gtx, &settings, persist)
 			if v.thumbnails.open {
 				v.thumbnails.handleClicks(gtx, v.page, v.busy, submit)
 			}
+			v.handleSealPopover(gtx, submit)
+			v.handleSealPreview(gtx)
 			v.handleRecent(gtx, persist, submit)
 			v.handleThumbnailPanel(gtx)
 			if v.open.Clicked(gtx) {
@@ -566,6 +604,10 @@ func (v *viewer) handleRecent(gtx layout.Context, persist func(), submit func(re
 }
 
 func (v *viewer) acceptWorkerResponse(response result, persist func(), setTitle func(string)) {
+	if response.seal != nil {
+		v.sealPreview.accept(*response.seal)
+		return
+	}
 	if v.continuous.pending == 0 {
 		v.acceptResponse(response, persist, setTitle)
 		return
@@ -611,6 +653,10 @@ func (v *viewer) acceptResponse(response result, persist func(), setTitle func(s
 		v.thumbnails.reset(response.filename)
 		v.continuous.reset(response.page)
 		v.navigation.reset(response.navigation)
+		v.signatures.reset(response.signatures)
+		v.sealPopover.close()
+		v.sealPreview.closePreview()
+		v.pendingSeal = nil
 		v.history = navigationHistory{}
 	}
 	v.pendingOpen = false
@@ -648,6 +694,10 @@ func (v *viewer) acceptResponse(response result, persist func(), setTitle func(s
 		v.status = response.err.Error()
 		slog.Error("打开或绘制失败", "error", response.err)
 	}
+	if response.err == nil && v.pendingSeal != nil && v.page == v.pendingSeal.Stamp.Page {
+		v.focusSeal(*v.pendingSeal)
+		v.pendingSeal = nil
+	}
 	if response.err == nil && response.filename != "" && !response.transient {
 		recent := rememberRecent(v.recentFiles, response.filename)
 		if !slices.Equal(recent, v.recentFiles) {
@@ -672,9 +722,14 @@ func (v *viewer) closeDocument(submit func(request)) {
 	v.continuous.pending = 0
 	v.thumbnails.reset("")
 	v.navigation.reset(nil)
+	v.signatures.reset(nil)
+	v.sealPopover.close()
+	v.sealPreview.closePreview()
+	v.pendingSeal = nil
 	v.history = navigationHistory{}
 	v.linkDestination, v.linkJump = nil, nil
 	v.pageLinks = pageLinkPointer{}
+	v.pageSeals = sealHotspotPointer{}
 	v.scrollPage, v.scrollLanding, v.landOnPage = 0, 0, 0
 	submit(request{close: true})
 }
@@ -683,6 +738,10 @@ func (v *viewer) closeDocument(submit func(request)) {
 func (v *viewer) handleAndroidBack(gtx layout.Context, submit func(request), closeWindow func()) {
 	m := &v.menu
 	switch {
+	case v.sealPreview.open:
+		v.sealPreview.closePreview()
+	case v.sealPopover.open:
+		v.sealPopover.close()
 	case m.unlockOpen:
 		m.clearUnlock()
 		gtx.Execute(key.FocusCmd{})
@@ -731,6 +790,16 @@ func (v *viewer) handlePageInput(gtx layout.Context, submit func(request)) {
 }
 
 func (v *viewer) handleKeys(gtx layout.Context, submit func(request), closeWindow func()) {
+	if v.sealPreview.open || v.sealPopover.open {
+		if ev, ok := gtx.Event(key.Filter{Name: key.NameEscape}); ok {
+			if e, ok := ev.(key.Event); ok && e.State == key.Press {
+				v.sealPreview.closePreview()
+				v.sealPopover.close()
+				gtx.Execute(key.FocusCmd{})
+			}
+		}
+		return
+	}
 	if v.menu.open || v.menu.about {
 		return
 	}
@@ -825,13 +894,53 @@ func (v *viewer) jumpToPage(text string, submit func(request)) bool {
 	return true
 }
 
+func (v *viewer) appThemeOrDefault() *theme.Theme {
+	if v.appTheme == nil {
+		v.appTheme = theme.New()
+	}
+	return v.appTheme
+}
+
+// applyThemeMode 切换主题并保留已加载的字体 Shaper；返回新的 material.Theme。
+func (v *viewer) applyThemeMode(mode string, th *material.Theme) *material.Theme {
+	if mode != string(theme.Dark) {
+		mode = string(theme.Light)
+	}
+	v.themeMode = mode
+	if v.appTheme != nil && string(v.appTheme.Mode) == mode {
+		return v.appTheme.Material()
+	}
+	next := theme.NewWithMode(theme.Mode(mode))
+	if th != nil {
+		if th.Shaper != nil {
+			next.Base.Shaper = th.Shaper
+		}
+		next.Base.Face = th.Face
+		next.Base.TextSize = th.TextSize
+		next.Base.FingerSize = th.FingerSize
+	}
+	v.appTheme = next
+	return next.Material()
+}
+
+func (v *viewer) toggleTheme(th *material.Theme) *material.Theme {
+	mode := string(theme.Light)
+	if v.themeMode == string(theme.Light) {
+		mode = string(theme.Dark)
+	}
+	return v.applyThemeMode(mode, th)
+}
+
 func (v *viewer) layout(gtx layout.Context, th *material.Theme) {
+	if v.appTheme == nil {
+		v.appTheme = theme.WithBase(th)
+	}
 	v.linkPreview.update(gtx)
 	v.thumbnails.paper = paperColor(v.background, v.backgroundCustom)
-	paint.Fill(gtx.Ops, color.NRGBA{R: 225, G: 228, B: 232, A: 255})
+	paint.Fill(gtx.Ops, v.appTheme.Colors.Bg)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			dims := v.titlebar.layout(gtx, th)
+			dims := v.titlebar.layout(gtx, v.appThemeOrDefault())
 			v.recentTop = dims.Size.Y
 			return dims
 		}),
@@ -840,7 +949,7 @@ func (v *viewer) layout(gtx layout.Context, th *material.Theme) {
 			v.recentTop += dims.Size.Y
 			return dims
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.layoutStatus(gtx, th) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.layoutStatus(gtx) }),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Stack{Alignment: layout.NW}.Layout(gtx,
 				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
@@ -862,7 +971,7 @@ func (v *viewer) layout(gtx layout.Context, th *material.Theme) {
 											return v.layoutContinuous(gtx, th)
 										}
 										if v.scene == nil {
-											return layout.Center.Layout(gtx, material.H6(th, "打开 OFD 文件开始阅读").Layout)
+											return layout.Center.Layout(gtx, v.appThemeOrDefault().Title("打开 OFD 文件开始阅读").Layout)
 										}
 										if v.continuous.enabled {
 											return v.layoutContinuous(gtx, th)
@@ -886,12 +995,15 @@ func (v *viewer) layout(gtx layout.Context, th *material.Theme) {
 					gtx.Constraints = layout.Exact(image.Pt(width, gtx.Constraints.Max.Y))
 					defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 					event.Op(gtx.Ops, &v.thumbnailPanel)
-					paint.Fill(gtx.Ops, color.NRGBA{R: 235, G: 237, B: 240, A: 255})
+					paint.Fill(gtx.Ops, v.appTheme.Colors.SurfaceVariant)
 					return v.layoutSidebar(gtx, th)
 				}))
 		}))
 	v.layoutLinkPreview(gtx, th)
 	v.linkPreview.listen(gtx)
+	v.sealPopover.listen(gtx)
+	v.layoutSealPopover(gtx, v.appThemeOrDefault())
+	v.layoutSealPreview(gtx, v.appThemeOrDefault())
 	v.listenHistoryPointer(gtx)
 	v.layoutRecentOverlay(gtx, th)
 	v.layoutMenuOverlay(gtx, th)
