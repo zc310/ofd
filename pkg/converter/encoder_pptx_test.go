@@ -60,7 +60,7 @@ func TestPPTXProducesValidPackage(t *testing.T) {
 	if !strings.Contains(slideXML, "<a:t>") {
 		t.Fatal("PPTX 应包含可复制的透明文字层")
 	}
-	if !strings.Contains(slideXML, "<a:alpha val=\"0\"/>") {
+	if !strings.Contains(slideXML, `<a:alpha val="0"`) {
 		t.Fatal("PPTX 文字层应为透明")
 	}
 }

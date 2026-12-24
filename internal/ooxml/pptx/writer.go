@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/zc310/ofd/internal/media"
@@ -235,24 +233,7 @@ func (w *writer) writePresentationRels() error {
 }
 
 func (w *writer) writeSlideMaster() error {
-	data := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<p:sldMaster xmlns:p="%s" xmlns:a="%s" xmlns:r="%s">
-  <p:cSld>
-    <p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>
-    <p:spTree>
-      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
-      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
-    </p:spTree>
-  </p:cSld>
-  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
-  <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
-  <p:txStyles>
-    <p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400"/></a:lvl1pPr></p:titleStyle>
-    <p:bodyStyle><a:lvl1pPr><a:defRPr sz="3200"/></a:lvl1pPr></p:bodyStyle>
-    <p:otherStyle><a:lvl1pPr><a:defRPr sz="2000"/></a:lvl1pPr></p:otherStyle>
-  </p:txStyles>
-</p:sldMaster>`, nsP, nsA, nsR)
-	return w.pkg.WriteRaw("ppt/slideMasters/slideMaster1.xml", []byte(data))
+	return w.pkg.WriteXML("ppt/slideMasters/slideMaster1.xml", newSlideMaster())
 }
 
 func (w *writer) writeSlideMasterRels() error {
@@ -263,17 +244,7 @@ func (w *writer) writeSlideMasterRels() error {
 }
 
 func (w *writer) writeSlideLayout() error {
-	data := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<p:sldLayout xmlns:p="%s" xmlns:a="%s" xmlns:r="%s" type="blank" preserve="1">
-  <p:cSld name="Blank">
-    <p:spTree>
-      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
-      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
-    </p:spTree>
-  </p:cSld>
-  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
-</p:sldLayout>`, nsP, nsA, nsR)
-	return w.pkg.WriteRaw("ppt/slideLayouts/slideLayout1.xml", []byte(data))
+	return w.pkg.WriteXML("ppt/slideLayouts/slideLayout1.xml", newSlideLayout())
 }
 
 func (w *writer) writeSlideLayoutRels() error {
@@ -283,139 +254,11 @@ func (w *writer) writeSlideLayoutRels() error {
 }
 
 func (w *writer) writeTheme() error {
-	// 最小主题，能覆盖大多数阅读器。
-	data := `<?xml version="1.0" encoding="UTF-8"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office Theme">
-  <a:themeElements>
-    <a:clrScheme name="Office">
-      <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
-      <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
-      <a:dk2><a:srgbClr val="1F497D"/></a:dk2>
-      <a:lt2><a:srgbClr val="EEECE1"/></a:lt2>
-      <a:accent1><a:srgbClr val="4F81BD"/></a:accent1>
-      <a:accent2><a:srgbClr val="C0504D"/></a:accent2>
-      <a:accent3><a:srgbClr val="9BBB59"/></a:accent3>
-      <a:accent4><a:srgbClr val="8064A2"/></a:accent4>
-      <a:accent5><a:srgbClr val="4BACC6"/></a:accent5>
-      <a:accent6><a:srgbClr val="F79646"/></a:accent6>
-      <a:hlink><a:srgbClr val="0000FF"/></a:hlink>
-      <a:folHlink><a:srgbClr val="800080"/></a:folHlink>
-    </a:clrScheme>
-    <a:fontScheme name="Office">
-      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>
-      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>
-    </a:fontScheme>
-    <a:fmtScheme name="Office">
-      <a:fillStyleLst>
-        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
-        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
-        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
-      </a:fillStyleLst>
-      <a:lnStyleLst>
-        <a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>
-        <a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>
-        <a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>
-      </a:lnStyleLst>
-      <a:effectStyleLst>
-        <a:effectStyle><a:effectLst/></a:effectStyle>
-        <a:effectStyle><a:effectLst/></a:effectStyle>
-        <a:effectStyle><a:effectLst/></a:effectStyle>
-      </a:effectStyleLst>
-      <a:bgFillStyleLst>
-        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
-        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
-        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
-      </a:bgFillStyleLst>
-    </a:fmtScheme>
-  </a:themeElements>
-  <a:objectDefaults/>
-  <a:extraClrSchemeLst/>
-</a:theme>`
-	return w.pkg.WriteRaw("ppt/theme/theme1.xml", []byte(data))
+	return w.pkg.WriteRaw("ppt/theme/theme1.xml", []byte(themeXML))
 }
 
 func (w *writer) writeSlide(index int, slide Slide) error {
-	cx := ooxml.EMU(slide.WidthMM)
-	cy := ooxml.EMU(slide.HeightMM)
-	offX := ooxml.EMU(slide.OffsetXMM)
-	offY := ooxml.EMU(slide.OffsetYMM)
-	name := "Picture " + strconv.Itoa(index)
-	var textShapes strings.Builder
-	shapeID := 3
-	for i, run := range slide.Texts {
-		if strings.TrimSpace(run.Text) == "" {
-			continue
-		}
-		textShapes.WriteString(slideTextShape(shapeID+i, run, slide.OffsetXMM, slide.OffsetYMM))
-	}
-	data := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<p:sld xmlns:p="%s" xmlns:a="%s" xmlns:r="%s">
-  <p:cSld>
-    <p:spTree>
-      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
-      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
-      <p:pic>
-        <p:nvPicPr>
-          <p:cNvPr id="2" name="%s"/>
-          <p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>
-          <p:nvPr/>
-        </p:nvPicPr>
-        <p:blipFill>
-          <a:blip r:embed="rId2"/>
-          <a:stretch><a:fillRect/></a:stretch>
-        </p:blipFill>
-        <p:spPr>
-          <a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm>
-          <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
-        </p:spPr>
-      </p:pic>%s
-    </p:spTree>
-  </p:cSld>
-  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
-</p:sld>`, nsP, nsA, nsR, xmlEscape(name), offX, offY, cx, cy, textShapes.String())
-	return w.pkg.WriteRaw(fmt.Sprintf("ppt/slides/slide%d.xml", index), []byte(data))
-}
-
-func slideTextShape(id int, run TextRun, baseXMM, baseYMM float64) string {
-	x := ooxml.EMU(baseXMM + run.XMM)
-	y := ooxml.EMU(baseYMM + run.YMM)
-	cx := ooxml.EMU(maxFloat(run.WidthMM, 0.1))
-	cy := ooxml.EMU(maxFloat(run.HeightMM, 0.1))
-	// DrawingML 字号单位是 1/100 pt；mm -> pt = mm / 25.4 * 72。
-	sz := int(maxFloat(run.FontMM, 0.1) / 25.4 * 72 * 100)
-	sz = max(sz, 100)
-	rot := int64(run.Angle * 60000) // 1/60000 degree
-	b := "0"
-	if run.Bold {
-		b = "1"
-	}
-	iattr := "0"
-	if run.Italic {
-		iattr = "1"
-	}
-	name := fmt.Sprintf("Text %d", id)
-	return fmt.Sprintf(`
-      <p:sp>
-        <p:nvSpPr><p:cNvPr id="%d" name="%s"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
-        <p:spPr>
-          <a:xfrm rot="%d"><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm>
-          <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
-          <a:noFill/>
-          <a:ln><a:noFill/></a:ln>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"/>
-          <a:lstStyle/>
-          <a:p>
-            <a:r>
-              <a:rPr lang="zh-CN" sz="%d" b="%s" i="%s">
-                <a:solidFill><a:srgbClr val="000000"><a:alpha val="0"/></a:srgbClr></a:solidFill>
-              </a:rPr>
-              <a:t>%s</a:t>
-            </a:r>
-          </a:p>
-        </p:txBody>
-      </p:sp>`, id, xmlEscape(name), rot, x, y, cx, cy, sz, b, iattr, xmlEscape(run.Text))
+	return w.pkg.WriteXML(fmt.Sprintf("ppt/slides/slide%d.xml", index), newSlide(index, slide))
 }
 
 func maxFloat(a, b float64) float64 {
@@ -447,24 +290,3 @@ type byteBuffer struct{ b []byte }
 
 func (b *byteBuffer) Write(p []byte) (int, error) { b.b = append(b.b, p...); return len(p), nil }
 func (b *byteBuffer) Bytes() []byte               { return b.b }
-
-func xmlEscape(s string) string {
-	out := make([]byte, 0, len(s)+8)
-	for _, r := range s {
-		switch r {
-		case '&':
-			out = append(out, []byte("&amp;")...)
-		case '<':
-			out = append(out, []byte("&lt;")...)
-		case '>':
-			out = append(out, []byte("&gt;")...)
-		case '"':
-			out = append(out, []byte("&quot;")...)
-		case '\'':
-			out = append(out, []byte("&apos;")...)
-		default:
-			out = append(out, string(r)...)
-		}
-	}
-	return string(out)
-}

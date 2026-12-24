@@ -26,7 +26,7 @@ func TestWriteProducesPresentationPackage(t *testing.T) {
 			Image:    img,
 			Name:     "page-1",
 			Texts: []TextRun{{
-				Text: "标题", XMM: 10, YMM: 20, WidthMM: 50, HeightMM: 10, FontMM: 7,
+				Text: "标题 & <测试>", XMM: 10, YMM: 20, WidthMM: 50, HeightMM: 10, FontMM: 7,
 			}},
 		},
 		{
@@ -87,9 +87,9 @@ func TestWriteProducesPresentationPackage(t *testing.T) {
 	for _, snippet := range []string{
 		"<p:pic>",
 		`r:embed="rId2"`,
-		`<a:t>标题</a:t>`,
+		`<a:t>标题 &amp; &lt;测试&gt;</a:t>`,
 		// 透明文字层用于复制/检索，不能可见。
-		`<a:alpha val="0"/>`,
+		`<a:alpha val="0">`,
 	} {
 		if !strings.Contains(slide, snippet) {
 			t.Errorf("slide1.xml 缺少 %s\n%s", snippet, slide)
@@ -97,7 +97,7 @@ func TestWriteProducesPresentationPackage(t *testing.T) {
 	}
 	// 第二页按比例居中：52.5mm × 74.25mm = 1890000 × 2673000 EMU。
 	slide2 := parts["ppt/slides/slide2.xml"]
-	if !strings.Contains(slide2, `<a:off x="1890000" y="2673000"/>`) {
+	if !strings.Contains(slide2, `<a:off x="1890000" y="2673000">`) {
 		t.Errorf("slide2.xml 缺少居中偏移\n%s", slide2)
 	}
 
