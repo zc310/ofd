@@ -9,7 +9,7 @@
 | 任务 | 包与说明 | 可运行示例 |
 |---|---|---|
 | OFD 转 PDF、图像、文字等格式 | [`converter`](#转换与渲染) | [转换示例](../pkg/converter/examples_test.go) |
-| 生成 OFD/ZIP 缩略图 | [`thumbnail`](#生成缩略图) | [缩略图示例](../pkg/thumbnail/example_test.go) |
+| 生成 OFD/ZIP/图片缩略图 | [`thumbnail`](#生成缩略图) | [缩略图示例](../pkg/thumbnail/example_test.go) |
 | 导入 PDF、Markdown、Office 等格式 | [`converter` 导入器](#导入其他格式) | [导入示例](../pkg/converter/examples_test.go) |
 | 按页渲染、文字、搜索和导航 | [`reader`](#接入按页阅读接口) | [阅读器示例](../pkg/reader/example_test.go) |
 | 创建、合并、拆分和编辑 | [`creator` 及其子包](#创建合并与签章) | [创建示例](../pkg/creator/example_test.go) |
@@ -104,8 +104,9 @@ err = thumbnail.Generate(ctx, input, output, thumbnail.Options{LongEdge: 256})
 
 `input` 支持文件路径、`[]byte`、`io.Reader` 和已解锁的 `crypt.View`。路径按 `.ofd`
 和图片扩展名区分 OFD、单张图片与 ZIP；未知扩展名先试 ZIP，再按内容试单张图片。
-字节和读取器依次尝试 OFD、ZIP 图片和单张图片。`LongEdge` 范围 `1..4096`，默认 `256`；
-`MaxSourcePixels` 限制 ZIP 和独立图片的源像素数，默认 `8192×8192`。
+字节和读取器依次尝试 OFD、ZIP 图片和单张图片。单张图片支持 PNG、JPEG、GIF、BMP、
+WebP、TIFF、JBIG2 和 JPEG XL。`LongEdge` 范围 `1..4096`，默认 `256`；`MaxSourcePixels` 限制
+ZIP 和独立图片的源像素数，默认 `8192×8192`。
 
 `Generate` 原子写 PNG，失败时保留已有输出；输入输出同路径返回 `ErrOutputAlias`。
 独立图片无法解码或超过像素预算返回 `ErrInvalidImage`。加密 OFD 返回 `ErrEncrypted`

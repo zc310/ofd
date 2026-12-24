@@ -33,6 +33,7 @@ require (
 	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/knroy/go-xml/v2 v2.3.1
 	github.com/kovidgoyal/imaging v1.11.0
+	github.com/kovidgoyal/jxl v0.0.0-20261221082836-493582abae12
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/natefinch/lumberjack/v3 v3.0.0-alpha
 	github.com/ncruces/zenity v0.10.15
@@ -88,7 +89,6 @@ require (
 	github.com/klauspost/crc32 v1.3.0 // indirect
 	github.com/kovidgoyal/go-parallel v1.1.1 // indirect
 	github.com/kovidgoyal/go-shm v1.0.0 // indirect
-	github.com/kovidgoyal/jxl v0.0.0-20261221082836-493582abae12 // indirect
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/minio/crc64nvme v1.1.1 // indirect

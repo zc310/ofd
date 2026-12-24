@@ -1,4 +1,4 @@
 [Thumbnailer Entry]
 TryExec=zc310-ofd-thumbnailer
 Exec=/usr/bin/zc310-ofd-thumbnailer %i %o %s
-MimeType=application/ofd;application/zip;
+MimeType=application/ofd;application/zip;image/png;image/jpeg;image/gif;image/bmp;image/webp;image/tiff;image/x-jbig2;image/jbig2;image/jxl;

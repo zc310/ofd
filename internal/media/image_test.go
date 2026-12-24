@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/klauspost/compress/zip"
+	"github.com/kovidgoyal/jxl"
 
 	"github.com/zc310/ofd/internal/container"
 	"github.com/zc310/ofd/internal/testutil"
@@ -241,6 +242,23 @@ func TestDecodeImageJPEG(t *testing.T) {
 	}
 }
 
+func TestDecodeImageJXL(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	source.SetRGBA(0, 0, color.RGBA{R: 255, A: 255})
+	source.SetRGBA(1, 0, color.RGBA{B: 255, A: 255})
+	var encoded bytes.Buffer
+	if err := jxl.Encode(&encoded, source, jxl.EncodeOptions{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	img, err := DecodeImage(t.Context(), encoded.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() != 2 || img.Bounds().Dy() != 1 {
+		t.Fatalf("bounds = %v; want 2x1", img.Bounds())
+	}
+}
+
 func TestDecodeImageEnforcesPixelBudget(t *testing.T) {
 	if _, err := DecodeImage(t.Context(), testutil.HugePNG(100000, 100000)); !errors.Is(err, ErrImageTooLarge) {
 		t.Fatalf("DecodeImage error = %v; want ErrImageTooLarge", err)
@@ -296,7 +314,7 @@ func writeTestFile(t *testing.T, name string, data []byte) string {
 }
 
 func TestIsImageExtension(t *testing.T) {
-	for _, extension := range []string{".png", ".JPG", ".tiff"} {
+	for _, extension := range []string{".png", ".JPG", ".tiff", ".jb2", ".jbig2", ".jxl"} {
 		if !IsImageExtension(extension) {
 			t.Fatalf("IsImageExtension(%q) = false", extension)
 		}

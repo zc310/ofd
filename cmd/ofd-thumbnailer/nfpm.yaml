@@ -11,8 +11,8 @@ maintainer: zc310 <93672020@qq.com>
 homepage: https://github.com/zc310/ofd
 license: Apache-2.0
 description: |
-  OFD and ZIP thumbnails for Linux file managers.
-  Renders the first OFD page or a ZIP image; encrypted OFD files use a lock icon.
+  OFD, ZIP and image thumbnails for Linux file managers.
+  Renders the first OFD page, a ZIP image, or a standalone image; encrypted OFD files use a lock icon.
 
 contents:
   - src: ${THUMBNAILER_BINARY}

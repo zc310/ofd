@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	_ "github.com/dkrisman/gobig2"
+	_ "github.com/kovidgoyal/jxl"
 	"github.com/zc310/ofd/internal/container"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
@@ -246,12 +247,15 @@ func IsImageExtension(ext string) bool {
 }
 
 var imageExtensions = map[string]struct{}{
-	".jpg":  {},
-	".jpeg": {},
-	".png":  {},
-	".gif":  {},
-	".bmp":  {},
-	".webp": {},
-	".tiff": {},
-	".tif":  {},
+	".jpg":   {},
+	".jpeg":  {},
+	".png":   {},
+	".gif":   {},
+	".bmp":   {},
+	".webp":  {},
+	".tiff":  {},
+	".tif":   {},
+	".jb2":   {},
+	".jbig2": {},
+	".jxl":   {},
 }

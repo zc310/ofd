@@ -138,7 +138,7 @@ Windows 与 musl 暂不提供 npm 平台包。npm 发布在原生包上传后进
 ## Linux 的 DEB 和 RPM 怎么选
 
 DEB 适用于 Debian、Ubuntu 等使用 APT 的发行版；RPM 适用于 Fedora 等使用 RPM/DNF 的发行版。
-阅读器安装包包含桌面入口、图标和 OFD 文件类型定义；缩略图安装包用于文件管理器的 OFD/ZIP 缩略图。
+阅读器安装包包含桌面入口、图标和 OFD 文件类型定义；缩略图安装包用于文件管理器的 OFD/ZIP/图片缩略图。
 PageDiff 安装包包含中文菜单入口、窗口和任务栏图标，以及 GTK、OpenGL/EGL、Zenity、Poppler 等运行依赖声明，不依赖 WebKitGTK。
 
 下表中的 `<版本>` 对应本次 Release 的版本号，去掉开头的 `v`；`-1` 是安装包的发行号。

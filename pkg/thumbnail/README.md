@@ -26,14 +26,15 @@ err = thumbnail.Generate(ctx, input, output, thumbnail.Options{LongEdge: 256})
 ## 输入判定
 
 - 路径以 `.ofd` 结尾（不区分大小写）时按 OFD 处理，只渲染第一页。
-- 路径扩展名是 `.png`、`.jpg`、`.jpeg`、`.gif`、`.bmp`、`.webp`、`.tiff` 或 `.tif`
-  时按单张图片处理。
+- 路径扩展名是 `.png`、`.jpg`、`.jpeg`、`.gif`、`.bmp`、`.webp`、`.tiff`、`.tif`、
+  `.jb2`、`.jbig2` 或 `.jxl` 时按单张图片处理。
 - 其它路径先按 ZIP 包处理；ZIP 失败后按内容尝试单张图片，因此无扩展名或未知扩展名的
   图片也能识别。
 - `[]byte` 和 `io.Reader` 依次尝试 OFD、ZIP 图片包和单张图片。加密 OFD 直接返回
   `ErrEncrypted`，不会回退到其它类型。
-- 单张图片支持标准库和 `golang.org/x/image` 注册的 PNG、JPEG、GIF、BMP、WebP、TIFF
-  解码器。
+- 单张图片支持标准库、`golang.org/x/image`、`github.com/dkrisman/gobig2` 和
+  `github.com/kovidgoyal/jxl` 注册的 PNG、JPEG、GIF、BMP、WebP、TIFF、JBIG2、JPEG XL
+  解码器。GIF 取第一帧，TIFF 取第一页。
 
 ## 选项
 
