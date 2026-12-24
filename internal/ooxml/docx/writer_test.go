@@ -177,7 +177,7 @@ func TestOutputIsReproducible(t *testing.T) {
 // TestLandscapeSwapsPageSize 校验横向模式下页宽页高被交换且写出 orient。
 func TestLandscapeSwapsPageSize(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Write(&buf, Options{Landscape: true}, func(w *Writer) error { return nil }); err != nil {
+	if err := Write(&buf, Options{Landscape: true}, func(*Writer) error { return nil }); err != nil {
 		t.Fatalf("写出失败: %v", err)
 	}
 	document := partText(t, buf.Bytes(), partDocument)

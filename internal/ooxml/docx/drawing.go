@@ -39,10 +39,10 @@ type Drawing struct {
 
 // Inline 是 wp:inline。距离文档正文的距离用 EMU，图片不做浮雕等效果时全为 0。
 type Inline struct {
-	DistanceTop    int             `xml:"distT,attr"`
-	DistanceBottom int             `xml:"distB,attr"`
-	DistanceLeft   int             `xml:"distL,attr"`
-	DistanceRight  int             `xml:"distR,attr"`
+	DistanceTop    int             `xml:"distT,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	DistanceBottom int             `xml:"distB,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	DistanceLeft   int             `xml:"distL,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	DistanceRight  int             `xml:"distR,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 	Extent         *Extent         `xml:"wp:extent"`
 	EffectExtent   *EffectExtent   `xml:"wp:effectExtent"`
 	DocProperties  *DocProperties  `xml:"wp:docPr"`
@@ -52,22 +52,22 @@ type Inline struct {
 
 // Extent 是 wp:extent，图片的显示尺寸（EMU）。c 与 cy 必须与 a:ext 一致。
 type Extent struct {
-	Width  int `xml:"cx,attr"`
-	Height int `xml:"cy,attr"`
+	Width  int `xml:"cx,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	Height int `xml:"cy,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 }
 
 // EffectExtent 是 wp:effectExtent，表示图片超出 extent 的部分。四项全为 0。
 type EffectExtent struct {
-	Left   int `xml:"l,attr"`
-	Top    int `xml:"t,attr"`
-	Right  int `xml:"r,attr"`
-	Bottom int `xml:"b,attr"`
+	Left   int `xml:"l,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	Top    int `xml:"t,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	Right  int `xml:"r,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	Bottom int `xml:"b,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 }
 
 // DocProperties 是 wp:docPr。ID 在全文唯一，Name 供辅助功能与替换图片时使用。
 type DocProperties struct {
-	ID   int    `xml:"id,attr"`
-	Name string `xml:"name,attr"`
+	ID   int    `xml:"id,attr"`   //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	Name string `xml:"name,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 }
 
 // GraphicFramePr 是 wp:cNvGraphicFramePr。锁定宽高比使 Word 缩放时不变形。
@@ -79,7 +79,7 @@ type GraphicFramePr struct {
 // 这里写 "1" 而不是 "true"：两者在 Transitional 词法下都合法，但 Word 自己
 // 写的是 "1"，照抄可以少一类差异。
 type GraphicFrameLocks struct {
-	NoChangeAspect string `xml:"noChangeAspect,attr"`
+	NoChangeAspect string `xml:"noChangeAspect,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 }
 
 // Graphic 是 a:graphic，graphicData 的 uri 声明这里放的是图片而不是图表或形状。
@@ -89,7 +89,7 @@ type Graphic struct {
 
 // GraphicData 是 a:graphicData。
 type GraphicData struct {
-	URI     string   `xml:"uri,attr"`
+	URI     string   `xml:"uri,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 	Picture *Picture `xml:"pic:pic"`
 }
 
@@ -108,8 +108,8 @@ type PictureNonVisual struct {
 
 // NonVisualProperties 是 pic:cNvPr。
 type NonVisualProperties struct {
-	ID   int    `xml:"id,attr"`
-	Name string `xml:"name,attr"`
+	ID   int    `xml:"id,attr"`   //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	Name string `xml:"name,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 }
 
 // PictureProperties 是 pic:cNvPicPr。
@@ -150,13 +150,13 @@ type Transform struct {
 
 // Offset 是 a:off。
 type Offset struct {
-	X int `xml:"x,attr"`
-	Y int `xml:"y,attr"`
+	X int `xml:"x,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+	Y int `xml:"y,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 }
 
 // PresetShape 是 a:prstGeom。图片一律是矩形。
 type PresetShape struct {
-	Preset string           `xml:"prst,attr"`
+	Preset string           `xml:"prst,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 	List   *AdjustValueList `xml:"a:avLst"`
 }
 

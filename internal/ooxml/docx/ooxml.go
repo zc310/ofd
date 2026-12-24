@@ -1,12 +1,13 @@
 package docx
 
-import "encoding/xml"
-
-import "strconv"
+import (
+	"encoding/xml"
+	"strconv"
+)
 
 // 本文件里的结构体是 ECMA-376 中用到的复杂类型子集。字段声明顺序必须与 order.go
-// 中同名常量表的顺序一致——encoding/xml 按字段声明顺序输出，所以字段顺序即输出
-// 顺序。允许只声明常量表的一部分元素（子集），order_test.go 会断言两者是子集关系
+// 中同名顺序表函数的顺序一致——encoding/xml 按字段声明顺序输出，所以字段顺序即输出
+// 顺序。允许只声明顺序表的一部分元素（子集），order_test.go 会断言两者是子集关系
 // 且相对顺序一致；将来补字段时测试会指出正确的插入位置。
 //
 // 属性按 tag 原样透传前缀，`xml:"w:val,attr"` 会输出 w:val="..."（已实测）。

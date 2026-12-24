@@ -259,10 +259,7 @@ func normalizeHeadingLevels(rowInfos []textdoc.RowInfo, inTable []bool) {
 // 单元格当作噪声排除（columnIndex 返回 -1 时该行降级为 barrier），所以这里
 // 不会出现合并单元格，也不需要 colspan。
 func tableBlock(table textdoc.Table, rows [][]textdoc.Entry) Block {
-	columns := len(table.Header)
-	if columns < 1 {
-		columns = 1
-	}
+	columns := max(len(table.Header), 1)
 	widths := make([]float64, columns)
 	grid := make([][]string, 0, table.End-table.Start+1)
 	for i := table.Start; i <= table.End && i < len(rows); i++ {

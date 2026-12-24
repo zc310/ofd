@@ -34,13 +34,36 @@ var (
 	// 条目：保密宣传册的目录是「1.1 …」「1.2 …」加点前导符与页码，项目文档里
 	// 是「2016.07 2018.09」这样的日期行。把它们做成自动编号列表会丢掉点前导符
 	// 与页码，还会把日期重新编号。
-	//
-	// chineseNumeral 是中文数字到阿拉伯数字的映射。
-	chineseNumeral = map[rune]int{
-		'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7,
-		'八': 8, '九': 9, '十': 10, '百': 100,
-	}
 )
+
+// chineseNumeralValue 返回中文数字对应的阿拉伯数字。
+func chineseNumeralValue(r rune) (int, bool) {
+	switch r {
+	case '一':
+		return 1, true
+	case '二':
+		return 2, true
+	case '三':
+		return 3, true
+	case '四':
+		return 4, true
+	case '五':
+		return 5, true
+	case '六':
+		return 6, true
+	case '七':
+		return 7, true
+	case '八':
+		return 8, true
+	case '九':
+		return 9, true
+	case '十':
+		return 10, true
+	case '百':
+		return 100, true
+	}
+	return 0, false
+}
 
 // ListItem 是识别出的一个列表条目。
 type ListItem struct {
@@ -131,12 +154,13 @@ func parseChineseNumeral(text string) int {
 		return 0
 	}
 	if len(runes) == 1 {
-		return chineseNumeral[runes[0]]
+		value, _ := chineseNumeralValue(runes[0])
+		return value
 	}
 	// 「十X」表示 10+X，「X十」表示 X*10，「X十Y」表示 X*10+Y。
 	total, section := 0, 0
 	for _, r := range runes {
-		value, ok := chineseNumeral[r]
+		value, ok := chineseNumeralValue(r)
 		if !ok {
 			return 0
 		}

@@ -34,8 +34,7 @@ func TestElementFieldsAreNotScalars(t *testing.T) {
 
 func assertNoScalarElements(t *testing.T, typ reflect.Type) {
 	t.Helper()
-	for i := 0; i < typ.NumField(); i++ {
-		field := typ.Field(i)
+	for field := range typ.Fields() {
 		if field.Anonymous {
 			continue
 		}
@@ -47,10 +46,10 @@ func assertNoScalarElements(t *testing.T, typ reflect.Type) {
 		if target.Kind() == reflect.Slice {
 			target = target.Elem()
 		}
-		if target.Kind() == reflect.Ptr {
+		if target.Kind() == reflect.Pointer {
 			target = target.Elem()
 		}
-		switch target.Kind() {
+		switch target.Kind() { //nolint:exhaustive // default 分支统一拒绝非标量 Kind
 		case reflect.Struct:
 			// Val 是允许的标量包装类型。
 			if target != reflect.TypeFor[Val]() && target != reflect.TypeFor[TypeVal]() &&
@@ -67,7 +66,7 @@ func assertNoScalarElements(t *testing.T, typ reflect.Type) {
 			continue
 		}
 		// 结构体元素若含 chardata，也说明内容没走 w:val。
-		if value, ok := reflect.New(target).Interface().(interface{ hasChardata() bool }); ok && value.hasChardata() {
+		if value, ok := reflect.TypeAssert[interface{ hasChardata() bool }](reflect.New(target)); ok && value.hasChardata() {
 			continue
 		}
 	}
@@ -87,24 +86,24 @@ func TestSchemaElementsAreNotAttributes(t *testing.T) {
 		value  any
 		schema []string
 	}{
-		{"ParagraphProperties", ParagraphProperties{}, paragraphPropertiesOrder},
-		{"RunProperties", RunProperties{}, runPropertiesOrder},
-		{"TableCellProperties", TableCellProperties{}, tableCellPropertiesOrder},
-		{"TableRowProperties", TableRowProperties{}, tableRowPropertiesOrder},
-		{"TableProperties", TableProperties{}, tablePropertiesOrder},
-		{"TableBorders", TableBorders{}, tableBordersOrder},
-		{"SectionProperties", SectionProperties{}, sectionPropertiesOrder},
-		{"Style", Style{}, styleOrder},
-		{"Level", Level{}, numberingLevelOrder},
-		{"AbstractNumbering", AbstractNumbering{}, abstractNumberingOrder},
-		{"NumberingProps", NumberingProps{}, numberingPropertiesOrder},
-		{"Paragraph", Paragraph{}, paragraphOrder},
-		{"Run", Run{}, runOrder},
-		{"Table", Table{}, tableOrder},
-		{"TableRow", TableRow{}, tableRowOrder},
-		{"TableCell", TableCell{}, tableCellOrder},
-		{"Styles", Styles{}, stylesOrder},
-		{"NumberingRoot", NumberingRoot{}, numberingOrder},
+		{"ParagraphProperties", ParagraphProperties{}, paragraphPropertiesOrder()},
+		{"RunProperties", RunProperties{}, runPropertiesOrder()},
+		{"TableCellProperties", TableCellProperties{}, tableCellPropertiesOrder()},
+		{"TableRowProperties", TableRowProperties{}, tableRowPropertiesOrder()},
+		{"TableProperties", TableProperties{}, tablePropertiesOrder()},
+		{"TableBorders", TableBorders{}, tableBordersOrder()},
+		{"SectionProperties", SectionProperties{}, sectionPropertiesOrder()},
+		{"Style", Style{}, styleOrder()},
+		{"Level", Level{}, numberingLevelOrder()},
+		{"AbstractNumbering", AbstractNumbering{}, abstractNumberingOrder()},
+		{"NumberingProps", NumberingProps{}, numberingPropertiesOrder()},
+		{"Paragraph", Paragraph{}, paragraphOrder()},
+		{"Run", Run{}, runOrder()},
+		{"Table", Table{}, tableOrder()},
+		{"TableRow", TableRow{}, tableRowOrder()},
+		{"TableCell", TableCell{}, tableCellOrder()},
+		{"Styles", Styles{}, stylesOrder()},
+		{"NumberingRoot", NumberingRoot{}, numberingOrder()},
 	}
 
 	for _, tc := range cases {
@@ -114,15 +113,14 @@ func TestSchemaElementsAreNotAttributes(t *testing.T) {
 				known[name] = true
 			}
 			typ := reflect.TypeOf(tc.value)
-			for i := 0; i < typ.NumField(); i++ {
-				field := typ.Field(i)
+			for field := range typ.Fields() {
 				tag := field.Tag.Get("xml")
 				name, options, _ := strings.Cut(tag, ",")
 				if name == "" || name == "-" {
 					continue
 				}
 				isAttr := false
-				for _, option := range strings.Split(options, ",") {
+				for option := range strings.SplitSeq(options, ",") {
 					if option == "attr" {
 						isAttr = true
 					}
@@ -153,34 +151,34 @@ func TestStructFieldOrderFollowsSchema(t *testing.T) {
 		value  any
 		schema []string
 	}{
-		{"ParagraphProperties", ParagraphProperties{}, paragraphPropertiesOrder},
-		{"RunProperties", RunProperties{}, runPropertiesOrder},
-		{"NumberingProps", NumberingProps{}, numberingPropertiesOrder},
-		{"TableCellProperties", TableCellProperties{}, tableCellPropertiesOrder},
-		{"TableRowProperties", TableRowProperties{}, tableRowPropertiesOrder},
-		{"TableProperties", TableProperties{}, tablePropertiesOrder},
-		{"TableBorders", TableBorders{}, tableBordersOrder},
-		{"SectionProperties", SectionProperties{}, sectionPropertiesOrder},
-		{"Style", Style{}, styleOrder},
-		{"NumberingRoot", NumberingRoot{}, numberingOrder},
-		{"AbstractNumbering", AbstractNumbering{}, abstractNumberingOrder},
-		{"Level", Level{}, numberingLevelOrder},
+		{"ParagraphProperties", ParagraphProperties{}, paragraphPropertiesOrder()},
+		{"RunProperties", RunProperties{}, runPropertiesOrder()},
+		{"NumberingProps", NumberingProps{}, numberingPropertiesOrder()},
+		{"TableCellProperties", TableCellProperties{}, tableCellPropertiesOrder()},
+		{"TableRowProperties", TableRowProperties{}, tableRowPropertiesOrder()},
+		{"TableProperties", TableProperties{}, tablePropertiesOrder()},
+		{"TableBorders", TableBorders{}, tableBordersOrder()},
+		{"SectionProperties", SectionProperties{}, sectionPropertiesOrder()},
+		{"Style", Style{}, styleOrder()},
+		{"NumberingRoot", NumberingRoot{}, numberingOrder()},
+		{"AbstractNumbering", AbstractNumbering{}, abstractNumberingOrder()},
+		{"Level", Level{}, numberingLevelOrder()},
 
-		{"Paragraph", Paragraph{}, paragraphOrder},
-		{"Run", Run{}, runOrder},
-		{"Table", Table{}, tableOrder},
-		{"TableRow", TableRow{}, tableRowOrder},
-		{"TableCell", TableCell{}, tableCellOrder},
-		{"Styles", Styles{}, stylesOrder},
+		{"Paragraph", Paragraph{}, paragraphOrder()},
+		{"Run", Run{}, runOrder()},
+		{"Table", Table{}, tableOrder()},
+		{"TableRow", TableRow{}, tableRowOrder()},
+		{"TableCell", TableCell{}, tableCellOrder()},
+		{"Styles", Styles{}, stylesOrder()},
 
-		{"Inline", Inline{}, inlineOrder},
-		{"Picture", Picture{}, pictureOrder},
-		{"PictureNonVisual", PictureNonVisual{}, pictureNonVisualOrder},
-		{"PictureBlipFill", PictureBlipFill{}, pictureBlipFillOrder},
-		{"ShapeProperties", ShapeProperties{}, shapePropertiesOrder},
-		{"Transform", Transform{}, transformOrder},
-		{"PresetShape", PresetShape{}, presetShapeOrder},
-		{"GraphicData", GraphicData{}, graphicDataOrder},
+		{"Inline", Inline{}, inlineOrder()},
+		{"Picture", Picture{}, pictureOrder()},
+		{"PictureNonVisual", PictureNonVisual{}, pictureNonVisualOrder()},
+		{"PictureBlipFill", PictureBlipFill{}, pictureBlipFillOrder()},
+		{"ShapeProperties", ShapeProperties{}, shapePropertiesOrder()},
+		{"Transform", Transform{}, transformOrder()},
+		{"PresetShape", PresetShape{}, presetShapeOrder()},
+		{"GraphicData", GraphicData{}, graphicDataOrder()},
 	}
 
 	for _, tc := range cases {
@@ -235,8 +233,7 @@ func declaredElements(t reflect.Type) []string {
 		return nil
 	}
 	names := make([]string, 0, t.NumField())
-	for i := 0; i < t.NumField(); i++ {
-		field := t.Field(i)
+	for field := range t.Fields() {
 		if field.Anonymous {
 			continue
 		}
@@ -266,7 +263,7 @@ func elementName(field reflect.StructField) string {
 	if name == "" {
 		return ""
 	}
-	for _, option := range strings.Split(options, ",") {
+	for option := range strings.SplitSeq(options, ",") {
 		if option == "attr" || option == "chardata" || option == "any" {
 			return ""
 		}
@@ -288,18 +285,18 @@ func TestSchemaOrderTablesHaveNoGap(t *testing.T) {
 		want  int
 	}{
 		// EG_PPrBase(32) + w:rPr + w:sectPr + w:pPrChange
-		{"paragraphPropertiesOrder", paragraphPropertiesOrder, 36},
+		{"paragraphPropertiesOrder", paragraphPropertiesOrder(), 36},
 		// EG_RPrBase(39) + w:rPrChange
-		{"runPropertiesOrder", runPropertiesOrder, 40},
+		{"runPropertiesOrder", runPropertiesOrder(), 40},
 		// EG_SectPrContents(19) + 页眉页脚引用(2) + w:sectPrChange
-		{"sectionPropertiesOrder", sectionPropertiesOrder, 22},
+		{"sectionPropertiesOrder", sectionPropertiesOrder(), 22},
 		// CT_Style 的 22 个元素，w:tblStylePr 可重复但只计一次
-		{"styleOrder", styleOrder, 22},
+		{"styleOrder", styleOrder(), 22},
 		// CT_TcPrBase(13) + w:tcPrChange
-		{"tableCellPropertiesOrder", tableCellPropertiesOrder, 14},
+		{"tableCellPropertiesOrder", tableCellPropertiesOrder(), 14},
 		// CT_TblPrBase(17) + w:tblPrChange
 		// CT_TblPrBase 的 16 个子元素 + w:tblPrChange；w:tblStyle 是属性不计
-		{"tablePropertiesOrder", tablePropertiesOrder, 17},
+		{"tablePropertiesOrder", tablePropertiesOrder(), 17},
 	}
 	for _, item := range exact {
 		if got := len(item.table); got != item.want {

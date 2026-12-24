@@ -70,7 +70,7 @@ func TestFilterCredibleListItems(t *testing.T) {
 			case [2]int:
 				out = append(out, ListItem{level: 0, order: value[1], marker: listMarkerOf(value[0])})
 			case int:
-				for i := 0; i < value; i++ {
+				for range value {
 					out = append(out, ListItem{})
 				}
 			}

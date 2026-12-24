@@ -51,6 +51,20 @@ func HalfPoints(pt float64) int { return int(pt*2 + 0.5) }
 // 这里默认给 3 级，够覆盖「1.」/「1.1.」/「1.1.1.」这类多级编号。
 const maxNumberingLevels = 3
 
+// 包级错误。动态细节用 %w 包装，便于调用方用 errors.Is 匹配。
+var (
+	errNilOutput              = errors.New("未设置 DOCX 输出参数")
+	errWriterNotOpen          = errors.New("DOCX 写入器未打开")
+	errEmptyTable             = errors.New("表格为空")
+	errTableGridMissing       = errors.New("表格缺少列宽定义")
+	errTableCellCountMismatch = errors.New("表格列宽与单元格数不一致")
+	errEmptyImage             = errors.New("图片内容为空")
+	errImageTooLarge          = errors.New("图片超过大小上限")
+	errUnsupportedImageFormat = errors.New("不支持的图片格式")
+	errInvalidImageDimension  = errors.New("图片显示尺寸无效")
+	errMediaTotalTooLarge     = errors.New("内嵌图片总量超过上限")
+)
+
 // Options 控制文档级设置。零值表示使用 A4 纵向与默认页边距。
 type Options struct {
 	// Title 与 Author 写入 docProps/core.xml。
@@ -142,7 +156,7 @@ type mediaPart struct {
 // 所以调用方应把 build 的错误视为最终结果，忽略其输出。
 func Write(output io.Writer, options Options, build func(*Writer) error) error {
 	if output == nil {
-		return errors.New("未设置 DOCX 输出参数")
+		return errNilOutput
 	}
 	pkg := ooxml.NewPackage(output)
 	w := &Writer{options: options, pkg: pkg}
@@ -200,16 +214,13 @@ func Write(output io.Writer, options Options, build func(*Writer) error) error {
 	return buildErr
 }
 
-var (
-	documentName = xml.Name{Local: "w:document"}
-	bodyName     = xml.Name{Local: "w:body"}
-)
-
 // openDocument 打开 word/document.xml 并写出根元素。
 //
 // 根元素手动写而不是靠 struct tag：Go 无法在 struct 上同时给出 w: 前缀和
 // xmlns 声明，而子元素的 w: 前缀依赖根上的 xmlns:w 才能解析。
 func (w *Writer) openDocument() error {
+	documentName := xml.Name{Local: "w:document"}
+	bodyName := xml.Name{Local: "w:body"}
 	entry, err := w.pkg.Create(partDocument)
 	if err != nil {
 		return err
@@ -250,6 +261,8 @@ func (w *Writer) closeDocument() error {
 	if w.encoder == nil {
 		return nil
 	}
+	documentName := xml.Name{Local: "w:document"}
+	bodyName := xml.Name{Local: "w:body"}
 	if err := encodeBlock(w.encoder, "w:sectPr", w.options.section()); err != nil {
 		return err
 	}
@@ -271,7 +284,7 @@ func (w *Writer) closeDocument() error {
 // 不受影响。
 func (w *Writer) AddParagraph(p *Paragraph) error {
 	if w.encoder == nil {
-		return errors.New("DOCX 写入器未打开")
+		return errWriterNotOpen
 	}
 	if p == nil || len(p.Runs) == 0 {
 		return nil
@@ -283,18 +296,17 @@ func (w *Writer) AddParagraph(p *Paragraph) error {
 // AddTable 追加一个表格。列宽数量必须与每行的单元格数一致。
 func (w *Writer) AddTable(t *Table) error {
 	if w.encoder == nil {
-		return errors.New("DOCX 写入器未打开")
+		return errWriterNotOpen
 	}
 	if t == nil {
-		return errors.New("表格为空")
+		return errEmptyTable
 	}
 	if t.Grid == nil || len(t.Grid.Columns) == 0 {
-		return errors.New("表格缺少列宽定义（w:tblGrid）")
+		return errTableGridMissing
 	}
 	for i, row := range t.Rows {
 		if len(row.Cells) != len(t.Grid.Columns) {
-			return fmt.Errorf("表格第%d行有%d个单元格，列宽定义了%d列",
-				i+1, len(row.Cells), len(t.Grid.Columns))
+			return fmt.Errorf("表格第%d行有%d个单元格: %w", i+1, len(row.Cells), errTableCellCountMismatch)
 		}
 	}
 	w.blocks++
@@ -304,7 +316,7 @@ func (w *Writer) AddTable(t *Table) error {
 // AddPageBreak 追加一个只含分页符的段落。
 func (w *Writer) AddPageBreak() error {
 	if w.encoder == nil {
-		return errors.New("DOCX 写入器未打开")
+		return errWriterNotOpen
 	}
 	w.blocks++
 	// w:br 是 w:r 的子元素，而 Run.Text 必填，无法用 struct 表达，只能手写。
@@ -344,23 +356,23 @@ const (
 // 条目名与关系 ID 在调用时按顺序确定，文档关系表在 build 结束后统一写出。
 func (w *Writer) AddImage(data []byte, extension string, widthMM, heightMM float64) error {
 	if w.encoder == nil {
-		return errors.New("DOCX 写入器未打开")
+		return errWriterNotOpen
 	}
 	if len(data) == 0 {
-		return errors.New("图片内容为空")
+		return errEmptyImage
 	}
 	if len(data) > maxMediaBytes {
-		return fmt.Errorf("图片超过 %d 字节上限", maxMediaBytes)
+		return fmt.Errorf("%w: %d 字节", errImageTooLarge, maxMediaBytes)
 	}
 	if _, ok := ooxml.ImageContentType(extension); !ok {
-		return fmt.Errorf("不支持的图片格式 %q", extension)
+		return fmt.Errorf("%w: %q", errUnsupportedImageFormat, extension)
 	}
 	if !validImageDimension(widthMM) || !validImageDimension(heightMM) {
-		return fmt.Errorf("图片显示尺寸无效：%g × %g mm", widthMM, heightMM)
+		return fmt.Errorf("%w：%g × %g mm", errInvalidImageDimension, widthMM, heightMM)
 	}
 
 	if w.mediaBytes+len(data) > maxMediaTotalBytes {
-		return fmt.Errorf("内嵌图片总量超过 %d 字节上限", maxMediaTotalBytes)
+		return fmt.Errorf("%w：%d 字节", errMediaTotalTooLarge, maxMediaTotalBytes)
 	}
 
 	w.pictureID++
@@ -384,18 +396,21 @@ const docxFixedRelations = 2
 // 形式，包含到本级为止的全部上级序号；缩进按层级递增 420 twip。
 func docxNumberingLevels() []*Level {
 	levels := make([]*Level, 0, maxNumberingLevels)
-	for i := 0; i < maxNumberingLevels; i++ {
-		text := "%1."
+	for i := range maxNumberingLevels {
+		var text strings.Builder
+		text.WriteString("%1.")
 		for n := 2; n <= i+1; n++ {
-			text += "%" + strconv.Itoa(n) + "."
+			text.WriteByte('%')
+			text.WriteString(strconv.Itoa(n))
+			text.WriteByte('.')
 		}
 		levels = append(levels, &Level{
 			Index:  i,
 			Start:  IntVal(1),
 			Format: StringVal("decimal"),
-			Text:   StringVal(text),
+			Text:   StringVal(text.String()),
 			Properties: &ParagraphProperties{
-				Indent: &Indent{Left: intPtr(420 * (i + 1)), Hanging: intPtr(420)},
+				Indent: &Indent{Left: new(420 * (i + 1)), Hanging: new(420)},
 			},
 		})
 	}
@@ -420,12 +435,11 @@ func (w *Writer) writeDocRels() error {
 	return w.pkg.WriteRelationships(partDocRels, list)
 }
 
-// headingSizes 是 Heading1..6 的字号梯度（磅）。必须用定长切片而非 map，
-// map 迭代顺序随机会让同一份输入产出字节不同的 styles.xml。
-var headingSizes = []int{16, 14, 13, 12, 11, 10}
-
 // writeStyles 输出 docDefaults 与 Normal、Heading1..6。固定集合便于输出可复现。
 func (w *Writer) writeStyles() error {
+	// Heading1..6 的字号梯度（磅）。必须用定长切片而非 map，
+	// map 迭代顺序随机会让同一份输入产出字节不同的 styles.xml。
+	headingSizes := []int{16, 14, 13, 12, 11, 10}
 	payload := &Styles{
 		XMLName:   xml.Name{Local: "w:styles"},
 		Namespace: namespaceWordprocessing,
@@ -436,7 +450,7 @@ func (w *Writer) writeStyles() error {
 	}
 	payload.List = append(payload.List, Style{
 		Type: "paragraph", StyleID: "Normal", Name: StringVal("Normal"), Default: true,
-		Properties: &ParagraphProperties{Spacing: &Spacing{Before: intPtr(0), After: intPtr(0)}},
+		Properties: &ParagraphProperties{Spacing: &Spacing{Before: new(0), After: new(0)}},
 	})
 	for i, size := range headingSizes {
 		level := i + 1
@@ -447,7 +461,7 @@ func (w *Writer) writeStyles() error {
 			Properties: &ParagraphProperties{
 				Justification: StringVal("left"),
 				OutlineLevel:  IntVal(level - 1),
-				Spacing:       &Spacing{Before: intPtr(120), After: intPtr(120)},
+				Spacing:       &Spacing{Before: new(120), After: new(120)},
 			},
 			Runs: &RunProperties{Bold: BoolVal(true), Size: IntVal(HalfPoints(float64(size)))},
 		})
@@ -475,5 +489,3 @@ func (w *Writer) writeNumbering() error {
 func encodeBlock(encoder *xml.Encoder, name string, value any) error {
 	return encoder.EncodeElement(value, xml.StartElement{Name: xml.Name{Local: name}})
 }
-
-func intPtr(v int) *int { return &v }
