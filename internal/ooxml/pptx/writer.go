@@ -1,3 +1,5 @@
+// Package pptx 生成固定版式的 PPTX 演示文稿：每页 OFD 渲染为一张幻灯片图片，
+// 可选叠加透明文字层。包结构复用 internal/ooxml。
 package pptx
 
 import (
@@ -22,9 +24,22 @@ const (
 	nsR    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 )
 
+// 包级错误。动态细节用 %w 包装，便于调用方用 errors.Is 匹配。
+var (
+	errNilOutput            = errors.New("未设置 PPTX 输出参数")
+	errNoSlides             = errors.New("没有可写入 PPTX 的页面")
+	errInvalidSlideSize     = errors.New("PPTX 幻灯片尺寸无效")
+	errInvalidPageSlideSize = errors.New("幻灯片尺寸无效")
+	errMissingSlideImage    = errors.New("幻灯片缺少图像")
+)
+
 // Options 控制 PPTX 文档级设置。
 type Options struct {
 	Title string
+	// Created 与 Modified 写入 docProps/core.xml；为零值时省略时间戳，
+	// 使同一输入产出字节相同的包。
+	Created  time.Time
+	Modified time.Time
 }
 
 // TextRun 是幻灯片上的一个透明可选中文本片段。
@@ -61,20 +76,20 @@ type Slide struct {
 // Write 将幻灯片序列写为 PPTX。
 func Write(output io.Writer, options Options, slideWidthMM, slideHeightMM float64, slides []Slide) error {
 	if output == nil {
-		return errors.New("未设置 PPTX 输出参数")
+		return errNilOutput
 	}
 	if len(slides) == 0 {
-		return errors.New("没有可写入 PPTX 的页面")
+		return errNoSlides
 	}
 	if !(slideWidthMM > 0) || !(slideHeightMM > 0) {
-		return errors.New("PPTX 幻灯片尺寸无效")
+		return errInvalidSlideSize
 	}
 	for i, slide := range slides {
 		if !(slide.WidthMM > 0) || !(slide.HeightMM > 0) {
-			return fmt.Errorf("第%d页幻灯片尺寸无效", i+1)
+			return fmt.Errorf("第%d页%w", i+1, errInvalidPageSlideSize)
 		}
 		if slide.Image == nil && len(slide.ImagePNG) == 0 {
-			return fmt.Errorf("第%d页幻灯片缺少图像", i+1)
+			return fmt.Errorf("第%d页%w", i+1, errMissingSlideImage)
 		}
 	}
 
@@ -88,12 +103,15 @@ func Write(output io.Writer, options Options, slideWidthMM, slideHeightMM float6
 	for i := range slides {
 		pkg.AddOverride(fmt.Sprintf("/ppt/slides/slide%d.xml", i+1), "application/vnd.openxmlformats-officedocument.presentationml.slide+xml")
 	}
-	if options.Title != "" {
-		now := time.Now().UTC()
-		pkg.SetCoreProperties(ooxml.CoreProperties{Title: options.Title, Created: now, Modified: now})
+	if options.Title != "" || !options.Created.IsZero() || !options.Modified.IsZero() {
+		pkg.SetCoreProperties(ooxml.CoreProperties{
+			Title:    options.Title,
+			Created:  options.Created,
+			Modified: options.Modified,
+		})
 	}
 
-	w := &writer{pkg: pkg, options: options, slides: slides, slideWidthMM: slideWidthMM, slideHeightMM: slideHeightMM}
+	w := &writer{pkg: pkg, slides: slides, slideWidthMM: slideWidthMM, slideHeightMM: slideHeightMM}
 	if err := w.write(); err != nil {
 		_ = pkg.Close()
 		return err
@@ -103,7 +121,6 @@ func Write(output io.Writer, options Options, slideWidthMM, slideHeightMM float6
 
 type writer struct {
 	pkg           *ooxml.Package
-	options       Options
 	slides        []Slide
 	slideWidthMM  float64
 	slideHeightMM float64
@@ -156,31 +173,31 @@ func (w *writer) write() error {
 
 func (w *writer) writePresentation() error {
 	type sldSz struct {
-		Cx   int64  `xml:"cx,attr"`
-		Cy   int64  `xml:"cy,attr"`
-		Type string `xml:"type,attr,omitempty"`
+		Cx   int64  `xml:"cx,attr"`             //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+		Cy   int64  `xml:"cy,attr"`             //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
+		Type string `xml:"type,attr,omitempty"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 	}
-	type sldId struct {
-		ID  int    `xml:"id,attr"`
+	type sldID struct {
+		ID  int    `xml:"id,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 		RID string `xml:"r:id,attr"`
 	}
-	type sldIdLst struct {
-		Items []sldId `xml:"p:sldId"`
+	type sldIDLst struct {
+		Items []sldID `xml:"p:sldId"`
 	}
-	type sldMasterId struct {
-		ID  int    `xml:"id,attr"`
+	type sldMasterID struct {
+		ID  int    `xml:"id,attr"` //nolint:tagliatelle // OOXML 标签遵循 ECMA-376
 		RID string `xml:"r:id,attr"`
 	}
-	type sldMasterIdLst struct {
-		Items []sldMasterId `xml:"p:sldMasterId"`
+	type sldMasterIDLst struct {
+		Items []sldMasterID `xml:"p:sldMasterId"`
 	}
 	type presentation struct {
 		XMLName   xml.Name       `xml:"p:presentation"`
 		XmlnsP    string         `xml:"xmlns:p,attr"`
 		XmlnsA    string         `xml:"xmlns:a,attr"`
 		XmlnsR    string         `xml:"xmlns:r,attr"`
-		MasterIds sldMasterIdLst `xml:"p:sldMasterIdLst"`
-		SlideIds  sldIdLst       `xml:"p:sldIdLst"`
+		MasterIDs sldMasterIDLst `xml:"p:sldMasterIdLst"`
+		SlideIDs  sldIDLst       `xml:"p:sldIdLst"`
 		SlideSize sldSz          `xml:"p:sldSz"`
 		NotesSize sldSz          `xml:"p:notesSz"`
 	}
@@ -190,12 +207,12 @@ func (w *writer) writePresentation() error {
 		XmlnsP:    nsPML,
 		XmlnsA:    nsA,
 		XmlnsR:    nsRels,
-		MasterIds: sldMasterIdLst{Items: []sldMasterId{{ID: 2147483648, RID: "rId1"}}},
+		MasterIDs: sldMasterIDLst{Items: []sldMasterID{{ID: 2147483648, RID: "rId1"}}},
 		SlideSize: sldSz{Cx: cx, Cy: cy},
 		NotesSize: sldSz{Cx: cy, Cy: cx},
 	}
 	for i := range w.slides {
-		p.SlideIds.Items = append(p.SlideIds.Items, sldId{ID: 256 + i, RID: fmt.Sprintf("rId%d", i+2)})
+		p.SlideIDs.Items = append(p.SlideIDs.Items, sldID{ID: 256 + i, RID: fmt.Sprintf("rId%d", i+2)})
 	}
 	return w.pkg.WriteXML("ppt/presentation.xml", p)
 }
@@ -218,8 +235,6 @@ func (w *writer) writePresentationRels() error {
 }
 
 func (w *writer) writeSlideMaster() error {
-	cx := ooxml.EMU(w.slides[0].WidthMM)
-	cy := ooxml.EMU(w.slides[0].HeightMM)
 	data := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <p:sldMaster xmlns:p="%s" xmlns:a="%s" xmlns:r="%s">
   <p:cSld>
@@ -237,8 +252,6 @@ func (w *writer) writeSlideMaster() error {
     <p:otherStyle><a:lvl1pPr><a:defRPr sz="2000"/></a:lvl1pPr></p:otherStyle>
   </p:txStyles>
 </p:sldMaster>`, nsP, nsA, nsR)
-	_ = cx
-	_ = cy
 	return w.pkg.WriteRaw("ppt/slideMasters/slideMaster1.xml", []byte(data))
 }
 
@@ -270,7 +283,7 @@ func (w *writer) writeSlideLayoutRels() error {
 }
 
 func (w *writer) writeTheme() error {
-	// Minimal theme sufficient for most viewers.
+	// 最小主题，能覆盖大多数阅读器。
 	data := `<?xml version="1.0" encoding="UTF-8"?>
 <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office Theme">
   <a:themeElements>
@@ -293,10 +306,26 @@ func (w *writer) writeTheme() error {
       <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>
     </a:fontScheme>
     <a:fmtScheme name="Office">
-      <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
-      <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
-      <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>
-      <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>
+      <a:fillStyleLst>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>
+        <a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>
+        <a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle><a:effectLst/></a:effectStyle>
+        <a:effectStyle><a:effectLst/></a:effectStyle>
+        <a:effectStyle><a:effectLst/></a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+      </a:bgFillStyleLst>
     </a:fmtScheme>
   </a:themeElements>
   <a:objectDefaults/>
@@ -354,9 +383,7 @@ func slideTextShape(id int, run TextRun, baseXMM, baseYMM float64) string {
 	cy := ooxml.EMU(maxFloat(run.HeightMM, 0.1))
 	// DrawingML 字号单位是 1/100 pt；mm -> pt = mm / 25.4 * 72。
 	sz := int(maxFloat(run.FontMM, 0.1) / 25.4 * 72 * 100)
-	if sz < 100 {
-		sz = 100
-	}
+	sz = max(sz, 100)
 	rot := int64(run.Angle * 60000) // 1/60000 degree
 	b := "0"
 	if run.Bold {
@@ -422,11 +449,8 @@ func (b *byteBuffer) Write(p []byte) (int, error) { b.b = append(b.b, p...); ret
 func (b *byteBuffer) Bytes() []byte               { return b.b }
 
 func xmlEscape(s string) string {
-	var buf []byte
-	buf = append(buf, s...)
-	// minimal escape for attribute context
-	out := make([]byte, 0, len(buf)+8)
-	for _, r := range string(buf) {
+	out := make([]byte, 0, len(s)+8)
+	for _, r := range s {
 		switch r {
 		case '&':
 			out = append(out, []byte("&amp;")...)

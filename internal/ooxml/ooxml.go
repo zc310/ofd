@@ -45,6 +45,8 @@ const (
 	RelStyles = NamespaceRelationships + "/styles"
 	// RelNumbering 指向编号定义部件。
 	RelNumbering = NamespaceRelationships + "/numbering"
+	// RelWorksheet 指向工作表部件。
+	RelWorksheet = NamespaceRelationships + "/worksheet"
 )
 
 // 图片 MIME 类型。
@@ -65,41 +67,37 @@ const EMUPerMillimeter = 36000.0
 // EMU 把毫米换算成 EMU。
 func EMU(mm float64) int64 { return int64(mm*EMUPerMillimeter + 0.5) }
 
-// imageType 是图片扩展名与 MIME 类型的固定配对。
-type imageType struct {
-	extension   string
-	contentType string
-}
-
-// imageTypes 返回常见图片格式的固定顺序表。用函数而不是包级变量，
-// 避免全局可变状态，同时保证同一份输入产出字节相同的包。
-func imageTypes() []imageType {
-	return []imageType{
-		{"png", MIMEImagePNG},
-		{"jpeg", MIMEImageJPEG},
-		{"jpg", MIMEImageJPEG},
-		{"gif", MIMEImageGIF},
-		{"bmp", MIMEImageBMP},
-		{"tif", MIMEImageTIFF},
-		{"tiff", MIMEImageTIFF},
-		{"emf", MIMEImageEMF},
-		{"wmf", MIMEImageWMF},
-	}
-}
-
-// ImageContentType 返回扩展名对应的图片 MIME 类型。扩展名不含点。
+// ImageContentType 返回常见图片扩展名对应的 MIME 类型。扩展名不含点，
+// 未知扩展名返回 false。
 func ImageContentType(extension string) (string, bool) {
-	for _, image := range imageTypes() {
-		if image.extension == extension {
-			return image.contentType, true
-		}
+	switch extension {
+	case "png":
+		return MIMEImagePNG, true
+	case "jpeg", "jpg":
+		return MIMEImageJPEG, true
+	case "gif":
+		return MIMEImageGIF, true
+	case "bmp":
+		return MIMEImageBMP, true
+	case "tif", "tiff":
+		return MIMEImageTIFF, true
+	case "emf":
+		return MIMEImageEMF, true
+	case "wmf":
+		return MIMEImageWMF, true
 	}
 	return "", false
 }
 
+// imageExtensions 是预声明的图片扩展名，顺序固定，保证输出可复现。
+func imageExtensions() []string {
+	return []string{"png", "jpeg", "jpg", "gif", "bmp", "tif", "tiff", "emf", "wmf"}
+}
+
 // AddImageDefaults 把常见图片格式登记为内容类型 Default 项，顺序固定。
 func (p *Package) AddImageDefaults() {
-	for _, image := range imageTypes() {
-		p.AddDefault(image.extension, image.contentType)
+	for _, extension := range imageExtensions() {
+		contentType, _ := ImageContentType(extension)
+		p.AddDefault(extension, contentType)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestWriteProducesPresentationPackage 校验包内部件顺序、幻灯片尺寸、
@@ -14,7 +15,11 @@ import (
 func TestWriteProducesPresentationPackage(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var buf bytes.Buffer
-	err := Write(&buf, Options{Title: "演示"}, 210, 297, []Slide{
+	err := Write(&buf, Options{
+		Title:    "演示",
+		Created:  time.Date(2026, 12, 24, 8, 30, 0, 0, time.UTC),
+		Modified: time.Date(2026, 12, 24, 9, 45, 0, 0, time.UTC),
+	}, 210, 297, []Slide{
 		{
 			WidthMM:  210,
 			HeightMM: 297,
@@ -117,8 +122,8 @@ func TestWriteProducesPresentationPackage(t *testing.T) {
 	core := parts["docProps/core.xml"]
 	for _, snippet := range []string{
 		`<dc:title>演示</dc:title>`,
-		"<dcterms:created>",
-		"<dcterms:modified>",
+		`<dcterms:created xsi:type="dcterms:W3CDTF">2026-12-24T08:30:00Z</dcterms:created>`,
+		`<dcterms:modified xsi:type="dcterms:W3CDTF">2026-12-24T09:45:00Z</dcterms:modified>`,
 	} {
 		if !strings.Contains(core, snippet) {
 			t.Errorf("core.xml 缺少 %s\n%s", snippet, core)
@@ -157,11 +162,11 @@ func TestWriteRejectsInvalidInput(t *testing.T) {
 	}
 }
 
-// TestWriteIsReproducibleWithoutTitle 校验无文档属性时同样输入产出字节相同的包。
-func TestWriteIsReproducibleWithoutTitle(t *testing.T) {
+// TestWriteIsReproducible 校验设置标题但未指定时间戳时，同样输入产出字节相同的包。
+func TestWriteIsReproducible(t *testing.T) {
 	build := func() []byte {
 		var buf bytes.Buffer
-		err := Write(&buf, Options{}, 210, 297, []Slide{{
+		err := Write(&buf, Options{Title: "演示"}, 210, 297, []Slide{{
 			WidthMM: 210, HeightMM: 297, Image: image.NewRGBA(image.Rect(0, 0, 1, 1)),
 		}})
 		if err != nil {

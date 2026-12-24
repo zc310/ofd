@@ -116,12 +116,74 @@ func TestCorePropertiesTimestamps(t *testing.T) {
 		`xmlns:dcterms="` + NamespaceDCTerms + `"`,
 		`xmlns:xsi="` + NamespaceXSI + `"`,
 		`<dc:title>标题</dc:title>`,
-		`<dcterms:created>2026-12-24T08:30:00Z</dcterms:created>`,
-		`<dcterms:modified>2026-12-24T09:45:00Z</dcterms:modified>`,
+		`<dcterms:created xsi:type="dcterms:W3CDTF">2026-12-24T08:30:00Z</dcterms:created>`,
+		`<dcterms:modified xsi:type="dcterms:W3CDTF">2026-12-24T09:45:00Z</dcterms:modified>`,
 	} {
 		if !strings.Contains(core, want) {
 			t.Errorf("%s 缺少 %s\n%s", PartCoreProps, want, core)
 		}
+	}
+}
+
+// TestDuplicatePartIsRejected 校验同一部件名不能写入两次。
+func TestDuplicatePartIsRejected(t *testing.T) {
+	pkg := NewPackage(io.Discard)
+	if err := pkg.WriteContentTypes(); err != nil {
+		t.Fatalf("写出内容类型失败: %v", err)
+	}
+	if err := pkg.WriteContentTypes(); !errors.Is(err, errDuplicatePart) {
+		t.Fatalf("重复写出 [Content_Types].xml 应失败，实际错误: %v", err)
+	}
+}
+
+// TestCorePropertiesRequireContentTypesDeclaration 校验 WriteContentTypes 之后
+// 才登记文档属性时，包级关系不会指向未声明的 core.xml，写出该部件会报错。
+func TestCorePropertiesRequireContentTypesDeclaration(t *testing.T) {
+	var buf bytes.Buffer
+	pkg := NewPackage(&buf)
+	pkg.SetMainDocument("word/document.xml")
+	if err := pkg.WriteContentTypes(); err != nil {
+		t.Fatalf("写出内容类型失败: %v", err)
+	}
+	pkg.SetCoreProperties(CoreProperties{Title: "标题"})
+	if err := pkg.WriteRootRels(); err != nil {
+		t.Fatalf("写出包级关系失败: %v", err)
+	}
+	if err := pkg.WriteCoreProperties(); !errors.Is(err, errCorePropertiesNotDeclared) {
+		t.Fatalf("未声明内容类型时写出 core.xml 应失败，实际错误: %v", err)
+	}
+	if err := pkg.Close(); err != nil {
+		t.Fatalf("关闭包失败: %v", err)
+	}
+	_, parts := readPackage(t, buf.Bytes())
+	if strings.Contains(parts[PartContentTypes], corePropsPartName) {
+		t.Errorf("%s 不应声明未登记的文档属性\n%s", PartContentTypes, parts[PartContentTypes])
+	}
+	if strings.Contains(parts[PartRootRels], RelCoreProperties) {
+		t.Errorf("%s 不应包含未声明的文档属性关系\n%s", PartRootRels, parts[PartRootRels])
+	}
+}
+
+// TestAddDefaultReplacesDuplicateExtension 校验重复登记同一扩展名时以后者为准，
+// 避免 [Content_Types].xml 出现重复 Default。
+func TestAddDefaultReplacesDuplicateExtension(t *testing.T) {
+	var buf bytes.Buffer
+	pkg := NewPackage(&buf)
+	pkg.AddDefault("png", "image/png")
+	pkg.AddDefault("png", "image/x-custom")
+	if err := pkg.WriteContentTypes(); err != nil {
+		t.Fatalf("写出内容类型失败: %v", err)
+	}
+	if err := pkg.Close(); err != nil {
+		t.Fatalf("关闭包失败: %v", err)
+	}
+	_, parts := readPackage(t, buf.Bytes())
+	contentTypes := parts[PartContentTypes]
+	if got := strings.Count(contentTypes, `Extension="png"`); got != 1 {
+		t.Errorf("png 的 Default 出现 %d 次，期望 1 次\n%s", got, contentTypes)
+	}
+	if !strings.Contains(contentTypes, `ContentType="image/x-custom"`) {
+		t.Errorf("后登记的 png 内容类型未生效\n%s", contentTypes)
 	}
 }
 
@@ -143,6 +205,9 @@ func TestCreateRequiresContentTypes(t *testing.T) {
 	}
 	if _, err := pkg.Create("word/other.xml"); !errors.Is(err, errPackageClosed) {
 		t.Fatalf("关闭后 Create 应失败，实际错误: %v", err)
+	}
+	if err := pkg.WriteContentTypes(); !errors.Is(err, errPackageClosed) {
+		t.Fatalf("关闭后 WriteContentTypes 应失败，实际错误: %v", err)
 	}
 }
 
