@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/zc310/ofd/internal/ooxml"
 )
 
 func TestWriteProducesMinimalDocument(t *testing.T) {
@@ -29,7 +31,7 @@ func TestWriteProducesMinimalDocument(t *testing.T) {
 
 	parts := partNames(t, buf.Bytes())
 	// [Content_Types].xml 必须是第一个条目，部分阅读器依赖 OPC 惯例。
-	want := []string{partContentTypes, partRootRels, partDocument, partDocRels, partStyles, partNumbering, partCoreProps}
+	want := []string{ooxml.PartContentTypes, ooxml.PartRootRels, partDocument, partDocRels, partStyles, partNumbering, ooxml.PartCoreProps}
 	if len(parts) != len(want) {
 		t.Fatalf("部件数量 = %d（%v），期望 %d", len(parts), parts, len(want))
 	}
@@ -124,7 +126,7 @@ func TestNumberingPartIsAlwaysWritten(t *testing.T) {
 	if !found {
 		t.Fatalf("应恒定写出 %s，实际部件：%v", partNumbering, partNames(t, buf.Bytes()))
 	}
-	for _, part := range []string{partContentTypes, partDocRels} {
+	for _, part := range []string{ooxml.PartContentTypes, partDocRels} {
 		if !strings.Contains(partText(t, buf.Bytes(), part), "numbering") {
 			t.Errorf("%s 应声明 numbering 部件", part)
 		}

@@ -6,9 +6,9 @@
 | 职责                     | 包                                                                  |
 |--------------------------|---------------------------------------------------------------------|
 | OFD 包访问、模型与解析   | `container`（ZIP 索引及逻辑包视图）、`models`、`parser`             |
-| XML 读写与校验           | `fastxml`、`xmlcodec`、`schema`                                     |
+| XML 读写与校验           | `fastxml`、`xmlcodec`、`schema`、`ooxml`（含 `ooxml/docx`、`ooxml/pptx`） |
 | 渲染与图像、字体处理     | `render`（含绘制后端）、`media`、`coloricc`、`fontrepair`、`cidmap` |
-| 文字提取、结构分析与输出 | `textdoc`、`textdoc/markdown`、`textdoc/docx`、`search`             |
+| 文字提取、结构分析与输出 | `textdoc`、`textdoc/markdown`、`search`                             |
 | 清单导入导出与排版       | `manifest`、`manifest/export`、`layout`                             |
 | 外部转换工具             | `convert/browser`、`convert/office`、`convert/xps`                  |
 | PDF 导入与文字识别       | `pdf2ofd`、`ocr`                                                    |
@@ -32,8 +32,12 @@
 在其上实现包内路径与重复条目检查、受限写入和确定性时间，供合并、替换及解密共用。
 两者均不依赖 `pkg`。`pkg/creator` 的公开 ZIP 类型和辅助函数通过别名及转调复用这些实现。
 
-`textdoc` 负责文字及图片提取和版面结构分析，`textdoc/docx`、`textdoc/markdown`
+`textdoc` 负责文字及图片提取和版面结构分析，`textdoc/markdown` 与 `ooxml/docx`
 消费这些结果并编排输出。格式注册和转换流程位于 `pkg/converter`。
+
+`ooxml` 提供 ECMA-376 OPC 包的公共写入骨架：ZIP 生命周期、`[Content_Types].xml`、
+关系表、核心属性与常用命名空间。`ooxml/docx` 与 `ooxml/pptx`
+复用该骨架，各自只保留领域 XML（`w:`、`p:`、`a:` 等），不重复实现包结构。
 
 `convert` 下的子包负责调用外部工具生成 PDF；格式注册、输入适配以及衔接
 `pdf2ofd` 的流程位于 `pkg/converter/import`，详见 [外部转换工具](convert/README.md)。

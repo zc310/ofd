@@ -7,30 +7,23 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/klauspost/compress/zip"
+	"github.com/zc310/ofd/internal/ooxml"
 )
 
-// WordprocessingML、OPC 关系与包级命名空间。
+// WordprocessingML 与文档内关系命名空间。
 const (
 	namespaceWordprocessing = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 	namespaceRelationships  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-	namespaceContentTypes   = "http://schemas.openxmlformats.org/package/2006/content-types"
-	namespacePackageRels    = "http://schemas.openxmlformats.org/package/2006/relationships"
-	namespaceCoreProps      = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
-	namespaceDC             = "http://purl.org/dc/elements/1.1/"
 )
 
-// ZIP 条目名。[Content_Types].xml 排在最前是 OPC 惯例，部分阅读器依赖这一点。
+// ZIP 条目名。[Content_Types].xml 与 _rels/.rels 由 internal/ooxml 管理，
+// 前者按 OPC 惯例排在最前，部分阅读器依赖这一点。
 const (
-	partContentTypes = "[Content_Types].xml"
-	partRootRels     = "_rels/.rels"
-	partDocRels      = "word/_rels/document.xml.rels"
-	partDocument     = "word/document.xml"
-	partStyles       = "word/styles.xml"
-	partNumbering    = "word/numbering.xml"
-	partCoreProps    = "docProps/core.xml"
+	partDocRels   = "word/_rels/document.xml.rels"
+	partDocument  = "word/document.xml"
+	partStyles    = "word/styles.xml"
+	partNumbering = "word/numbering.xml"
 )
 
 // 默认版式：A4 纵向、四边 25.4mm、页眉页脚 12.7mm。
@@ -123,7 +116,7 @@ func (o Options) section() *SectionProperties {
 // 调用方通过 build 回调追加内容。
 type Writer struct {
 	options Options
-	zip     *zip.Writer
+	pkg     *ooxml.Package
 	encoder *xml.Encoder
 	blocks  int
 	closed  bool
@@ -151,20 +144,27 @@ func Write(output io.Writer, options Options, build func(*Writer) error) error {
 	if output == nil {
 		return errors.New("未设置 DOCX 输出参数")
 	}
-	archive := zip.NewWriter(output)
-	w := &Writer{options: options, zip: archive}
+	pkg := ooxml.NewPackage(output)
+	w := &Writer{options: options, pkg: pkg}
+	pkg.SetMainDocument(partDocument)
+	pkg.AddOverride("/"+partDocument, "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")
+	pkg.AddOverride("/"+partStyles, "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml")
+	pkg.SetCoreProperties(ooxml.CoreProperties{Title: options.Title, Creator: options.Author})
+	pkg.AddOverride("/"+partNumbering, "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml")
+	// 图片扩展名按固定顺序声明，保证同一份输入产出字节相同的包。
+	pkg.AddImageDefaults()
 
 	fail := func(err error) error {
-		archive.Close()
+		_ = pkg.Close()
 		return err
 	}
 	// [Content_Types].xml 必须最先写：它声明后续所有 part 的 MIME 类型。
 	// 因此 numbering.xml 恒定输出（见 writeNumbering），不能在 build 结束后
 	// 才决定要不要写它。
-	if err := w.writeContentTypes(); err != nil {
+	if err := pkg.WriteContentTypes(); err != nil {
 		return fail(err)
 	}
-	if err := w.writeRootRels(); err != nil {
+	if err := pkg.WriteRootRels(); err != nil {
 		return fail(err)
 	}
 	if err := w.openDocument(); err != nil {
@@ -178,7 +178,7 @@ func Write(output io.Writer, options Options, build func(*Writer) error) error {
 	}
 	// 图片条目必须在 word/document.xml 关闭之后才能写，ZIP 不允许条目交错。
 	for _, media := range w.images {
-		if err := w.writeRawPart(media.name, media.data); err != nil {
+		if err := pkg.WriteRaw(media.name, media.data); err != nil {
 			return fail(err)
 		}
 	}
@@ -191,10 +191,10 @@ func Write(output io.Writer, options Options, build func(*Writer) error) error {
 	if err := w.writeNumbering(); err != nil {
 		return fail(err)
 	}
-	if err := w.writeCoreProps(); err != nil {
+	if err := pkg.WriteCoreProperties(); err != nil {
 		return fail(err)
 	}
-	if err := archive.Close(); err != nil {
+	if err := pkg.Close(); err != nil {
 		return err
 	}
 	return buildErr
@@ -210,7 +210,7 @@ var (
 // 根元素手动写而不是靠 struct tag：Go 无法在 struct 上同时给出 w: 前缀和
 // xmlns 声明，而子元素的 w: 前缀依赖根上的 xmlns:w 才能解析。
 func (w *Writer) openDocument() error {
-	entry, err := w.createPart(partDocument)
+	entry, err := w.pkg.Create(partDocument)
 	if err != nil {
 		return err
 	}
@@ -352,7 +352,7 @@ func (w *Writer) AddImage(data []byte, extension string, widthMM, heightMM float
 	if len(data) > maxMediaBytes {
 		return fmt.Errorf("图片超过 %d 字节上限", maxMediaBytes)
 	}
-	if !isKnownImageExtension(extension) {
+	if _, ok := ooxml.ImageContentType(extension); !ok {
 		return fmt.Errorf("不支持的图片格式 %q", extension)
 	}
 	if !validImageDimension(widthMM) || !validImageDimension(heightMM) {
@@ -380,39 +380,6 @@ func (w *Writer) AddImage(data []byte, extension string, widthMM, heightMM float
 // 图片关系从其后开始分配，避免冲突。
 const docxFixedRelations = 2
 
-// writeRawPart 把原始字节写成 ZIP 条目。
-func (w *Writer) writeRawPart(name string, data []byte) error {
-	entry, err := w.createPart(name)
-	if err != nil {
-		return err
-	}
-	if _, err := entry.Write(data); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", name, err)
-	}
-	return nil
-}
-
-// isKnownImageExtension 报告扩展名是否是 [Content_Types].xml 里预声明的图形格式。
-func isKnownImageExtension(extension string) bool {
-	_, ok := imageContentTypes[extension]
-	return ok
-}
-
-// imageContentTypes 是预声明的图形格式。声明成 Default 而不是逐张 Override，
-// 这样 [Content_Types].xml 可以在 build 之前写出（OPC 惯例要求它排最前），
-// 图片部件的数量与格式都不影响包结构。
-var imageContentTypes = map[string]string{
-	"png":  "image/png",
-	"jpeg": "image/jpeg",
-	"jpg":  "image/jpeg",
-	"gif":  "image/gif",
-	"bmp":  "image/bmp",
-	"tif":  "image/tiff",
-	"tiff": "image/tiff",
-	"emf":  "image/x-emf",
-	"wmf":  "image/x-wmf",
-}
-
 // docxNumberingLevels 生成多级十进制编号定义。第 n 级的 lvlText 是 "%1.%2." 这种
 // 形式，包含到本级为止的全部上级序号；缩进按层级递增 420 twip。
 func docxNumberingLevels() []*Level {
@@ -435,129 +402,22 @@ func docxNumberingLevels() []*Level {
 	return levels
 }
 
-// createPart 打开一个新的 ZIP 条目。Modified 取零值让输出可复现。
-func (w *Writer) createPart(name string) (io.Writer, error) {
-	header := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Time{}}
-	entry, err := w.zip.CreateHeader(header)
-	if err != nil {
-		return nil, fmt.Errorf("创建 DOCX 部件 %s 失败: %w", name, err)
-	}
-	return entry, nil
-}
-
-// contentTypes 是 [Content_Types].xml 的根。
-type contentTypes struct {
-	XMLName   xml.Name          `xml:"Types"`
-	Namespace string            `xml:"xmlns,attr"`
-	Defaults  []contentDefault  `xml:"Default"`
-	Overrides []contentOverride `xml:"Override"`
-}
-
-type contentDefault struct {
-	Extension   string `xml:"Extension,attr"`
-	ContentType string `xml:"ContentType,attr"`
-}
-
-type contentOverride struct {
-	PartName    string `xml:"PartName,attr"`
-	ContentType string `xml:"ContentType,attr"`
-}
-
-func (w *Writer) writeContentTypes() error {
-	payload := &contentTypes{
-		Namespace: namespaceContentTypes,
-		// 基础两项 + 预声明的图形格式。图片扩展名按固定顺序声明，
-		// 保证同一份输入产出字节相同的包。
-		Defaults: append([]contentDefault{
-			{Extension: "rels", ContentType: "application/vnd.openxmlformats-package.relationships+xml"},
-			{Extension: "xml", ContentType: "application/xml"},
-		}, imageDefaults()...),
-		Overrides: []contentOverride{
-			{PartName: "/word/document.xml", ContentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"},
-			{PartName: "/word/styles.xml", ContentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"},
-		},
-	}
-	if w.options.Title != "" || w.options.Author != "" {
-		payload.Overrides = append(payload.Overrides, contentOverride{
-			PartName:    "/docProps/core.xml",
-			ContentType: "application/vnd.openxmlformats-package.core-properties+xml",
-		})
-	}
-	payload.Overrides = append(payload.Overrides, contentOverride{
-		PartName:    "/word/numbering.xml",
-		ContentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
-	})
-	return w.writePart(partContentTypes, payload)
-}
-
-// relationship 是 OPC 关系项。
-type relationship struct {
-	ID     string `xml:"Id,attr"`
-	Type   string `xml:"Type,attr"`
-	Target string `xml:"Target,attr"`
-}
-
-type relationships struct {
-	XMLName   xml.Name       `xml:"Relationships"`
-	Namespace string         `xml:"xmlns,attr"`
-	List      []relationship `xml:"Relationship"`
-}
-
-// imageDefaults 返回预声明的图形格式 Default 项，顺序固定。
-func imageDefaults() []contentDefault {
-	out := make([]contentDefault, 0, len(imageContentTypes))
-	for _, extension := range imageExtensionOrder {
-		out = append(out, contentDefault{Extension: extension, ContentType: imageContentTypes[extension]})
-	}
-	return out
-}
-
-// imageExtensionOrder 是 imageContentTypes 的固定遍历顺序。
-var imageExtensionOrder = []string{"png", "jpeg", "jpg", "gif", "bmp", "tif", "tiff", "emf", "wmf"}
-
-func (w *Writer) writeRootRels() error {
-	list := []relationship{{
-		ID:     "rId1",
-		Type:   namespaceRelationships + "/officeDocument",
-		Target: "word/document.xml",
-	}}
-	if w.options.Title != "" || w.options.Author != "" {
-		list = append(list, relationship{
-			ID:     "rId2",
-			Type:   namespacePackageRels + "/metadata/core-properties",
-			Target: "docProps/core.xml",
-		})
-	}
-	return w.writePart(partRootRels, &relationships{
-		Namespace: namespacePackageRels,
-		List:      list,
-	})
-}
-
 // writeDocRels 声明 document.xml 指向 styles.xml 与 numbering.xml 的关系。
 func (w *Writer) writeDocRels() error {
-	list := []relationship{{
-		ID:     "rId1",
-		Type:   namespaceRelationships + "/styles",
-		Target: "styles.xml",
-	}}
-	list = append(list, relationship{
-		ID:     "rId2",
-		Type:   namespaceRelationships + "/numbering",
-		Target: "numbering.xml",
-	})
+	list := make([]ooxml.Relationship, 0, 2+len(w.images))
+	list = append(list,
+		ooxml.Relationship{ID: "rId1", Type: ooxml.RelStyles, Target: "styles.xml"},
+		ooxml.Relationship{ID: "rId2", Type: ooxml.RelNumbering, Target: "numbering.xml"},
+	)
 	// 图片关系的目标是相对 word/document.xml 的路径，去掉 "word/" 前缀。
 	for _, media := range w.images {
-		list = append(list, relationship{
+		list = append(list, ooxml.Relationship{
 			ID:     media.relationID,
-			Type:   namespaceRelationships + "/image",
+			Type:   ooxml.RelImage,
 			Target: strings.TrimPrefix(media.name, "word/"),
 		})
 	}
-	return w.writePart(partDocRels, &relationships{
-		Namespace: namespacePackageRels,
-		List:      list,
-	})
+	return w.pkg.WriteRelationships(partDocRels, list)
 }
 
 // headingSizes 是 Heading1..6 的字号梯度（磅）。必须用定长切片而非 map，
@@ -592,7 +452,7 @@ func (w *Writer) writeStyles() error {
 			Runs: &RunProperties{Bold: BoolVal(true), Size: IntVal(HalfPoints(float64(size)))},
 		})
 	}
-	return w.writePart(partStyles, payload)
+	return w.pkg.WriteXML(partStyles, payload)
 }
 
 // writeNumbering 输出一个十进制单层编号定义，供 w:numId=1 引用。
@@ -607,54 +467,7 @@ func (w *Writer) writeNumbering() error {
 		Abstract:  []*AbstractNumbering{{AbstractID: 0, Levels: docxNumberingLevels()}},
 		Numbers:   []*NumberInstance{{NumID: 1, AbstractID: 0}},
 	}
-	return w.writePart(partNumbering, payload)
-}
-
-// coreProps 是 docProps/core.xml 的根。
-type coreProps struct {
-	XMLName xml.Name `xml:"cp:coreProperties"`
-	CP      string   `xml:"xmlns:cp,attr"`
-	DC      string   `xml:"xmlns:dc,attr"`
-	Title   *dcText  `xml:"dc:title,omitempty"`
-	Creator *dcText  `xml:"dc:creator,omitempty"`
-}
-
-type dcText struct {
-	Value string `xml:",chardata"`
-}
-
-// writeCoreProps 输出文档属性，标题与作者都为空时整体省略该 part。
-func (w *Writer) writeCoreProps() error {
-	if w.options.Title == "" && w.options.Author == "" {
-		return nil
-	}
-	payload := &coreProps{CP: namespaceCoreProps, DC: namespaceDC}
-	if w.options.Title != "" {
-		payload.Title = &dcText{Value: w.options.Title}
-	}
-	if w.options.Author != "" {
-		payload.Creator = &dcText{Value: w.options.Author}
-	}
-	return w.writePart(partCoreProps, payload)
-}
-
-// writePart 序列化一个静态 part：写 XML 声明、缩进两格、封口。
-func (w *Writer) writePart(name string, payload any) error {
-	entry, err := w.createPart(name)
-	if err != nil {
-		return err
-	}
-	if _, err := io.WriteString(entry, xml.Header); err != nil {
-		return err
-	}
-	encoder := xml.NewEncoder(entry)
-	// 缩进只影响 part 之间的空白；正文 document.xml 走流式编码，不缩进，
-	// 免得在 w:t 的文本里插入空白。
-	encoder.Indent("", "  ")
-	if err := encoder.Encode(payload); err != nil {
-		return err
-	}
-	return encoder.Flush()
+	return w.pkg.WriteXML(partNumbering, payload)
 }
 
 // encodeBlock 序列化一个块级元素。Go 的 EncodeElement 要求显式给出起始元素，

@@ -1,6 +1,10 @@
 package docx
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/zc310/ofd/internal/ooxml"
+)
 
 // DrawingML 与图片相关的命名空间。
 const (
@@ -9,18 +13,15 @@ const (
 	namespaceDrawingMLPicture      = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 )
 
-// emuPerMillimeter 是 EMU 与毫米的换算系数：1mm = 36000 EMU。
-// DrawingML 的尺寸（cx/cy）一律用 EMU，而 OOXML 其余部分用 twip。
-const emuPerMillimeter = 36000.0
-
-// EMU 把毫米换算成 EMU。
-func EMU(mm float64) int { return int(mm*emuPerMillimeter + 0.5) }
+// EMU 把毫米换算成 int 型 EMU，供 DrawingML 结构体使用。
+// 换算系数与 DrawingML 的尺寸约束见 internal/ooxml。
+func EMU(mm float64) int { return int(ooxml.EMU(mm)) }
 
 // validImageDimension 要求尺寸换算后至少为 1 EMU 且不溢出 int。
 // 直接比较换算值也会拒绝 NaN 与无穷值。
 func validImageDimension(mm float64) bool {
-	emu := mm * emuPerMillimeter
-	return emu >= 0.5 && emu < float64(int(^uint(0)>>1))
+	value := mm * ooxml.EMUPerMillimeter
+	return value >= 0.5 && value < float64(int(^uint(0)>>1))
 }
 
 // 以下结构体描述 w:drawing 里内嵌图片的 XML 形状。字段顺序遵循各自 schema 的

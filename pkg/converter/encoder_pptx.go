@@ -13,7 +13,7 @@ import (
 	"github.com/zc310/ofd/internal/parser"
 
 	"github.com/zc310/ofd/internal/media"
-	"github.com/zc310/ofd/internal/pptx"
+	"github.com/zc310/ofd/internal/ooxml/pptx"
 	"github.com/zc310/ofd/internal/render"
 )
 

@@ -8,6 +8,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/zc310/ofd/internal/ooxml"
 )
 
 // 一张 1×1 的合法 PNG，用作内嵌测试的最小图片。
@@ -85,7 +87,7 @@ func TestAddImageWiresMediaRelsAndContentTypes(t *testing.T) {
 		t.Errorf("w:drawing 的 r:embed 与关系 ID 不匹配：\n%s", document)
 	}
 	// [Content_Types].xml 预声明图片扩展名，因此不受图片数量影响。
-	if !strings.Contains(string(parts[partContentTypes]), `Extension="png"`) {
+	if !strings.Contains(string(parts[ooxml.PartContentTypes]), `Extension="png"`) {
 		t.Error("[Content_Types].xml 应预声明 png")
 	}
 }

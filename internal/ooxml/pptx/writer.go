@@ -10,28 +10,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/klauspost/compress/zip"
-
 	"github.com/zc310/ofd/internal/media"
+	"github.com/zc310/ofd/internal/ooxml"
 )
 
 const (
-	nsContentTypes = "http://schemas.openxmlformats.org/package/2006/content-types"
-	nsPackageRels  = "http://schemas.openxmlformats.org/package/2006/relationships"
-	nsPML          = "http://schemas.openxmlformats.org/presentationml/2006/main"
-	nsRels         = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-	nsA            = "http://schemas.openxmlformats.org/drawingml/2006/main"
-	nsP            = "http://schemas.openxmlformats.org/presentationml/2006/main"
-	nsR            = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	nsPML  = "http://schemas.openxmlformats.org/presentationml/2006/main"
+	nsRels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	nsA    = "http://schemas.openxmlformats.org/drawingml/2006/main"
+	nsP    = "http://schemas.openxmlformats.org/presentationml/2006/main"
+	nsR    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 )
-
-// emuPerMM 是 EMU 与毫米的换算系数：1mm = 36000 EMU。
-const emuPerMM = 36000.0
-
-// EMU 把毫米换算成 EMU。
-func EMU(mm float64) int64 {
-	return int64(mm*emuPerMM + 0.5)
-}
 
 // Options 控制 PPTX 文档级设置。
 type Options struct {
@@ -89,17 +78,31 @@ func Write(output io.Writer, options Options, slideWidthMM, slideHeightMM float6
 		}
 	}
 
-	zw := zip.NewWriter(output)
-	w := &writer{zw: zw, options: options, slides: slides, slideWidthMM: slideWidthMM, slideHeightMM: slideHeightMM}
+	pkg := ooxml.NewPackage(output)
+	pkg.SetMainDocument("ppt/presentation.xml")
+	pkg.AddDefault("png", ooxml.MIMEImagePNG)
+	pkg.AddOverride("/ppt/presentation.xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml")
+	pkg.AddOverride("/ppt/slideMasters/slideMaster1.xml", "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml")
+	pkg.AddOverride("/ppt/slideLayouts/slideLayout1.xml", "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml")
+	pkg.AddOverride("/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml")
+	for i := range slides {
+		pkg.AddOverride(fmt.Sprintf("/ppt/slides/slide%d.xml", i+1), "application/vnd.openxmlformats-officedocument.presentationml.slide+xml")
+	}
+	if options.Title != "" {
+		now := time.Now().UTC()
+		pkg.SetCoreProperties(ooxml.CoreProperties{Title: options.Title, Created: now, Modified: now})
+	}
+
+	w := &writer{pkg: pkg, options: options, slides: slides, slideWidthMM: slideWidthMM, slideHeightMM: slideHeightMM}
 	if err := w.write(); err != nil {
-		_ = zw.Close()
+		_ = pkg.Close()
 		return err
 	}
-	return zw.Close()
+	return pkg.Close()
 }
 
 type writer struct {
-	zw            *zip.Writer
+	pkg           *ooxml.Package
 	options       Options
 	slides        []Slide
 	slideWidthMM  float64
@@ -107,10 +110,10 @@ type writer struct {
 }
 
 func (w *writer) write() error {
-	if err := w.writeContentTypes(); err != nil {
+	if err := w.pkg.WriteContentTypes(); err != nil {
 		return err
 	}
-	if err := w.writeRootRels(); err != nil {
+	if err := w.pkg.WriteRootRels(); err != nil {
 		return err
 	}
 	if err := w.writePresentation(); err != nil {
@@ -145,133 +148,10 @@ func (w *writer) write() error {
 			return err
 		}
 	}
-	if w.options.Title != "" {
-		if err := w.writeCoreProps(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (w *writer) create(name string) (io.Writer, error) {
-	h := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Time{}}
-	f, err := w.zw.CreateHeader(h)
-	if err != nil {
-		return nil, fmt.Errorf("创建 PPTX 部件 %s 失败: %w", name, err)
-	}
-	return f, nil
-}
-
-func (w *writer) writeXML(name string, v any) error {
-	f, err := w.create(name)
-	if err != nil {
+	if err := w.pkg.WriteCoreProperties(); err != nil {
 		return err
 	}
-	if _, err := io.WriteString(f, xml.Header); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", name, err)
-	}
-	enc := xml.NewEncoder(f)
-	if err := enc.Encode(v); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", name, err)
-	}
 	return nil
-}
-
-func (w *writer) writeRelationships(name string, rels []relationship) error {
-	f, err := w.create(name)
-	if err != nil {
-		return err
-	}
-	if _, err := io.WriteString(f, xml.Header); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", name, err)
-	}
-	if _, err := fmt.Fprintf(f, `<Relationships xmlns="%s">`, nsPackageRels); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", name, err)
-	}
-	for _, rel := range rels {
-		if _, err := fmt.Fprintf(f, `<Relationship Id="%s" Type="%s" Target="%s"/>`, xmlEscape(rel.ID), xmlEscape(rel.Type), xmlEscape(rel.Target)); err != nil {
-			return fmt.Errorf("写入 %s 失败: %w", name, err)
-		}
-	}
-	if _, err := io.WriteString(f, `</Relationships>`); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", name, err)
-	}
-	return nil
-}
-
-func (w *writer) writeRaw(name string, data []byte) error {
-	f, err := w.create(name)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", name, err)
-	}
-	return nil
-}
-
-type contentTypes struct {
-	XMLName   xml.Name          `xml:"Types"`
-	Xmlns     string            `xml:"xmlns,attr"`
-	Defaults  []contentDefault  `xml:"Default"`
-	Overrides []contentOverride `xml:"Override"`
-}
-type contentDefault struct {
-	Extension   string `xml:"Extension,attr"`
-	ContentType string `xml:"ContentType,attr"`
-}
-type contentOverride struct {
-	PartName    string `xml:"PartName,attr"`
-	ContentType string `xml:"ContentType,attr"`
-}
-
-func (w *writer) writeContentTypes() error {
-	ct := contentTypes{
-		Xmlns: nsContentTypes,
-		Defaults: []contentDefault{
-			{Extension: "rels", ContentType: "application/vnd.openxmlformats-package.relationships+xml"},
-			{Extension: "xml", ContentType: "application/xml"},
-			{Extension: "png", ContentType: "image/png"},
-		},
-		Overrides: []contentOverride{
-			{PartName: "/ppt/presentation.xml", ContentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"},
-			{PartName: "/ppt/slideMasters/slideMaster1.xml", ContentType: "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"},
-			{PartName: "/ppt/slideLayouts/slideLayout1.xml", ContentType: "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"},
-			{PartName: "/ppt/theme/theme1.xml", ContentType: "application/vnd.openxmlformats-officedocument.theme+xml"},
-		},
-	}
-	for i := range w.slides {
-		ct.Overrides = append(ct.Overrides, contentOverride{
-			PartName:    fmt.Sprintf("/ppt/slides/slide%d.xml", i+1),
-			ContentType: "application/vnd.openxmlformats-officedocument.presentationml.slide+xml",
-		})
-	}
-	if w.options.Title != "" {
-		ct.Overrides = append(ct.Overrides, contentOverride{
-			PartName:    "/docProps/core.xml",
-			ContentType: "application/vnd.openxmlformats-package.core-properties+xml",
-		})
-	}
-	return w.writeXML("[Content_Types].xml", ct)
-}
-
-type relationships struct {
-	XMLName xml.Name       `xml:"Relationships"`
-	Xmlns   string         `xml:"xmlns,attr"`
-	Rels    []relationship `xml:"Relationship"`
-}
-type relationship struct {
-	ID     string `xml:"Id,attr"`
-	Type   string `xml:"Type,attr"`
-	Target string `xml:"Target,attr"`
-}
-
-func (w *writer) writeRootRels() error {
-	rels := []relationship{{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", Target: "ppt/presentation.xml"}}
-	if w.options.Title != "" {
-		rels = append(rels, relationship{ID: "rId2", Type: nsPackageRels + "/metadata/core-properties", Target: "docProps/core.xml"})
-	}
-	return w.writeRelationships("_rels/.rels", rels)
 }
 
 func (w *writer) writePresentation() error {
@@ -304,8 +184,8 @@ func (w *writer) writePresentation() error {
 		SlideSize sldSz          `xml:"p:sldSz"`
 		NotesSize sldSz          `xml:"p:notesSz"`
 	}
-	cx := EMU(w.slideWidthMM)
-	cy := EMU(w.slideHeightMM)
+	cx := ooxml.EMU(w.slideWidthMM)
+	cy := ooxml.EMU(w.slideHeightMM)
 	p := presentation{
 		XmlnsP:    nsPML,
 		XmlnsA:    nsA,
@@ -317,24 +197,29 @@ func (w *writer) writePresentation() error {
 	for i := range w.slides {
 		p.SlideIds.Items = append(p.SlideIds.Items, sldId{ID: 256 + i, RID: fmt.Sprintf("rId%d", i+2)})
 	}
-	return w.writeXML("ppt/presentation.xml", p)
+	return w.pkg.WriteXML("ppt/presentation.xml", p)
 }
 
 func (w *writer) writePresentationRels() error {
-	rels := []relationship{{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster", Target: "slideMasters/slideMaster1.xml"}}
+	rels := make([]ooxml.Relationship, 0, 1+len(w.slides))
+	rels = append(rels, ooxml.Relationship{
+		ID:     "rId1",
+		Type:   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster",
+		Target: "slideMasters/slideMaster1.xml",
+	})
 	for i := range w.slides {
-		rels = append(rels, relationship{
+		rels = append(rels, ooxml.Relationship{
 			ID:     fmt.Sprintf("rId%d", i+2),
 			Type:   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide",
 			Target: fmt.Sprintf("slides/slide%d.xml", i+1),
 		})
 	}
-	return w.writeRelationships("ppt/_rels/presentation.xml.rels", rels)
+	return w.pkg.WriteRelationships("ppt/_rels/presentation.xml.rels", rels)
 }
 
 func (w *writer) writeSlideMaster() error {
-	cx := EMU(w.slides[0].WidthMM)
-	cy := EMU(w.slides[0].HeightMM)
+	cx := ooxml.EMU(w.slides[0].WidthMM)
+	cy := ooxml.EMU(w.slides[0].HeightMM)
 	data := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <p:sldMaster xmlns:p="%s" xmlns:a="%s" xmlns:r="%s">
   <p:cSld>
@@ -354,11 +239,11 @@ func (w *writer) writeSlideMaster() error {
 </p:sldMaster>`, nsP, nsA, nsR)
 	_ = cx
 	_ = cy
-	return w.writeRaw("ppt/slideMasters/slideMaster1.xml", []byte(data))
+	return w.pkg.WriteRaw("ppt/slideMasters/slideMaster1.xml", []byte(data))
 }
 
 func (w *writer) writeSlideMasterRels() error {
-	return w.writeRelationships("ppt/slideMasters/_rels/slideMaster1.xml.rels", []relationship{
+	return w.pkg.WriteRelationships("ppt/slideMasters/_rels/slideMaster1.xml.rels", []ooxml.Relationship{
 		{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout", Target: "../slideLayouts/slideLayout1.xml"},
 		{ID: "rId2", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme", Target: "../theme/theme1.xml"},
 	})
@@ -375,11 +260,11 @@ func (w *writer) writeSlideLayout() error {
   </p:cSld>
   <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:sldLayout>`, nsP, nsA, nsR)
-	return w.writeRaw("ppt/slideLayouts/slideLayout1.xml", []byte(data))
+	return w.pkg.WriteRaw("ppt/slideLayouts/slideLayout1.xml", []byte(data))
 }
 
 func (w *writer) writeSlideLayoutRels() error {
-	return w.writeRelationships("ppt/slideLayouts/_rels/slideLayout1.xml.rels", []relationship{
+	return w.pkg.WriteRelationships("ppt/slideLayouts/_rels/slideLayout1.xml.rels", []ooxml.Relationship{
 		{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster", Target: "../slideMasters/slideMaster1.xml"},
 	})
 }
@@ -417,14 +302,14 @@ func (w *writer) writeTheme() error {
   <a:objectDefaults/>
   <a:extraClrSchemeLst/>
 </a:theme>`
-	return w.writeRaw("ppt/theme/theme1.xml", []byte(data))
+	return w.pkg.WriteRaw("ppt/theme/theme1.xml", []byte(data))
 }
 
 func (w *writer) writeSlide(index int, slide Slide) error {
-	cx := EMU(slide.WidthMM)
-	cy := EMU(slide.HeightMM)
-	offX := EMU(slide.OffsetXMM)
-	offY := EMU(slide.OffsetYMM)
+	cx := ooxml.EMU(slide.WidthMM)
+	cy := ooxml.EMU(slide.HeightMM)
+	offX := ooxml.EMU(slide.OffsetXMM)
+	offY := ooxml.EMU(slide.OffsetYMM)
 	name := "Picture " + strconv.Itoa(index)
 	var textShapes strings.Builder
 	shapeID := 3
@@ -459,14 +344,14 @@ func (w *writer) writeSlide(index int, slide Slide) error {
   </p:cSld>
   <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:sld>`, nsP, nsA, nsR, xmlEscape(name), offX, offY, cx, cy, textShapes.String())
-	return w.writeRaw(fmt.Sprintf("ppt/slides/slide%d.xml", index), []byte(data))
+	return w.pkg.WriteRaw(fmt.Sprintf("ppt/slides/slide%d.xml", index), []byte(data))
 }
 
 func slideTextShape(id int, run TextRun, baseXMM, baseYMM float64) string {
-	x := EMU(baseXMM + run.XMM)
-	y := EMU(baseYMM + run.YMM)
-	cx := EMU(maxFloat(run.WidthMM, 0.1))
-	cy := EMU(maxFloat(run.HeightMM, 0.1))
+	x := ooxml.EMU(baseXMM + run.XMM)
+	y := ooxml.EMU(baseYMM + run.YMM)
+	cx := ooxml.EMU(maxFloat(run.WidthMM, 0.1))
+	cy := ooxml.EMU(maxFloat(run.HeightMM, 0.1))
 	// DrawingML 字号单位是 1/100 pt；mm -> pt = mm / 25.4 * 72。
 	sz := int(maxFloat(run.FontMM, 0.1) / 25.4 * 72 * 100)
 	if sz < 100 {
@@ -514,7 +399,7 @@ func maxFloat(a, b float64) float64 {
 }
 
 func (w *writer) writeSlideRels(index int) error {
-	return w.writeRelationships(fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", index), []relationship{
+	return w.pkg.WriteRelationships(fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", index), []ooxml.Relationship{
 		{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout", Target: "../slideLayouts/slideLayout1.xml"},
 		{ID: "rId2", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", Target: fmt.Sprintf("../media/image%d.png", index)},
 	})
@@ -522,13 +407,13 @@ func (w *writer) writeSlideRels(index int) error {
 
 func (w *writer) writeSlideImage(index int, slide Slide) error {
 	if len(slide.ImagePNG) > 0 {
-		return w.writeRaw(fmt.Sprintf("ppt/media/image%d.png", index), slide.ImagePNG)
+		return w.pkg.WriteRaw(fmt.Sprintf("ppt/media/image%d.png", index), slide.ImagePNG)
 	}
 	buf := &byteBuffer{}
 	if err := media.EncodePNG(buf, slide.Image); err != nil {
 		return fmt.Errorf("编码第%d页 PNG 失败: %w", index, err)
 	}
-	return w.writeRaw(fmt.Sprintf("ppt/media/image%d.png", index), buf.Bytes())
+	return w.pkg.WriteRaw(fmt.Sprintf("ppt/media/image%d.png", index), buf.Bytes())
 }
 
 type byteBuffer struct{ b []byte }
@@ -558,29 +443,4 @@ func xmlEscape(s string) string {
 		}
 	}
 	return string(out)
-}
-
-type coreProps struct {
-	XMLName  xml.Name `xml:"cp:coreProperties"`
-	XmlnsCP  string   `xml:"xmlns:cp,attr"`
-	XmlnsDC  string   `xml:"xmlns:dc,attr"`
-	XmlnsDCT string   `xml:"xmlns:dcterms,attr"`
-	XmlnsXSI string   `xml:"xmlns:xsi,attr"`
-	Title    string   `xml:"dc:title"`
-	Created  string   `xml:"dcterms:created"`
-	Modified string   `xml:"dcterms:modified"`
-}
-
-func (w *writer) writeCoreProps() error {
-	now := time.Now().UTC().Format("2006-01-02T15:04:05Z")
-	cp := coreProps{
-		XmlnsCP:  "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
-		XmlnsDC:  "http://purl.org/dc/elements/1.1/",
-		XmlnsDCT: "http://purl.org/dc/terms/",
-		XmlnsXSI: "http://www.w3.org/2001/XMLSchema-instance",
-		Title:    w.options.Title,
-		Created:  now,
-		Modified: now,
-	}
-	return w.writeXML("docProps/core.xml", cp)
 }
