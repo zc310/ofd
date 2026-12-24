@@ -87,6 +87,13 @@ func TestWriteIsReproducible(t *testing.T) {
 	}
 }
 
+// TestWriteRejectsNilOutput 校验输出为 nil 时返回错误而不是 panic。
+func TestWriteRejectsNilOutput(t *testing.T) {
+	if err := NewFile().Write(nil); err == nil {
+		t.Fatal("输出为 nil 时应报错")
+	}
+}
+
 // TestContentTypesFirst 校验 [Content_Types].xml 是第一个 ZIP 条目。
 func TestContentTypesFirst(t *testing.T) {
 	f := NewFile()
@@ -98,8 +105,12 @@ func TestContentTypesFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(zr.File) == 0 || zr.File[0].Name != "[Content_Types].xml" {
-		t.Fatalf("第一个条目 = %v，期望 [Content_Types].xml", zr.File)
+	names := make([]string, 0, len(zr.File))
+	for _, file := range zr.File {
+		names = append(names, file.Name)
+	}
+	if len(names) == 0 || names[0] != "[Content_Types].xml" {
+		t.Fatalf("第一个条目 = %v，期望 [Content_Types].xml", names)
 	}
 }
 
