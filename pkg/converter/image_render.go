@@ -10,7 +10,6 @@ import (
 	"io"
 	"runtime"
 
-	"github.com/kovidgoyal/imaging"
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/internal/media"
 	webpcodec "github.com/zc310/ofd/internal/media/webp"
@@ -194,13 +193,7 @@ func (c *Converter) renderRasterPage(pageNumber int, img image.Image) (err error
 
 // resizeThumbnail 生成缩略图
 func (c *Converter) resizeThumbnail(img image.Image) image.Image {
-	bounds := img.Bounds()
-	width := bounds.Dx()
-	height := bounds.Dy()
-	if width > height {
-		return imaging.Resize(img, c.thumbnail, 0, imaging.Lanczos)
-	}
-	return imaging.Resize(img, 0, c.thumbnail, imaging.Lanczos)
+	return media.ResizeLongEdge(img, c.thumbnail)
 }
 
 // validateConfig 验证配置

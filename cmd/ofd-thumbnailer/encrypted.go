@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"math"
 
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 	"github.com/zc310/ofd/internal/thirdparty/canvas/renderers/rasterizer"
@@ -23,13 +24,13 @@ func generateEncryptedThumbnail(ctx context.Context, input, output string, size 
 	if err != nil {
 		return fmt.Errorf("parse encrypted thumbnail: %w", err)
 	}
-	resolution, err := thumbnailResolution(scene.W, scene.H, size)
-	if err != nil {
-		return err
+	if scene.W <= 0 || scene.H <= 0 || math.IsNaN(scene.W) || math.IsNaN(scene.H) || math.IsInf(scene.W, 0) || math.IsInf(scene.H, 0) {
+		return ErrInvalidEncryptedThumbnail
 	}
+	resolution := canvas.DPMM(float64(size) / math.Max(scene.W, scene.H))
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	img := rasterizer.Draw(scene, canvas.Resolution(resolution), canvas.DefaultColorSpace)
-	return saveThumbnail(ctx, input, output, img)
+	img := rasterizer.Draw(scene, resolution, canvas.DefaultColorSpace)
+	return saveImage(ctx, input, output, img)
 }

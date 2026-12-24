@@ -7,39 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
-	_ "image/gif"
-	_ "image/jpeg"
-	"io"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/kovidgoyal/imaging"
 	"github.com/zc310/ofd/internal/fileutil"
-	"github.com/zc310/ofd/internal/media"
-	"github.com/zc310/ofd/internal/parser"
-	"github.com/zc310/ofd/internal/render"
-	_ "github.com/zc310/ofd/internal/render/backends/canvas"
-	"github.com/zc310/ofd/internal/render/geom"
-	"github.com/zc310/ofd/pkg/converter"
-	"github.com/zc310/ofd/pkg/crypt"
+	"github.com/zc310/ofd/pkg/thumbnail"
 )
 
-const (
-	timeoutDuration  = 60 * time.Second
-	maxThumbnailSize = 4096
-	maxRasterPixels  = maxThumbnailSize * maxThumbnailSize
-)
+const timeoutDuration = 60 * time.Second
 
 var (
-	ErrInvalidArgs    = errors.New("invalid arguments")
-	ErrNoSupportedImg = errors.New("no supported image files found")
-	ErrTimeout        = errors.New("timeout after 60 seconds")
+	ErrInvalidArgs               = errors.New("invalid arguments")
+	ErrInvalidSize               = errors.New("invalid size")
+	ErrTimeout                   = errors.New("timeout after 60 seconds")
+	ErrInvalidEncryptedThumbnail = errors.New("invalid encrypted thumbnail dimensions")
 )
 
 func main() {
@@ -84,17 +68,17 @@ func run(ctx context.Context, args []string) error {
 
 	size, err := parseSize(args[2])
 	if err != nil {
-		return fmt.Errorf("%w: invalid size: %w", ErrInvalidArgs, err)
+		return fmt.Errorf("%w: %w", ErrInvalidArgs, err)
 	}
 	if fileutil.SamePath(inputFile, outputFile) {
 		return fmt.Errorf("%w: output must not overwrite input", ErrInvalidArgs)
 	}
 
-	if isOFDFile(inputFile) {
-		return generateOFDThumbnail(ctx, inputFile, outputFile, size)
+	err = thumbnail.Generate(ctx, inputFile, outputFile, thumbnail.Options{LongEdge: size})
+	if errors.Is(err, thumbnail.ErrEncrypted) {
+		return generateEncryptedThumbnail(ctx, inputFile, outputFile, size)
 	}
-
-	return generateZIPThumbnail(ctx, inputFile, outputFile, size)
+	return err
 }
 
 func parseSize(sizeStr string) (int, error) {
@@ -102,111 +86,14 @@ func parseSize(sizeStr string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if size <= 0 || size > maxThumbnailSize {
-		return 0, fmt.Errorf("size must be between 1 and %d pixels", maxThumbnailSize)
+	if size < thumbnail.MinLongEdge || size > thumbnail.MaxLongEdge {
+		return 0, fmt.Errorf("%w: must be between %d and %d pixels", ErrInvalidSize, thumbnail.MinLongEdge, thumbnail.MaxLongEdge)
 	}
 	return size, nil
 }
 
-func isOFDFile(filename string) bool {
-	ext := strings.ToLower(filepath.Ext(filename))
-	return ext == ".ofd"
-}
-
-func generateZIPThumbnail(ctx context.Context, inputFile, outputFile string, size int) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	firstImage, err := media.ExtractFirstImage(inputFile)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNoSupportedImg, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	resizedImg := resizeImage(firstImage, size)
-	return saveThumbnail(ctx, inputFile, outputFile, resizedImg)
-}
-
-func resizeImage(img image.Image, size int) image.Image {
-	bounds := img.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-
-	if width > height {
-		return imaging.Resize(img, size, 0, imaging.Lanczos)
-	}
-	return imaging.Resize(img, 0, size, imaging.Lanczos)
-}
-
-func generateOFDThumbnail(ctx context.Context, input, output string, size int) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	ofd, err := parser.NewOFD(input)
-	if ofd != nil {
-		defer ofd.Close()
-	}
-	if errors.Is(err, crypt.ErrLocked) {
-		return generateEncryptedThumbnail(ctx, input, output, size)
-	}
-	if err != nil {
-		return fmt.Errorf("open OFD: %w", err)
-	}
-	for _, document := range ofd.Documents {
-		if len(document.Pages) == 0 {
-			continue
-		}
-		box, err := document.Pages[0].PhysicalBox()
-		if err != nil {
-			return fmt.Errorf("read first page dimensions: %w", err)
-		}
-		resolution, err := thumbnailResolution(box.Width, box.Height, size)
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		view := render.NewDocument(color.Transparent, document, resolution)
-		defer view.Close()
-		return converter.Image(ctx, view,
-			converter.Thumbnail(size),
-			converter.ImageWriter(func(page int, img image.Image) error {
-				return saveThumbnail(ctx, input, output, img)
-			}),
-			converter.Page(1),
-			converter.DPI(resolution.DPI()))
-	}
-	return errors.New("OFD has no pages")
-}
-
-// thumbnailResolution 在栅格化之前限定长边和总像素，避免先分配整页大图。
-func thumbnailResolution(width, height float64, size int) (geom.Resolution, error) {
-	if size <= 0 || size > maxThumbnailSize {
-		return 0, fmt.Errorf("size must be between 1 and %d pixels", maxThumbnailSize)
-	}
-	if width <= 0 || height <= 0 || math.IsNaN(width) || math.IsNaN(height) || math.IsInf(width, 0) || math.IsInf(height, 0) {
-		return 0, errors.New("invalid OFD page dimensions")
-	}
-	dpmm := float64(size) / math.Max(width, height)
-	if dpmm <= 0 || math.IsInf(dpmm, 0) {
-		return 0, errors.New("OFD page dimensions cannot be rasterized safely")
-	}
-	// 除法和乘法的浮点误差可能让长边比目标多出极小一部分。
-	if math.Max(width, height)*dpmm > float64(size) {
-		dpmm = math.Nextafter(dpmm, 0)
-	}
-	pixelWidth := math.Ceil(width * dpmm)
-	pixelHeight := math.Ceil(height * dpmm)
-	if width*dpmm < 0.5 || height*dpmm < 0.5 || pixelWidth < 1 || pixelHeight < 1 || pixelWidth > float64(size) || pixelHeight > float64(size) || pixelWidth*pixelHeight > maxRasterPixels {
-		return 0, errors.New("OFD page dimensions cannot be rasterized within the thumbnail pixel budget")
-	}
-	return geom.DPMM(dpmm), nil
-}
-
-// saveThumbnail 不依赖输出扩展名，并在编码成功且未取消时发布完整 PNG。
-func saveThumbnail(ctx context.Context, input, output string, img image.Image) error {
+// saveImage 将 img 以 PNG 原子写入 output；用于加密 OFD 的固定挂锁图案。
+func saveImage(ctx context.Context, input, output string, img image.Image) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -217,8 +104,9 @@ func saveThumbnail(ctx context.Context, input, output string, img image.Image) e
 	if err != nil {
 		return fmt.Errorf("create thumbnail: %w", err)
 	}
-	defer os.Remove(file.Name())
-	encodeErr := media.EncodePNG(contextWriter{ctx: ctx, writer: file}, img)
+	tempName := file.Name()
+	defer func() { _ = os.Remove(tempName) }()
+	encodeErr := thumbnail.EncodeImage(ctx, file, img)
 	closeErr := file.Close()
 	if encodeErr != nil {
 		return fmt.Errorf("encode PNG: %w", encodeErr)
@@ -232,20 +120,8 @@ func saveThumbnail(ctx context.Context, input, output string, img image.Image) e
 	if fileutil.SamePath(input, output) {
 		return fmt.Errorf("%w: output must not overwrite input", ErrInvalidArgs)
 	}
-	if err := os.Rename(file.Name(), output); err != nil {
+	if err := os.Rename(tempName, output); err != nil {
 		return fmt.Errorf("publish thumbnail: %w", err)
 	}
 	return nil
-}
-
-type contextWriter struct {
-	ctx    context.Context
-	writer io.Writer
-}
-
-func (w contextWriter) Write(data []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return w.writer.Write(data)
 }

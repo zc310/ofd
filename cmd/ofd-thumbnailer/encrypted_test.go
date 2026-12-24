@@ -8,11 +8,13 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/zc310/ofd/internal/testutil"
 	"github.com/zc310/ofd/pkg/crypt"
+	"github.com/zc310/ofd/pkg/thumbnail"
 )
 
 func TestRunEncryptedOFDEmitsSameLockThumbnailForEveryScope(t *testing.T) {
-	plain := writeTestOFD(t, 200, 100)
+	plain := testutil.MinimalOFD(200, 100)
 	var expected []byte
 	for _, test := range []struct {
 		name    string
@@ -70,8 +72,8 @@ func TestRunEncryptedOFDEmitsSameLockThumbnailForEveryScope(t *testing.T) {
 }
 
 func TestEncryptedThumbnailHonorsRequestedSize(t *testing.T) {
-	input := writeTestArchive(t, "encrypted.ofd", zipTestEntry{"Encryptions.xml", []byte("unreadable metadata")})
-	for _, size := range []int{1, 16, 32, 128, 256, maxThumbnailSize} {
+	input := writeTemp(t, "encrypted.ofd", testutil.ZIP(testutil.ZIPEntry{Name: "Encryptions.xml", Data: []byte("unreadable metadata")}))
+	for _, size := range []int{1, 16, 32, 128, 256, thumbnail.MaxLongEdge} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "thumbnail.png")
 			if err := run(t.Context(), []string{input, output, strconv.Itoa(size)}); err != nil {
@@ -88,13 +90,13 @@ func TestEncryptedThumbnailHonorsRequestedSize(t *testing.T) {
 func TestUnencryptedBrokenOFDDoesNotBecomeEncryptedThumbnail(t *testing.T) {
 	for _, test := range []struct {
 		name    string
-		entries []zipTestEntry
+		entries []testutil.ZIPEntry
 	}{
-		{"invalid-root", []zipTestEntry{{"OFD.xml", []byte("not XML")}}},
-		{"nested-encryption-marker", []zipTestEntry{{"Other/Encryptions.xml", []byte("not a root marker")}}},
+		{"invalid-root", []testutil.ZIPEntry{{Name: "OFD.xml", Data: []byte("not XML")}}},
+		{"nested-encryption-marker", []testutil.ZIPEntry{{Name: "Other/Encryptions.xml", Data: []byte("not a root marker")}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			input := writeTestArchive(t, "broken.ofd", test.entries...)
+			input := writeTemp(t, "broken.ofd", testutil.ZIP(test.entries...))
 			output := filepath.Join(t.TempDir(), "thumbnail.png")
 			if err := os.WriteFile(output, []byte("existing thumbnail"), 0600); err != nil {
 				t.Fatal(err)
