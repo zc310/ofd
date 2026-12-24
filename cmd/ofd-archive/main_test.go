@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
+
 	"io"
 	"os"
 	"path/filepath"
@@ -10,8 +12,6 @@ import (
 	"testing"
 
 	"github.com/klauspost/compress/zip"
-
-	"github.com/xuri/excelize/v2"
 
 	"github.com/zc310/ofd/pkg/archive"
 	"github.com/zc310/ofd/pkg/creator"
@@ -207,7 +207,7 @@ func TestRunMatrixWritesXLSX(t *testing.T) {
 	if len(reader.File) < 6 {
 		t.Fatalf("xlsx entries = %d", len(reader.File))
 	}
-	workbook, err := excelize.OpenReader(bytes.NewReader(data))
+	workbook, err := xlsx.OpenReader(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}

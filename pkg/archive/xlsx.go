@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/xuri/excelize/v2"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
 )
 
 // RenderMatrixXLSX 将条文矩阵写入 Office Open XML 工作簿。
@@ -14,7 +14,7 @@ func RenderMatrixXLSX(writer io.Writer, matrix MatrixReport) error {
 	if writer == nil {
 		return fmt.Errorf("XLSX 矩阵输出为空")
 	}
-	file := excelize.NewFile()
+	file := xlsx.NewFile()
 	defer func() { _ = file.Close() }()
 
 	if err := file.SetSheetName("Sheet1", "汇总"); err != nil {
@@ -57,72 +57,72 @@ type xlsxStyleSet struct {
 	statusOther   int
 }
 
-func xlsxStyles(file *excelize.File) (xlsxStyleSet, error) {
+func xlsxStyles(file *xlsx.File) (xlsxStyleSet, error) {
 	var styles xlsxStyleSet
 	var err error
-	styles.title, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 16, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
-		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
+	styles.title, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 16, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
+		Alignment: &xlsx.Alignment{Horizontal: "left", Vertical: "center"},
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 标题样式失败：%w", err)
 	}
-	styles.subtitle, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "5B6573"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
-		Alignment: &excelize.Alignment{Vertical: "center", WrapText: true},
+	styles.subtitle, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "5B6573"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
+		Alignment: &xlsx.Alignment{Vertical: "center", WrapText: true},
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 副标题样式失败：%w", err)
 	}
-	styles.header, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	styles.header, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxBorders("9FBAD0"),
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 表头样式失败：%w", err)
 	}
-	styles.label, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"DDEBF7"}},
-		Alignment: &excelize.Alignment{Vertical: "center", WrapText: true},
+	styles.label, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"DDEBF7"}},
+		Alignment: &xlsx.Alignment{Vertical: "center", WrapText: true},
 		Border:    xlsxBorders("D9E2F3"),
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 标签样式失败：%w", err)
 	}
-	styles.body, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
+	styles.body, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Alignment: &xlsx.Alignment{Vertical: "top", WrapText: true},
 		Border:    xlsxBorders("E3EAF2"),
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 明细样式失败：%w", err)
 	}
-	styles.bodyAlt, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"F7FAFC"}},
-		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
+	styles.bodyAlt, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"F7FAFC"}},
+		Alignment: &xlsx.Alignment{Vertical: "top", WrapText: true},
 		Border:    xlsxBorders("E3EAF2"),
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 交替行样式失败：%w", err)
 	}
-	styles.center, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	styles.center, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxBorders("E3EAF2"),
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 居中样式失败：%w", err)
 	}
-	styles.centerAlt, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"F7FAFC"}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	styles.centerAlt, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"F7FAFC"}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxBorders("E3EAF2"),
 	})
 	if err != nil {
@@ -151,11 +151,11 @@ func xlsxStyles(file *excelize.File) (xlsxStyleSet, error) {
 	return styles, nil
 }
 
-func xlsxStatusStyle(file *excelize.File, fill, color string) (int, error) {
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: color},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+func xlsxStatusStyle(file *xlsx.File, fill, color string) (int, error) {
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: color},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxBorders("D9E2F3"),
 	})
 	if err != nil {
@@ -164,8 +164,8 @@ func xlsxStatusStyle(file *excelize.File, fill, color string) (int, error) {
 	return style, nil
 }
 
-func xlsxBorders(color string) []excelize.Border {
-	return []excelize.Border{
+func xlsxBorders(color string) []xlsx.Border {
+	return []xlsx.Border{
 		{Type: "left", Style: 1, Color: color},
 		{Type: "right", Style: 1, Color: color},
 		{Type: "top", Style: 1, Color: color},
@@ -173,7 +173,7 @@ func xlsxBorders(color string) []excelize.Border {
 	}
 }
 
-func writeXLSXSummary(file *excelize.File, matrix MatrixReport, styles xlsxStyleSet) error {
+func writeXLSXSummary(file *xlsx.File, matrix MatrixReport, styles xlsxStyleSet) error {
 	if err := file.MergeCell("汇总", "A1", "B1"); err != nil {
 		return fmt.Errorf("合并 XLSX 汇总标题失败：%w", err)
 	}
@@ -252,7 +252,7 @@ func writeXLSXSummary(file *excelize.File, matrix MatrixReport, styles xlsxStyle
 	if err := file.SetRowHeight("汇总", 4, 24); err != nil {
 		return err
 	}
-	if err := file.SetPanes("汇总", &excelize.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
+	if err := file.SetPanes("汇总", &xlsx.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
 		return fmt.Errorf("冻结 XLSX 汇总表头失败：%w", err)
 	}
 	return nil
@@ -273,7 +273,7 @@ func xlsxStatusStyleID(value string, styles xlsxStyleSet) int {
 	}
 }
 
-func writeXLSXMatrix(file *excelize.File, matrix MatrixReport, styles xlsxStyleSet) error {
+func writeXLSXMatrix(file *xlsx.File, matrix MatrixReport, styles xlsxStyleSet) error {
 	if err := file.MergeCell("条文矩阵", "A1", "J1"); err != nil {
 		return fmt.Errorf("合并 XLSX 条文标题失败：%w", err)
 	}
@@ -353,7 +353,7 @@ func writeXLSXMatrix(file *excelize.File, matrix MatrixReport, styles xlsxStyleS
 	if err := file.AutoFilter("条文矩阵", fmt.Sprintf("A4:J%d", lastRow), nil); err != nil {
 		return fmt.Errorf("设置 XLSX 自动筛选失败：%w", err)
 	}
-	if err := file.SetPanes("条文矩阵", &excelize.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
+	if err := file.SetPanes("条文矩阵", &xlsx.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
 		return fmt.Errorf("冻结 XLSX 条文表头失败：%w", err)
 	}
 	return nil

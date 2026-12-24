@@ -6,7 +6,7 @@
 | 职责                     | 包                                                                  |
 |--------------------------|---------------------------------------------------------------------|
 | OFD 包访问、模型与解析   | `container`（ZIP 索引及逻辑包视图）、`models`、`parser`             |
-| XML 读写与校验           | `fastxml`、`xmlcodec`、`schema`、`ooxml`（含 `ooxml/docx`、`ooxml/pptx`） |
+| XML 读写与校验           | `fastxml`、`xmlcodec`、`schema`、`ooxml`（含 `ooxml/docx`、`ooxml/pptx`、`ooxml/xlsx`） |
 | 渲染与图像、字体处理     | `render`（含绘制后端）、`media`、`coloricc`、`fontrepair`、`cidmap` |
 | 文字提取、结构分析与输出 | `textdoc`、`textdoc/markdown`、`search`                             |
 | 清单导入导出与排版       | `manifest`、`manifest/export`、`layout`                             |
@@ -36,7 +36,7 @@
 消费这些结果并编排输出。格式注册和转换流程位于 `pkg/converter`。
 
 `ooxml` 提供 ECMA-376 OPC 包的公共写入骨架：ZIP 生命周期、`[Content_Types].xml`、
-关系表、核心属性与常用命名空间。`ooxml/docx` 与 `ooxml/pptx`
+关系表、核心属性与常用命名空间。`ooxml/docx`、`ooxml/pptx` 与 `ooxml/xlsx`
 复用该骨架，各自只保留领域 XML（`w:`、`p:`、`a:` 等），不重复实现包结构。
 
 `convert` 下的子包负责调用外部工具生成 PDF；格式注册、输入适配以及衔接

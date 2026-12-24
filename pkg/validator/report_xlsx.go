@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/xuri/excelize/v2"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
 )
 
 // RenderXLSX 将校验报告输出为 Office Open XML 工作簿。
@@ -15,7 +15,7 @@ func RenderXLSX(writer io.Writer, report Report) error {
 		return fmt.Errorf("校验报告输出为空")
 	}
 	report.applyChineseLabels()
-	file := excelize.NewFile()
+	file := xlsx.NewFile()
 	defer func() { _ = file.Close() }()
 
 	if err := file.SetSheetName("Sheet1", "汇总"); err != nil {
@@ -58,38 +58,38 @@ type xlsxValidatorStyleSet struct {
 	severityInfo    int
 }
 
-func xlsxValidatorStyles(file *excelize.File) (xlsxValidatorStyleSet, error) {
+func xlsxValidatorStyles(file *xlsx.File) (xlsxValidatorStyleSet, error) {
 	var styles xlsxValidatorStyleSet
 	var err error
-	styles.title, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 16, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
-		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
+	styles.title, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 16, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
+		Alignment: &xlsx.Alignment{Horizontal: "left", Vertical: "center"},
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 标题样式失败：%w", err)
 	}
-	styles.subtitle, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "5B6573"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
-		Alignment: &excelize.Alignment{Vertical: "center", WrapText: true},
+	styles.subtitle, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "5B6573"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
+		Alignment: &xlsx.Alignment{Vertical: "center", WrapText: true},
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 副标题样式失败：%w", err)
 	}
-	styles.header, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	styles.header, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxValidatorBorders("9FBAD0"),
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 表头样式失败：%w", err)
 	}
-	styles.label, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"DDEBF7"}},
-		Alignment: &excelize.Alignment{Vertical: "center", WrapText: true},
+	styles.label, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"DDEBF7"}},
+		Alignment: &xlsx.Alignment{Vertical: "center", WrapText: true},
 		Border:    xlsxValidatorBorders("D9E2F3"),
 	})
 	if err != nil {
@@ -138,11 +138,11 @@ func xlsxValidatorStyles(file *excelize.File) (xlsxValidatorStyleSet, error) {
 	return styles, nil
 }
 
-func xlsxValidatorBodyStyle(file *excelize.File, fill string) (int, error) {
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
+func xlsxValidatorBodyStyle(file *xlsx.File, fill string) (int, error) {
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment: &xlsx.Alignment{Vertical: "top", WrapText: true},
 		Border:    xlsxValidatorBorders("E3EAF2"),
 	})
 	if err != nil {
@@ -151,11 +151,11 @@ func xlsxValidatorBodyStyle(file *excelize.File, fill string) (int, error) {
 	return style, nil
 }
 
-func xlsxValidatorCenterStyle(file *excelize.File, fill string) (int, error) {
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+func xlsxValidatorCenterStyle(file *xlsx.File, fill string) (int, error) {
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxValidatorBorders("E3EAF2"),
 	})
 	if err != nil {
@@ -164,11 +164,11 @@ func xlsxValidatorCenterStyle(file *excelize.File, fill string) (int, error) {
 	return style, nil
 }
 
-func xlsxValidatorStatusStyle(file *excelize.File, fill, color string) (int, error) {
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: color},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+func xlsxValidatorStatusStyle(file *xlsx.File, fill, color string) (int, error) {
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: color},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxValidatorBorders("D9E2F3"),
 	})
 	if err != nil {
@@ -177,8 +177,8 @@ func xlsxValidatorStatusStyle(file *excelize.File, fill, color string) (int, err
 	return style, nil
 }
 
-func xlsxValidatorBorders(color string) []excelize.Border {
-	return []excelize.Border{
+func xlsxValidatorBorders(color string) []xlsx.Border {
+	return []xlsx.Border{
 		{Type: "left", Style: 1, Color: color},
 		{Type: "right", Style: 1, Color: color},
 		{Type: "top", Style: 1, Color: color},
@@ -186,7 +186,7 @@ func xlsxValidatorBorders(color string) []excelize.Border {
 	}
 }
 
-func writeValidatorXLSXSummary(file *excelize.File, report Report, styles xlsxValidatorStyleSet) error {
+func writeValidatorXLSXSummary(file *xlsx.File, report Report, styles xlsxValidatorStyleSet) error {
 	if err := file.MergeCell("汇总", "A1", "B1"); err != nil {
 		return fmt.Errorf("合并 XLSX 汇总标题失败：%w", err)
 	}
@@ -315,7 +315,7 @@ func xlsxValidatorSeverityStyleID(severity Severity, styles xlsxValidatorStyleSe
 	}
 }
 
-func writeValidatorXLSXIssues(file *excelize.File, report Report, styles xlsxValidatorStyleSet) error {
+func writeValidatorXLSXIssues(file *xlsx.File, report Report, styles xlsxValidatorStyleSet) error {
 	if err := file.MergeCell("问题", "A1", "K1"); err != nil {
 		return fmt.Errorf("合并 XLSX 问题标题失败：%w", err)
 	}
@@ -403,7 +403,7 @@ func writeValidatorXLSXIssues(file *excelize.File, report Report, styles xlsxVal
 			return fmt.Errorf("设置 XLSX 问题自动筛选失败：%w", err)
 		}
 	}
-	if err := file.SetPanes("问题", &excelize.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
+	if err := file.SetPanes("问题", &xlsx.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
 		return fmt.Errorf("冻结 XLSX 问题表头失败：%w", err)
 	}
 	return nil

@@ -5,7 +5,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/xuri/excelize/v2"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
 )
 
 // RenderXLSX 将分析报告输出为 Office Open XML 工作簿。
@@ -13,7 +13,7 @@ func RenderXLSX(writer io.Writer, report Report) error {
 	if writer == nil {
 		return fmt.Errorf("分析报告输出为空")
 	}
-	file := excelize.NewFile()
+	file := xlsx.NewFile()
 	defer func() { _ = file.Close() }()
 
 	if err := file.SetSheetName("Sheet1", "汇总"); err != nil {
@@ -88,29 +88,29 @@ type analyzerXLSXStyleSet struct {
 	statusFailed   int
 }
 
-func xlsxAnalyzerStyles(file *excelize.File) (analyzerXLSXStyleSet, error) {
+func xlsxAnalyzerStyles(file *xlsx.File) (analyzerXLSXStyleSet, error) {
 	var styles analyzerXLSXStyleSet
 	var err error
-	styles.title, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 16, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
-		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
+	styles.title, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 16, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
+		Alignment: &xlsx.Alignment{Horizontal: "left", Vertical: "center"},
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 标题样式失败：%w", err)
 	}
-	styles.subtitle, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "5B6573"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
-		Alignment: &excelize.Alignment{Vertical: "center", WrapText: true},
+	styles.subtitle, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "5B6573"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
+		Alignment: &xlsx.Alignment{Vertical: "center", WrapText: true},
 	})
 	if err != nil {
 		return styles, fmt.Errorf("创建 XLSX 副标题样式失败：%w", err)
 	}
-	styles.header, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	styles.header, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxAnalyzerBorders("9FBAD0"),
 	})
 	if err != nil {
@@ -147,11 +147,11 @@ func xlsxAnalyzerStyles(file *excelize.File) (analyzerXLSXStyleSet, error) {
 	return styles, nil
 }
 
-func xlsxAnalyzerBodyStyle(file *excelize.File, fill string) (int, error) {
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
+func xlsxAnalyzerBodyStyle(file *xlsx.File, fill string) (int, error) {
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment: &xlsx.Alignment{Vertical: "top", WrapText: true},
 		Border:    xlsxAnalyzerBorders("E3EAF2"),
 	})
 	if err != nil {
@@ -160,11 +160,11 @@ func xlsxAnalyzerBodyStyle(file *excelize.File, fill string) (int, error) {
 	return style, nil
 }
 
-func xlsxAnalyzerCenterStyle(file *excelize.File, fill string) (int, error) {
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+func xlsxAnalyzerCenterStyle(file *xlsx.File, fill string) (int, error) {
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: "Microsoft YaHei", Size: 10, Color: "1F2937"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxAnalyzerBorders("E3EAF2"),
 	})
 	if err != nil {
@@ -173,11 +173,11 @@ func xlsxAnalyzerCenterStyle(file *excelize.File, fill string) (int, error) {
 	return style, nil
 }
 
-func xlsxAnalyzerStatusStyle(file *excelize.File, fill, color string) (int, error) {
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: color},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+func xlsxAnalyzerStatusStyle(file *xlsx.File, fill, color string) (int, error) {
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 10, Color: color},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxAnalyzerBorders("D9E2F3"),
 	})
 	if err != nil {
@@ -186,8 +186,8 @@ func xlsxAnalyzerStatusStyle(file *excelize.File, fill, color string) (int, erro
 	return style, nil
 }
 
-func xlsxAnalyzerBorders(color string) []excelize.Border {
-	return []excelize.Border{
+func xlsxAnalyzerBorders(color string) []xlsx.Border {
+	return []xlsx.Border{
 		{Type: "left", Style: 1, Color: color},
 		{Type: "right", Style: 1, Color: color},
 		{Type: "top", Style: 1, Color: color},
@@ -210,7 +210,7 @@ func xlsxAnalyzerStatusStyleID(status Status, styles analyzerXLSXStyleSet) int {
 
 // writeAnalyzerSheet 写入标题、副标题和通用表头/数据区域。
 // 返回写入后最后一个数据行的行号。
-func writeAnalyzerSheet(file *excelize.File, sheet, title, subtitle string, header []string, rows [][]string, widths []float64, styles analyzerXLSXStyleSet) (int, error) {
+func writeAnalyzerSheet(file *xlsx.File, sheet, title, subtitle string, header []string, rows [][]string, widths []float64, styles analyzerXLSXStyleSet) (int, error) {
 	lastColumn := xlsxAnalyzerColumnName(len(header))
 	if err := file.MergeCell(sheet, "A1", lastColumn+"1"); err != nil {
 		return 0, fmt.Errorf("合并 XLSX %s 标题失败：%w", sheet, err)
@@ -270,13 +270,13 @@ func writeAnalyzerSheet(file *excelize.File, sheet, title, subtitle string, head
 			return 0, fmt.Errorf("设置 XLSX %s 自动筛选失败：%w", sheet, err)
 		}
 	}
-	if err := file.SetPanes(sheet, &excelize.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
+	if err := file.SetPanes(sheet, &xlsx.Panes{Freeze: true, YSplit: 4, TopLeftCell: "A5"}); err != nil {
 		return 0, fmt.Errorf("冻结 XLSX %s 表头失败：%w", sheet, err)
 	}
 	return lastRow, nil
 }
 
-func writeAnalyzerXLSXSummary(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXSummary(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	rows := [][]string{
 		{"状态", reportStatusLabel(report.Status)},
 		{"输入文件", report.Input.Path},
@@ -399,7 +399,7 @@ func writeAnalyzerXLSXSummary(file *excelize.File, report Report, styles analyze
 	return nil
 }
 
-func writeAnalyzerSheetAt(file *excelize.File, sheet, title, subtitle string, header []string, rows [][]string, widths []float64, styles analyzerXLSXStyleSet, startRow int) (int, error) {
+func writeAnalyzerSheetAt(file *xlsx.File, sheet, title, _ string, header []string, rows [][]string, widths []float64, styles analyzerXLSXStyleSet, startRow int) (int, error) {
 	lastColumn := xlsxAnalyzerColumnName(len(header))
 	titleRow := startRow - 2
 	if err := file.MergeCell(sheet, fmt.Sprintf("A%d", titleRow), fmt.Sprintf("%s%d", lastColumn, titleRow)); err != nil {
@@ -408,10 +408,10 @@ func writeAnalyzerSheetAt(file *excelize.File, sheet, title, subtitle string, he
 	if err := file.SetCellValue(sheet, fmt.Sprintf("A%d", titleRow), title); err != nil {
 		return 0, fmt.Errorf("写入 XLSX %s 标题失败：%w", sheet, err)
 	}
-	style, err := file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: "Microsoft YaHei", Size: 11, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"2E75B6"}},
-		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
+	style, err := file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: "Microsoft YaHei", Size: 11, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"2E75B6"}},
+		Alignment: &xlsx.Alignment{Horizontal: "left", Vertical: "center"},
 	})
 	if err != nil {
 		return 0, fmt.Errorf("创建 XLSX %s 标题样式失败：%w", sheet, err)
@@ -454,7 +454,7 @@ func writeAnalyzerSheetAt(file *excelize.File, sheet, title, subtitle string, he
 	return lastRow, nil
 }
 
-func writeAnalyzerXLSXDocuments(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXDocuments(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	header := []string{"索引", "标识", "标题", "作者", "页面", "已解析", "模板", "资源文件", "根文件", "封面", "附件", "注解", "签名"}
 	rows := [][]string{}
 	for _, document := range report.Documents {
@@ -478,7 +478,7 @@ func writeAnalyzerXLSXDocuments(file *excelize.File, report Report, styles analy
 	return err
 }
 
-func writeAnalyzerXLSXPages(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXPages(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	header := []string{"全局页码", "文档体", "文档页码", "ID", "宽度", "高度", "单位", "方向", "对象", "文字字符"}
 	rows := [][]string{}
 	for _, page := range report.Pages {
@@ -499,7 +499,7 @@ func writeAnalyzerXLSXPages(file *excelize.File, report Report, styles analyzerX
 	return err
 }
 
-func writeAnalyzerXLSXResources(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXResources(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	header := []string{"文档体", "类型", "ID", "名称", "字体名", "族名", "字符集", "样式", "文件", "存在", "使用", "嵌入"}
 	rows := [][]string{}
 	for _, resource := range report.ResourceDetails {
@@ -522,7 +522,7 @@ func writeAnalyzerXLSXResources(file *excelize.File, report Report, styles analy
 	return err
 }
 
-func writeAnalyzerXLSXAttachments(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXAttachments(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	header := []string{"文档体", "ID", "名称", "格式", "路径", "声明大小（KB）", "实际大小（字节）", "存在", "可见", "用途", "大小检查"}
 	rows := [][]string{}
 	for _, attachment := range report.Attachments {
@@ -552,7 +552,7 @@ func writeAnalyzerXLSXAttachments(file *excelize.File, report Report, styles ana
 	return err
 }
 
-func writeAnalyzerXLSXAnnotations(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXAnnotations(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	header := []string{"文档体", "页面 ID", "注解 ID", "类型", "子类型", "创建者", "可见", "打印", "外观", "对象"}
 	rows := [][]string{}
 	for _, annotation := range report.Annotations {
@@ -573,7 +573,7 @@ func writeAnalyzerXLSXAnnotations(file *excelize.File, report Report, styles ana
 	return err
 }
 
-func writeAnalyzerXLSXSignatures(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXSignatures(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	header := []string{"文档体", "ID", "路径", "提供方", "签名时间", "引用", "盖章", "摘要", "摘要算法", "DataHash", "密码学验证", "内部签名", "外层签名", "证书信任", "吊销校验", "验证错误", "完整验证"}
 	rows := [][]string{}
 	for _, signature := range report.Signatures {
@@ -601,7 +601,7 @@ func writeAnalyzerXLSXSignatures(file *excelize.File, report Report, styles anal
 	return err
 }
 
-func writeAnalyzerXLSXTree(file *excelize.File, report Report, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXTree(file *xlsx.File, report Report, styles analyzerXLSXStyleSet) error {
 	if report.Package.Tree == nil {
 		return nil
 	}
@@ -614,7 +614,7 @@ func writeAnalyzerXLSXTree(file *excelize.File, report Report, styles analyzerXL
 	return err
 }
 
-func writeAnalyzerXLSXReferences(file *excelize.File, sheet string, references []ReferenceEdge, styles analyzerXLSXStyleSet) error {
+func writeAnalyzerXLSXReferences(file *xlsx.File, sheet string, references []ReferenceEdge, styles analyzerXLSXStyleSet) error {
 	header := []string{"来源", "目标", "类型", "来源位置", "存在", "次数"}
 	rows := [][]string{}
 	for _, reference := range references {

@@ -11,8 +11,7 @@ import (
 
 	"github.com/klauspost/compress/zip"
 
-	"github.com/xuri/excelize/v2"
-
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/version"
 )
@@ -70,7 +69,7 @@ func TestSignatureValidationSurvivesAllReportFormats(t *testing.T) {
 			if err := RenderXLSX(&data, report); err != nil {
 				t.Fatal(err)
 			}
-			book, err := excelize.OpenReader(bytes.NewReader(data.Bytes()))
+			book, err := xlsx.OpenReader(bytes.NewReader(data.Bytes()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -553,7 +552,7 @@ func TestRenderXLSXCreatesValidWorkbook(t *testing.T) {
 	if err := RenderXLSX(&output, report); err != nil {
 		t.Fatal(err)
 	}
-	workbook, err := excelize.OpenReader(bytes.NewReader(output.Bytes()))
+	workbook, err := xlsx.OpenReader(bytes.NewReader(output.Bytes()))
 	if err != nil {
 		t.Fatalf("invalid XLSX workbook: %v", err)
 	}

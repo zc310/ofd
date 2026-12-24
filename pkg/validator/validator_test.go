@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
+
 	"io"
 	"os"
 	"strings"
@@ -13,7 +15,6 @@ import (
 
 	"github.com/klauspost/compress/zip"
 
-	"github.com/xuri/excelize/v2"
 	fontpkg "github.com/zc310/ofd/internal/thirdparty/font"
 
 	"github.com/zc310/ofd/internal/version"
@@ -511,7 +512,7 @@ func TestRenderXLSXCreatesValidWorkbook(t *testing.T) {
 	if err := RenderXLSX(&output, report); err != nil {
 		t.Fatal(err)
 	}
-	workbook, err := excelize.OpenReader(bytes.NewReader(output.Bytes()))
+	workbook, err := xlsx.OpenReader(bytes.NewReader(output.Bytes()))
 	if err != nil {
 		t.Fatalf("invalid XLSX workbook: %v", err)
 	}

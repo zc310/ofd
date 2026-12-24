@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
+
 	"io"
 	"os"
 	"path/filepath"
@@ -14,8 +16,6 @@ import (
 	"github.com/klauspost/compress/zip"
 
 	"github.com/zc310/ofd/internal/parser"
-
-	"github.com/xuri/excelize/v2"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -344,7 +344,7 @@ func TestRunWritesXLSXReport(t *testing.T) {
 	if code != exitOK || stderr.Len() != 0 || len(stdout.Bytes()) < 1000 {
 		t.Fatalf("exit code = %d, xlsx bytes = %d, stderr = %s", code, len(stdout.Bytes()), stderr.String())
 	}
-	workbook, err := excelize.OpenReader(bytes.NewReader(stdout.Bytes()))
+	workbook, err := xlsx.OpenReader(bytes.NewReader(stdout.Bytes()))
 	if err != nil {
 		t.Fatalf("invalid XLSX output: %v", err)
 	}

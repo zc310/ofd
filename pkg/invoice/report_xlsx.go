@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/xuri/excelize/v2"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
 )
 
 // 工作表名。
@@ -94,10 +94,10 @@ func WriteXLSX(w io.Writer, batch *Batch) error {
 	if batch == nil {
 		return fmt.Errorf("XLSX 报表缺少批量抽取结果")
 	}
-	file := excelize.NewFile()
+	file := xlsx.NewFile()
 	defer func() { _ = file.Close() }()
 
-	if err := file.SetSheetName("Sheet1", xlsxSheetDetail); err != nil {
+	if err := file.SetSheetName(xlsxSheetDetail); err != nil {
 		return fmt.Errorf("重命名 XLSX 明细页失败：%w", err)
 	}
 	for _, name := range []string{xlsxSheetGroup, xlsxSheetIssue} {
@@ -131,27 +131,27 @@ func WriteXLSX(w io.Writer, batch *Batch) error {
 
 // newXLSXStyles 建立报表样式。字体统一用 Microsoft YaHei：Excel 在中文 Windows 上
 // 一定有它，其它平台缺失时按无衬线回退，仍比默认的 Calibri 适合中文票面。
-func newXLSXStyles(file *excelize.File) (xlsxStyles, error) {
+func newXLSXStyles(file *xlsx.File) (xlsxStyles, error) {
 	var styles xlsxStyles
 	var err error
-	if styles.title, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: xlsxFont, Size: 16, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
-		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
+	if styles.title, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: xlsxFont, Size: 16, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"17365D"}},
+		Alignment: &xlsx.Alignment{Horizontal: "left", Vertical: "center"},
 	}); err != nil {
 		return styles, xlsxStyleError("标题", err)
 	}
-	if styles.subtitle, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: xlsxFont, Size: 10, Color: "5B6573"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
-		Alignment: &excelize.Alignment{Vertical: "center", WrapText: true},
+	if styles.subtitle, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: xlsxFont, Size: 10, Color: "5B6573"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"EAF2F8"}},
+		Alignment: &xlsx.Alignment{Vertical: "center", WrapText: true},
 	}); err != nil {
 		return styles, xlsxStyleError("副标题", err)
 	}
-	if styles.header, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: xlsxFont, Size: 10, Color: "FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	if styles.header, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: xlsxFont, Size: 10, Color: "FFFFFF"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E78"}},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 		Border:    xlsxBorders("9FBAD0"),
 	}); err != nil {
 		return styles, xlsxStyleError("表头", err)
@@ -161,50 +161,52 @@ func newXLSXStyles(file *excelize.File) (xlsxStyles, error) {
 		fill   string
 		format *string
 		align  string
+		bold   bool
 	}{
-		{&styles.body, "FFFFFF", nil, "left"},
-		{&styles.bodyAlt, "F7FAFC", nil, "left"},
-		{&styles.center, "FFFFFF", nil, "center"},
-		{&styles.centerAlt, "F7FAFC", nil, "center"},
-		{&styles.money, "FFFFFF", strPtr(xlsxMoneyFormat), "right"},
-		{&styles.moneyAlt, "F7FAFC", strPtr(xlsxMoneyFormat), "right"},
-		{&styles.badText, xlsxBadFill, nil, "left"},
-		{&styles.badTextAlt, xlsxBadFillAlt, nil, "left"},
-		{&styles.redMark, xlsxRedMarkFill, nil, "center"},
-		{&styles.redMarkAlt, xlsxRedMarkFillAlt, nil, "center"},
+		{&styles.body, "FFFFFF", nil, "left", false},
+		{&styles.bodyAlt, "F7FAFC", nil, "left", false},
+		{&styles.center, "FFFFFF", nil, "center", false},
+		{&styles.centerAlt, "F7FAFC", nil, "center", false},
+		{&styles.money, "FFFFFF", new(xlsxMoneyFormat), "right", false},
+		{&styles.moneyAlt, "F7FAFC", new(xlsxMoneyFormat), "right", false},
+		{&styles.badText, xlsxBadFill, nil, "left", false},
+		{&styles.badTextAlt, xlsxBadFillAlt, nil, "left", false},
+		{&styles.redMark, xlsxRedMarkFill, nil, "center", false},
+		{&styles.redMarkAlt, xlsxRedMarkFillAlt, nil, "center", false},
+		{&styles.duplicate, xlsxWarnFill, nil, "center", false},
+		{&styles.duplicateAlt, xlsxWarnFillAlt, nil, "center", false},
+		{&styles.issueText, xlsxBadFill, nil, "left", false},
+		{&styles.issueTextAlt, xlsxBadFillAlt, nil, "left", false},
 	} {
-		*pair.target, err = xlsxCellStyle(file, pair.fill, pair.format, pair.align, false)
+		*pair.target, err = xlsxCellStyle(file, pair.fill, pair.format, pair.align, pair.bold)
 		if err != nil {
 			return styles, xlsxStyleError("正文", err)
 		}
 	}
-	if styles.duplicate, err = xlsxCellStyle(file, xlsxWarnFill, nil, "center", true); err != nil {
-		return styles, xlsxStyleError("重复标记", err)
-	}
-	if styles.duplicateAlt, err = xlsxCellStyle(file, xlsxWarnFillAlt, nil, "center", true); err != nil {
-		return styles, xlsxStyleError("重复标记", err)
-	}
-	if styles.issueText, err = xlsxCellStyle(file, xlsxBadFill, nil, "left", true); err != nil {
-		return styles, xlsxStyleError("异常说明", err)
-	}
-	if styles.issueTextAlt, err = xlsxCellStyle(file, xlsxBadFillAlt, nil, "left", true); err != nil {
-		return styles, xlsxStyleError("异常说明", err)
-	}
-	if styles.note, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Family: xlsxFont, Size: 10, Color: "5B6573", Italic: true},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
-	}); err != nil {
+	styles.note, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Family: xlsxFont, Size: 10, Color: "5B6573", Italic: true},
+		Alignment: &xlsx.Alignment{Horizontal: "center", Vertical: "center"},
+	})
+	if err != nil {
 		return styles, xlsxStyleError("空结果提示", err)
 	}
-	if styles.totalLabel, err = file.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Family: xlsxFont, Size: 10, Color: "17365D"},
-		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"DDEBF7"}},
-		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
+	styles.totalLabel, err = file.NewStyle(&xlsx.Style{
+		Font:      &xlsx.Font{Bold: true, Family: xlsxFont, Size: 10, Color: "17365D"},
+		Fill:      xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"DDEBF7"}},
+		Alignment: &xlsx.Alignment{Horizontal: "left", Vertical: "center"},
 		Border:    xlsxTotalBorders(),
-	}); err != nil {
+	})
+	if err != nil {
 		return styles, xlsxStyleError("合计标签", err)
 	}
-	if styles.totalMoney, err = xlsxCellStyle(file, "DDEBF7", strPtr(xlsxMoneyFormat), "right", true); err != nil {
+	styles.totalMoney, err = file.NewStyle(&xlsx.Style{
+		Font:         &xlsx.Font{Bold: true, Family: xlsxFont, Size: 10, Color: "17365D"},
+		Fill:         xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{"DDEBF7"}},
+		Alignment:    &xlsx.Alignment{Horizontal: "right", Vertical: "center"},
+		Border:       xlsxTotalBorders(),
+		CustomNumFmt: new(xlsxMoneyFormat),
+	})
+	if err != nil {
 		return styles, xlsxStyleError("合计金额", err)
 	}
 	return styles, nil
@@ -236,14 +238,16 @@ const (
 )
 
 // xlsxCellStyle 建立一个正文单元格样式：底色、数字格式、对齐方式与是否加粗。
-func xlsxCellStyle(file *excelize.File, fill string, format *string, align string, bold bool) (int, error) {
-	return file.NewStyle(&excelize.Style{
-		Font:         &excelize.Font{Bold: bold, Family: xlsxFont, Size: 10, Color: xlsxFontColor(fill)},
-		Fill:         excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
-		Alignment:    &excelize.Alignment{Horizontal: align, Vertical: "center", WrapText: align == "left"},
+func xlsxCellStyle(file *xlsx.File, fill string, format *string, align string, bold bool) (int, error) {
+	fontColor := xlsxFontColor(fill)
+	style := &xlsx.Style{
+		Font:         &xlsx.Font{Bold: bold, Family: xlsxFont, Size: 10, Color: fontColor},
+		Fill:         xlsx.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}},
+		Alignment:    &xlsx.Alignment{Horizontal: align, Vertical: "center", WrapText: align == "left"},
 		Border:       xlsxBorders("E3EAF2"),
 		CustomNumFmt: format,
-	})
+	}
+	return file.NewStyle(style)
 }
 
 // xlsxFontColor 按底色选字色：正文深灰、异常红字、重复棕字。
@@ -260,8 +264,8 @@ func xlsxFontColor(fill string) string {
 	}
 }
 
-func xlsxBorders(color string) []excelize.Border {
-	return []excelize.Border{
+func xlsxBorders(color string) []xlsx.Border {
+	return []xlsx.Border{
 		{Type: "left", Style: 1, Color: color},
 		{Type: "right", Style: 1, Color: color},
 		{Type: "top", Style: 1, Color: color},
@@ -270,8 +274,8 @@ func xlsxBorders(color string) []excelize.Border {
 }
 
 // xlsxTotalBorders 给出合计行的边框：上方一条粗线，把合计与明细分开。
-func xlsxTotalBorders() []excelize.Border {
-	return []excelize.Border{
+func xlsxTotalBorders() []xlsx.Border {
+	return []xlsx.Border{
 		{Type: "top", Style: 2, Color: "808080"},
 		{Type: "bottom", Style: 1, Color: "D0D7E5"},
 		{Type: "left", Style: 1, Color: "D0D7E5"},
@@ -284,7 +288,7 @@ func xlsxStyleError(part string, err error) error {
 }
 
 // xlsxHeader 写入标题、副标题与表头三行，并返回表头所在行号。
-func xlsxHeader(file *excelize.File, sheet string, title, subtitle string, headers []string,
+func xlsxHeader(file *xlsx.File, sheet string, title, subtitle string, headers []string,
 	styles xlsxStyles) error {
 	last := cellName(len(headers), 1)
 	if err := file.MergeCell(sheet, "A1", last); err != nil {
@@ -319,7 +323,7 @@ func xlsxHeader(file *excelize.File, sheet string, title, subtitle string, heade
 	return nil
 }
 
-func writeXLSXHeaderRow(file *excelize.File, sheet string, headers []string, styles xlsxStyles) error {
+func writeXLSXHeaderRow(file *xlsx.File, sheet string, headers []string, styles xlsxStyles) error {
 	row := make([]any, 0, len(headers))
 	for _, name := range headers {
 		row = append(row, name)
@@ -335,9 +339,9 @@ func writeXLSXHeaderRow(file *excelize.File, sheet string, headers []string, sty
 }
 
 // xlsxFinish 冻结表头、按内容设列宽，并返回最后一行行号。
-func xlsxFinish(file *excelize.File, sheet string, widths []float64, lastRow int) error {
+func xlsxFinish(file *xlsx.File, sheet string, widths []float64, lastRow int) error {
 	for index, width := range widths {
-		name, err := excelize.ColumnNumberToName(index + 1)
+		name, err := xlsx.ColumnNumberToName(index + 1)
 		if err != nil {
 			return fmt.Errorf("定位 XLSX %s 列失败：%w", sheet, err)
 		}
@@ -345,7 +349,7 @@ func xlsxFinish(file *excelize.File, sheet string, widths []float64, lastRow int
 			return fmt.Errorf("设置 XLSX %s 列宽失败：%w", sheet, err)
 		}
 	}
-	panes := &excelize.Panes{
+	panes := &xlsx.Panes{
 		Freeze:      true,
 		YSplit:      xlsxHeaderRow,
 		TopLeftCell: cellName(1, xlsxFirstRow),
@@ -361,7 +365,7 @@ func xlsxFinish(file *excelize.File, sheet string, widths []float64, lastRow int
 }
 
 // writeXLSXDetail 写出发票明细表。
-func writeXLSXDetail(file *excelize.File, batch *Batch, styles xlsxStyles) error {
+func writeXLSXDetail(file *xlsx.File, batch *Batch, styles xlsxStyles) error {
 	sheet := xlsxSheetDetail
 	if err := xlsxHeader(file, sheet, "发票明细", detailSubtitle(batch), csvHeader, styles); err != nil {
 		return err
@@ -457,7 +461,7 @@ func detailCells(item Item) []any {
 //
 // 不能整行套一个样式：金额列的数字格式、居中列的对齐方式、异常行的底色各是一套，
 // 整行一把套上去会把金额格式抹掉，Excel 求和随之失效。
-func styleXLSXDetailRow(file *excelize.File, sheet string, row, index int, item Item,
+func styleXLSXDetailRow(file *xlsx.File, sheet string, row, index int, item Item,
 	styles xlsxStyles) error {
 	alt := index%2 == 1
 	textStyle, centerStyle, moneyStyle := styles.body, styles.center, styles.money
@@ -517,7 +521,7 @@ func styleXLSXDetailRow(file *excelize.File, sheet string, row, index int, item 
 //
 // 合计行的标签放在各金额列左边的空列里，金额与明细列位对齐；整行先套标签样式，
 // 再单独把三个金额列改成数字格式，否则合计金额会退化成无法求和的文本。
-func writeXLSXDetailTotal(file *excelize.File, sheet string, row int, batch *Batch, styles xlsxStyles) error {
+func writeXLSXDetailTotal(file *xlsx.File, sheet string, row int, batch *Batch, styles xlsxStyles) error {
 	summary := batch.Summary
 	values := []any{
 		fmt.Sprintf("合计 %d 张", summary.Count), "", "", "", "", "",
@@ -549,7 +553,7 @@ func writeXLSXDetailTotal(file *excelize.File, sheet string, row int, batch *Bat
 }
 
 // writeXLSXGroups 写分组汇总表。
-func writeXLSXGroups(file *excelize.File, batch *Batch, styles xlsxStyles) error {
+func writeXLSXGroups(file *xlsx.File, batch *Batch, styles xlsxStyles) error {
 	sheet := xlsxSheetGroup
 	headers := []string{"维度", "键", "名称", "张数", "红字", "不含税金额", "税额", "价税合计"}
 	if err := xlsxHeader(file, sheet, "分组汇总", groupSubtitle(batch), headers, styles); err != nil {
@@ -604,7 +608,7 @@ func groupSubtitle(batch *Batch) string {
 	return strings.Join(parts, "　·　")
 }
 
-func styleXLSXGroupRow(file *excelize.File, sheet string, row, index int, entry Group,
+func styleXLSXGroupRow(file *xlsx.File, sheet string, row, index int, entry Group,
 	styles xlsxStyles) error {
 	alt := index%2 == 1
 	bodyStyle, moneyStyle := styles.body, styles.money
@@ -624,7 +628,7 @@ func styleXLSXGroupRow(file *excelize.File, sheet string, row, index int, entry 
 }
 
 // writeXLSXIssues 写异常与跳过表。
-func writeXLSXIssues(file *excelize.File, batch *Batch, styles xlsxStyles) error {
+func writeXLSXIssues(file *xlsx.File, batch *Batch, styles xlsxStyles) error {
 	sheet := xlsxSheetIssue
 	headers := []string{"来源", "类型", "说明"}
 	rows := issueRows(batch)
@@ -733,7 +737,7 @@ func pick(alt bool, altStyle, style int) int {
 // 用它：cellName 会把行号一起拼进"单元格名"，写进 autoFilter 的 ref 里就是一个
 // 跨行的错误范围。
 func columnName(column int) string {
-	name, err := excelize.ColumnNumberToName(column)
+	name, err := xlsx.ColumnNumberToName(column)
 	if err != nil {
 		return "A"
 	}
@@ -741,13 +745,9 @@ func columnName(column int) string {
 }
 
 func cellName(column, row int) string {
-	name, err := excelize.CoordinatesToCellName(column, row)
+	name, err := xlsx.CoordinatesToCellName(column, row)
 	if err != nil {
 		return "A1"
 	}
 	return name
-}
-
-func strPtr(value string) *string {
-	return &value
 }

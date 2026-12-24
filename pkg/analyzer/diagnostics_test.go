@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xuri/excelize/v2"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
 )
 
 func diagnosticPackageFiles() map[string]string {
@@ -226,7 +226,7 @@ func TestFontCharsetDefaultsOnlyInReadableReports(t *testing.T) {
 	if err := RenderXLSX(&out, r); err != nil {
 		t.Fatal(err)
 	}
-	book, err := excelize.OpenReader(bytes.NewReader(out.Bytes()))
+	book, err := xlsx.OpenReader(bytes.NewReader(out.Bytes()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestDiagnosticDetailsSurviveReportFormats(t *testing.T) {
 	if err := RenderXLSX(&output, report); err != nil {
 		t.Fatal(err)
 	}
-	book, err := excelize.OpenReader(bytes.NewReader(output.Bytes()))
+	book, err := xlsx.OpenReader(bytes.NewReader(output.Bytes()))
 	if err != nil {
 		t.Fatal(err)
 	}

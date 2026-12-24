@@ -13,8 +13,8 @@ import (
 	"github.com/klauspost/compress/zip"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
-	"github.com/xuri/excelize/v2"
 	"github.com/zc310/ofd/internal/models"
+	"github.com/zc310/ofd/internal/ooxml/xlsx"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/pkg/creator"
 )
@@ -91,7 +91,7 @@ func TestWriteXLSXProducesWorkbook(t *testing.T) {
 	if err := WriteXLSX(&buffer, batch); err != nil {
 		t.Fatalf("写 XLSX 失败: %v", err)
 	}
-	file, err := excelize.OpenReader(bytes.NewReader(buffer.Bytes()))
+	file, err := xlsx.OpenReader(bytes.NewReader(buffer.Bytes()))
 	if err != nil {
 		t.Fatalf("读回 XLSX 失败: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestWriteXLSXListsIssues(t *testing.T) {
 	if err := WriteXLSX(&buffer, batch); err != nil {
 		t.Fatalf("写 XLSX 失败: %v", err)
 	}
-	file, err := excelize.OpenReader(bytes.NewReader(buffer.Bytes()))
+	file, err := xlsx.OpenReader(bytes.NewReader(buffer.Bytes()))
 	if err != nil {
 		t.Fatalf("读回 XLSX 失败: %v", err)
 	}
@@ -451,7 +451,7 @@ func TestSummaryStringIsStable(t *testing.T) {
 //
 // 金额写成文本同样能在单元格里显示成「113.00」，但 Excel 的 SUM 会跳过文本，
 // 整列求和直接得 0——所以要断言格式，而不只是断言显示值。
-func assertNumericFormat(t *testing.T, file *excelize.File, sheet, cell string) {
+func assertNumericFormat(t *testing.T, file *xlsx.ReadFile, sheet, cell string) {
 	t.Helper()
 	styleID, err := file.GetCellStyle(sheet, cell)
 	if err != nil {
@@ -488,7 +488,7 @@ func TestWriteXLSXUsesReportLayout(t *testing.T) {
 	if err := WriteXLSX(&buffer, batch); err != nil {
 		t.Fatalf("写 XLSX 失败: %v", err)
 	}
-	file, err := excelize.OpenReader(bytes.NewReader(buffer.Bytes()))
+	file, err := xlsx.OpenReader(bytes.NewReader(buffer.Bytes()))
 	if err != nil {
 		t.Fatalf("读回 XLSX 失败: %v", err)
 	}
@@ -567,7 +567,7 @@ func TestWriteXLSXAutofilterExcludesTotalRow(t *testing.T) {
 
 // cellText 从 XLSX 里读一个工作表的单元格值。
 func cellText(data []byte, sheet, cell string) (string, error) {
-	file, err := excelize.OpenReader(bytes.NewReader(data))
+	file, err := xlsx.OpenReader(bytes.NewReader(data))
 	if err != nil {
 		return "", err
 	}
@@ -600,7 +600,7 @@ func autoFilterRef(t *testing.T, data []byte, marker string) string {
 		}
 		_ = raw.Close()
 		text := string(content)
-		if !strings.Contains(text, `<mergeCell ref="`+marker+`">`) {
+		if !strings.Contains(text, `<mergeCell ref="`+marker+`"`) {
 			continue
 		}
 		start := strings.Index(text, `<autoFilter ref="`)
@@ -627,7 +627,7 @@ func TestWriteXLSXSubtitleCarriesTotals(t *testing.T) {
 	if err := WriteXLSX(&buffer, batch); err != nil {
 		t.Fatalf("写 XLSX 失败: %v", err)
 	}
-	file, err := excelize.OpenReader(bytes.NewReader(buffer.Bytes()))
+	file, err := xlsx.OpenReader(bytes.NewReader(buffer.Bytes()))
 	if err != nil {
 		t.Fatalf("读回 XLSX 失败: %v", err)
 	}
@@ -651,7 +651,7 @@ func TestWriteXLSXReportsEmptyIssues(t *testing.T) {
 	if err := WriteXLSX(&buffer, batch); err != nil {
 		t.Fatalf("写 XLSX 失败: %v", err)
 	}
-	file, err := excelize.OpenReader(bytes.NewReader(buffer.Bytes()))
+	file, err := xlsx.OpenReader(bytes.NewReader(buffer.Bytes()))
 	if err != nil {
 		t.Fatalf("读回 XLSX 失败: %v", err)
 	}
@@ -677,7 +677,7 @@ func TestWriteXLSXColorsMoneyNegatives(t *testing.T) {
 	if err := WriteXLSX(&buffer, batch); err != nil {
 		t.Fatalf("写 XLSX 失败: %v", err)
 	}
-	file, err := excelize.OpenReader(bytes.NewReader(buffer.Bytes()))
+	file, err := xlsx.OpenReader(bytes.NewReader(buffer.Bytes()))
 	if err != nil {
 		t.Fatalf("读回 XLSX 失败: %v", err)
 	}
