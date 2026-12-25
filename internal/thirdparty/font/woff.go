@@ -2,12 +2,12 @@ package font
 
 import (
 	"bytes"
-	"compress/zlib"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
 
+	"github.com/klauspost/compress/zlib"
 	"github.com/tdewolff/parse/v2"
 )
 

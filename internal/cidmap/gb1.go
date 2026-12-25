@@ -4,12 +4,13 @@ package cidmap
 
 import (
 	"bytes"
-	"compress/zlib"
 	_ "embed"
 	"encoding/binary"
 	"io"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/klauspost/compress/zlib"
 )
 
 //go:generate python3 generate.py /usr/share/poppler

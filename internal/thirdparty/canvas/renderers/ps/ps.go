@@ -1,7 +1,6 @@
 package ps
 
 import (
-	"compress/zlib"
 	"encoding/ascii85"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/klauspost/compress/zlib"
 	"github.com/tdewolff/minify/v2"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 )

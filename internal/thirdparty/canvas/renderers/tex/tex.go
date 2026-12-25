@@ -2,7 +2,6 @@ package tex
 
 import (
 	"bytes"
-	"compress/zlib"
 	"encoding/hex"
 	"fmt"
 	"image"
@@ -12,6 +11,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/klauspost/compress/zlib"
 	"github.com/zc310/ofd/internal/thirdparty/canvas"
 )
 

@@ -2,10 +2,10 @@ package pdf
 
 import (
 	"bytes"
-	"compress/zlib"
 	"image"
 	"io"
 
+	"github.com/klauspost/compress/zlib"
 	cimage "github.com/zc310/ofd/internal/thirdparty/canvas/image"
 )
 
