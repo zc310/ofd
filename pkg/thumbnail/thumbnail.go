@@ -14,6 +14,7 @@ import (
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/internal/fileutil"
 	"github.com/zc310/ofd/internal/media"
+	"github.com/zc310/ofd/internal/media/thumb"
 )
 
 const (
@@ -24,9 +25,9 @@ const (
 	// DefaultLongEdge 是未设置 LongEdge 时使用的长边像素数。
 	DefaultLongEdge = 256
 	// DefaultMaxSourcePixels 是 ZIP 和独立图片源图片的默认像素上限。
-	DefaultMaxSourcePixels int64 = media.DefaultMaxImagePixels
+	DefaultMaxSourcePixels int64 = thumb.DefaultMaxImagePixels
 	// maxInputBytes 是字节或读取器输入允许的最大原始大小，与解析器默认值一致。
-	maxInputBytes = media.DefaultMaxImageBytes
+	maxInputBytes = thumb.DefaultMaxImageBytes
 )
 
 var (

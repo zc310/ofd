@@ -12,6 +12,7 @@ import (
 
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/internal/media"
+	"github.com/zc310/ofd/internal/media/thumb"
 	webpcodec "github.com/zc310/ofd/internal/media/webp"
 	"github.com/zc310/ofd/internal/render"
 	"github.com/zc310/ofd/internal/render/geom"
@@ -193,7 +194,7 @@ func (c *Converter) renderRasterPage(pageNumber int, img image.Image) (err error
 
 // resizeThumbnail 生成缩略图
 func (c *Converter) resizeThumbnail(img image.Image) image.Image {
-	return media.ResizeLongEdge(img, c.thumbnail)
+	return thumb.ResizeLongEdge(img, c.thumbnail)
 }
 
 // validateConfig 验证配置

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/zc310/ofd/internal/media"
+	"github.com/zc310/ofd/internal/media/thumb"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render"
 
@@ -114,7 +114,7 @@ func isOFDPath(path string) bool {
 }
 
 func isImagePath(path string) bool {
-	return media.IsImageExtension(filepath.Ext(path))
+	return thumb.IsImageExtension(filepath.Ext(path))
 }
 
 func renderOFD(ctx context.Context, input any, longEdge int) (image.Image, error) {
@@ -174,7 +174,7 @@ func renderOFDDocument(ctx context.Context, document *parser.Document, longEdge 
 }
 
 func renderImage(ctx context.Context, input any, longEdge int, maxSourcePixels int64) (image.Image, error) {
-	img, err := media.DecodeImage(ctx, input, media.DecodeOptions{MaxPixels: maxSourcePixels})
+	img, err := thumb.DecodeImage(ctx, input, thumb.DecodeOptions{MaxPixels: maxSourcePixels})
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -187,11 +187,11 @@ func renderImage(ctx context.Context, input any, longEdge int, maxSourcePixels i
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return media.ResizeLongEdge(img, longEdge), nil
+	return thumb.ResizeLongEdge(img, longEdge), nil
 }
 
 func renderZIP(ctx context.Context, input any, longEdge int, maxSourcePixels int64) (image.Image, error) {
-	img, err := media.ExtractFirstImage(ctx, input, media.ExtractOptions{MaxPixels: maxSourcePixels})
+	img, err := thumb.ExtractFirstImage(ctx, input, thumb.ExtractOptions{MaxPixels: maxSourcePixels})
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -204,7 +204,7 @@ func renderZIP(ctx context.Context, input any, longEdge int, maxSourcePixels int
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return media.ResizeLongEdge(img, longEdge), nil
+	return thumb.ResizeLongEdge(img, longEdge), nil
 }
 
 // resolution 在栅格化之前限定长边和总像素，避免先分配整页大图。

@@ -1,4 +1,5 @@
-package media
+// Package thumb 提供缩略图来源图片的解码、ZIP 首图提取和长边缩放。
+package thumb
 
 import (
 	"bytes"
@@ -6,8 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"  // 缩略图支持 GIF，解码后取第一帧。
+	_ "image/jpeg" // 缩略图支持 JPEG。
+	_ "image/png"  // 缩略图支持 PNG。
 	"io"
 	"os"
+
+	_ "github.com/dkrisman/gobig2" // 缩略图支持 JBIG2。
+	_ "github.com/kovidgoyal/jxl"  // 缩略图支持 JPEG XL。
+	_ "golang.org/x/image/bmp"     // 缩略图支持 BMP。
+	_ "golang.org/x/image/tiff"    // 缩略图支持 TIFF，解码后取第一页。
+	_ "golang.org/x/image/webp"    // 缩略图支持 WebP。
 )
 
 // DefaultMaxImageBytes 是单张图片输入允许的最大字节数。
