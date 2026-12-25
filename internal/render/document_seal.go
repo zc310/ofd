@@ -11,7 +11,6 @@ import (
 	"math"
 	"sync"
 
-	"github.com/h2non/filetype"
 	"github.com/zc310/ofd/internal/cache"
 	"github.com/zc310/ofd/internal/parser"
 	"github.com/zc310/ofd/internal/render/drawing"
@@ -72,7 +71,7 @@ func (p *Document) sealWithBudget(ctx DrawContext, info *parser.SealInfo, pb spe
 	if imageasset.IsSVG(info.SealData.FileType, "") {
 		return p.drawSVGSeal(ctx, info, pb)
 	}
-	if filetype.IsImage(info.SealData.Data) {
+	if isSealImage(info.SealData.Data) {
 		return p.drawImageSeal(ctx, info, pb)
 	}
 	if info.SealData.FileType == "ofd" {
@@ -80,6 +79,16 @@ func (p *Document) sealWithBudget(ctx DrawContext, info *parser.SealInfo, pb spe
 	}
 	parent.diagnose("seal_type_unsupported", "不支持的印章格式："+info.SealData.FileType, 0)
 	return nil
+}
+
+// isSealImage 只检查图片头，判断签章数据是否为可解码的栅格图片。
+// SVG 与 OFD 印章由其他分支处理，不在这里重复判断。
+func isSealImage(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	_, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return err == nil
 }
 
 // drawImageSeal 解码并绘制图片格式的印章。

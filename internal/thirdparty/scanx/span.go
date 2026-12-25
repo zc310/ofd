@@ -5,7 +5,6 @@ import (
 	"image/color"
 	"image/draw"
 
-	"github.com/BurntSushi/xgbutil/xgraphics"
 	"github.com/srwiley/rasterx"
 )
 
@@ -30,13 +29,9 @@ type (
 		fgColor color.RGBA
 	}
 
-	// LinkListSpanner is a Spanner that draws Spans onto a draw.Image
-	// interface satisfying struct but it is optimized for *xgraphics.Image
-	// and *image.RGBA image types
-	// It uses a solid Color only for fg and bg and does not support a color function
-	// used by gradients. Spans are accumulated into a set of linked lists, one for
-	// every horizontal line in the image. After the spans for the image are accumulated,
-	// use the DrawToImage function to write the spans to an image.
+	// LinkListSpanner 把 Span 绘制到 draw.Image，针对 *image.RGBA 做了优化。
+	// 只支持前景/背景纯色，不支持渐变使用的颜色函数。Span 按图像每一行
+	// 累积到链表中，最后通过 DrawToImage 写入图像。
 	LinkListSpanner struct {
 		baseSpanner
 
@@ -45,19 +40,13 @@ type (
 		lastY, lastP int
 	}
 
-	// ImgSpanner is a Spanner that draws Spans onto *xgraphics.Image
-	// or *image.RGBA image types
-	// It uses either a color function as a the color source, or a fgColor
-	// if colFunc is nil.
+	// ImgSpanner 将 Span 直接写入 *image.RGBA 的像素缓冲。
+	// 颜色来源可以是颜色函数，colFunc 为 nil 时使用 fgColor。
 	ImgSpanner struct {
 		baseSpanner
 
-		pix    []uint8
-		stride int
-
-		// xgraphics.Images swap r and b pixel values
-		// compared to saved rgb value.
-		xpixel    bool
+		pix       []uint8
+		stride    int
 		colorFunc rasterx.ColorFunc
 	}
 )
@@ -91,7 +80,7 @@ func (x *LinkListSpanner) spansToImage(img draw.Image) {
 	}
 }
 
-func (x *LinkListSpanner) spansToPix(pix []uint8, stride int, xpixel bool) {
+func (x *LinkListSpanner) spansToPix(pix []uint8, stride int) {
 	for y := 0; y < x.bounds.Dy(); y++ {
 		yo := y * stride
 		p := x.spans[y].next
@@ -100,9 +89,6 @@ func (x *LinkListSpanner) spansToPix(pix []uint8, stride int, xpixel bool) {
 			i0 := yo + spCell.x0*4
 			i1 := i0 + (spCell.x1-spCell.x0)*4
 			r, g, b, a := spCell.clr.R, spCell.clr.G, spCell.clr.B, spCell.clr.A
-			if xpixel { // R and B are reversed in xgraphics.Image vs image.RGBA
-				r, b = b, r
-			}
 			for i := i0; i < i1; i += 4 {
 				pix[i+0] = r
 				pix[i+1] = g
@@ -117,10 +103,8 @@ func (x *LinkListSpanner) spansToPix(pix []uint8, stride int, xpixel bool) {
 // DrawToImage draws the accumulated y spans onto the img
 func (x *LinkListSpanner) DrawToImage(img image.Image) {
 	switch img := img.(type) {
-	case *xgraphics.Image:
-		x.spansToPix(img.Pix, img.Stride, true)
 	case *image.RGBA:
-		x.spansToPix(img.Pix, img.Stride, false)
+		x.spansToPix(img.Pix, img.Stride)
 	case draw.Image:
 		x.spansToImage(img)
 	}
@@ -264,26 +248,19 @@ func (x *LinkListSpanner) SetColor(c any) {
 	x.fgColor = getColorRGBA(c)
 }
 
-// NewImgSpanner returns an ImgSpanner set to draw to the img.
-// Img argument must be a *xgraphics.Image or *image.Image type
+// NewImgSpanner 返回写入 img 的 ImgSpanner；img 必须是 *image.RGBA。
 func NewImgSpanner(img any) *ImgSpanner {
 	x := &ImgSpanner{}
 	x.SetImage(img)
 	return x
 }
 
-// SetImage set the image that the XSpanner will draw onto
+// SetImage 设置 ImgSpanner 要写入的图像。
 func (x *ImgSpanner) SetImage(img any) {
 	switch img := img.(type) {
-	case *xgraphics.Image:
-		x.pix = img.Pix
-		x.stride = img.Stride
-		x.xpixel = true
-		x.bounds = img.Bounds()
 	case *image.RGBA:
 		x.pix = img.Pix
 		x.stride = img.Stride
-		x.xpixel = false
 		x.bounds = img.Bounds()
 	}
 }
@@ -294,9 +271,6 @@ func (x *ImgSpanner) SetColor(c any) {
 	case color.Color:
 		x.colorFunc = nil
 		r, g, b, a := c.RGBA()
-		if x.xpixel { // apparently r and b values swap in xgraphics.Image
-			r, b = b, r
-		}
 		x.fgColor = color.RGBA{
 			R: uint8(r >> 8),
 			G: uint8(g >> 8),
@@ -335,9 +309,6 @@ func (x *ImgSpanner) SpanColorFuncR(yi, xi0, xi1 int, ma uint32) {
 	cx := xi0
 	for i := i0; i < i1; i += 4 {
 		rcr, rcg, rcb, rca := x.colorFunc(cx, yi).RGBA()
-		if x.xpixel {
-			rcr, rcb = rcb, rcr
-		}
 		cx++
 		x.pix[i+0] = uint8(rcr * ma / mp)
 		x.pix[i+1] = uint8(rcg * ma / mp)
@@ -372,9 +343,6 @@ func (x *ImgSpanner) SpanColorFunc(yi, xi0, xi1 int, ma uint32) {
 	for i := i0; i < i1; i += 4 {
 		// uses the Porter-Duff composition operator.
 		rcr, rcg, rcb, rca := x.colorFunc(cx, yi).RGBA()
-		if x.xpixel {
-			rcr, rcb = rcb, rcr
-		}
 		cx++
 		a := (m - (rca * ma / m)) * pa
 		dr := uint32(x.pix[i+0])

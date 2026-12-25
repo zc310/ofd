@@ -11,9 +11,28 @@ import (
 	"strings"
 	"testing"
 
-	webpencoder "github.com/SeriousBug/webp-go-pure"
+	webpencoder "github.com/kolesa-team/go-webp/v2/encoder"
 	"golang.org/x/image/webp"
 )
+
+// encodeLosslessWebP 用 kolesa 编码器生成测试用的无损 WebP。
+func encodeLosslessWebP(tb testing.TB, src image.Image) []byte {
+	tb.Helper()
+	options, err := webpencoder.NewLosslessEncoderOptions(webpencoder.PresetDefault, 0)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	enc, err := webpencoder.NewEncoder(src, options)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer enc.Release()
+	var output bytes.Buffer
+	if err := enc.Encode(&output); err != nil {
+		tb.Fatal(err)
+	}
+	return output.Bytes()
+}
 
 func TestWebPComparesLossyAndLosslessTransparencyWithPNG(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
@@ -31,13 +50,7 @@ func TestWebPComparesLossyAndLosslessTransparencyWithPNG(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := testImageFile(t, "source.WEBP", source)
 			if lossless {
-				data, err := webpencoder.EncodeLossless(&webpencoder.Image{
-					Width: 32, Height: 24, RGBA: source.Pix,
-				}, &webpencoder.LosslessOptions{Effort: 0})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, data, 0600); err != nil {
+				if err := os.WriteFile(path, encodeLosslessWebP(t, source), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -104,12 +117,9 @@ func TestWebPRespectsPixelBudgetAndRejectsBrokenInput(t *testing.T) {
 		t.Fatalf("损坏 WebP 没有返回图片错误：%v", err)
 	}
 	// 单帧动画也不能被当成普通静态画面；生成完整的 VP8X/ANIM/ANMF 容器。
-	still, err := webpencoder.EncodeLossless(&webpencoder.Image{
-		Width: 1, Height: 1, RGBA: []byte{255, 255, 255, 255},
-	}, &webpencoder.LosslessOptions{Effort: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
+	white := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	white.SetNRGBA(0, 0, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+	still := encodeLosslessWebP(t, white)
 	var body bytes.Buffer
 	body.WriteString("WEBP")
 	chunk := func(name string, payload []byte) {

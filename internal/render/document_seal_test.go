@@ -6,6 +6,8 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -65,6 +67,32 @@ func TestOpaqueSealFixtureBackgroundKeyedOut(t *testing.T) {
 	b := img.Bounds()
 	if _, _, _, a := imageops.SealTransparentBackground(img).At(b.Min.X, b.Min.Y).RGBA(); a != 0 {
 		t.Fatalf("样例签章左上角背景 alpha = %d, want 0", a>>8)
+	}
+}
+
+// TestIsSealImage 回归：印章图片判断只读取图片头，PNG/JPEG 必须命中，
+// SVG 和空数据不能误判为栅格图片。
+func TestIsSealImage(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, img); err != nil {
+		t.Fatal(err)
+	}
+	if !isSealImage(pngData.Bytes()) {
+		t.Fatal("PNG 印章数据未识别为图片")
+	}
+	var jpegData bytes.Buffer
+	if err := jpeg.Encode(&jpegData, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !isSealImage(jpegData.Bytes()) {
+		t.Fatal("JPEG 印章数据未识别为图片")
+	}
+	if isSealImage([]byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)) {
+		t.Fatal("SVG 不应按栅格图片处理")
+	}
+	if isSealImage(nil) {
+		t.Fatal("空数据不应识别为图片")
 	}
 }
 
