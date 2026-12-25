@@ -7,6 +7,40 @@ import (
 	"github.com/tdewolff/test"
 )
 
+func TestParseOS2ToleratesTrailingBytes(t *testing.T) {
+	for _, tc := range []struct {
+		version uint16
+		length  int
+	}{
+		{0, 70},
+		{1, 88},
+		{4, 98},
+		{5, 102},
+	} {
+		b := make([]byte, tc.length)
+		binary.BigEndian.PutUint16(b, tc.version)
+		face := SFNT{Tables: map[string][]byte{"OS/2": b}}
+		if err := face.parseOS2(); err != nil {
+			t.Errorf("版本 %d 长度 %d 应接受尾部填充: %v", tc.version, tc.length, err)
+		}
+	}
+	for _, tc := range []struct {
+		version uint16
+		length  int
+	}{
+		{1, 85},
+		{4, 95},
+		{5, 99},
+	} {
+		b := make([]byte, tc.length)
+		binary.BigEndian.PutUint16(b, tc.version)
+		face := SFNT{Tables: map[string][]byte{"OS/2": b}}
+		if err := face.parseOS2(); err == nil {
+			t.Errorf("版本 %d 长度 %d 应拒绝截断表", tc.version, tc.length)
+		}
+	}
+}
+
 func TestHmtxReadsSignedBearingsAndRepeatedAdvance(t *testing.T) {
 	face := SFNT{
 		Hhea: &hheaTable{NumberOfHMetrics: 2},
@@ -147,6 +181,53 @@ func TestSFNTToleratesHeadTrailingBytes(t *testing.T) {
 	test.Error(t, err)
 	test.T(t, sfnt.NumGlyphs(), uint16(3528))
 	test.T(t, sfnt.Head.UnitsPerEm, uint16(2048))
+}
+
+// insertTableTrailingBytes 在指定表末尾插入 extra 个零字节，并同步修正表长度
+// 和后续表的偏移，用于构造带对齐填充的字体。
+func insertTableTrailingBytes(t *testing.T, b []byte, tag string, extra int) []byte {
+	t.Helper()
+	numTables := int(binary.BigEndian.Uint16(b[4:6]))
+	tableOffset, tableLength := -1, 0
+	for i := range numTables {
+		off := 12 + i*16
+		if string(b[off:off+4]) != tag {
+			continue
+		}
+		tableOffset = int(binary.BigEndian.Uint32(b[off+8 : off+12]))
+		tableLength = int(binary.BigEndian.Uint32(b[off+12 : off+16]))
+		binary.BigEndian.PutUint32(b[off+12:off+16], uint32(tableLength+extra))
+		break
+	}
+	if tableOffset < 0 {
+		t.Fatalf("%s table not found", tag)
+	}
+
+	insertAt := tableOffset + tableLength
+	inserted := append(append(append([]byte{}, b[:insertAt]...), make([]byte, extra)...), b[insertAt:]...)
+	for i := range numTables {
+		off := 12 + i*16
+		offset := int(binary.BigEndian.Uint32(inserted[off+8 : off+12]))
+		if offset >= insertAt {
+			binary.BigEndian.PutUint32(inserted[off+8:off+12], uint32(offset+extra))
+		}
+	}
+	return inserted
+}
+
+// TestSFNTToleratesOS2TrailingBytes checks that a font whose OS/2 table has
+// extra trailing bytes beyond the version's fixed length is not rejected as a
+// whole. Some OFD subset fonts carry 2 bytes of alignment padding, which used
+// to make the embedded font unusable and fall back to a system font with
+// different advances.
+func TestSFNTToleratesOS2TrailingBytes(t *testing.T) {
+	b, err := readFontFixture(t, "resources/DejaVuSerif.ttf")
+	test.Error(t, err)
+
+	sfnt, err := ParseSFNT(insertTableTrailingBytes(t, b, "OS/2", 2), 0)
+	test.Error(t, err)
+	test.T(t, sfnt.NumGlyphs(), uint16(3528))
+	test.T(t, sfnt.OS2.SCapHeight, int16(1493))
 }
 
 // TestSFNTToleratesUnsupportedCmapSubtable checks that a font carrying a legacy

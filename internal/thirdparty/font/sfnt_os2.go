@@ -70,10 +70,19 @@ func (sfnt *SFNT) parseOS2() error {
 	sfnt.OS2.Version = r.ReadUint16()
 	if 5 < sfnt.OS2.Version {
 		return fmt.Errorf("OS/2: bad version")
-	} else if sfnt.OS2.Version == 0 && len(b) != 68 && len(b) != 78 ||
-		sfnt.OS2.Version == 1 && len(b) != 86 ||
-		2 <= sfnt.OS2.Version && sfnt.OS2.Version <= 4 && len(b) != 96 ||
-		sfnt.OS2.Version == 5 && len(b) != 100 {
+	}
+	// 真实字体常在表尾保留对齐填充，长度可能比规范多 2~4 字节。
+	// 只校验读取所需的最小长度，忽略尾部填充，避免把可用字体判为损坏。
+	minimum := 68
+	switch {
+	case sfnt.OS2.Version == 1:
+		minimum = 86
+	case 2 <= sfnt.OS2.Version && sfnt.OS2.Version <= 4:
+		minimum = 96
+	case sfnt.OS2.Version == 5:
+		minimum = 100
+	}
+	if len(b) < minimum {
 		return fmt.Errorf("OS/2: bad table")
 	}
 	sfnt.OS2.XAvgCharWidth = r.ReadInt16()
