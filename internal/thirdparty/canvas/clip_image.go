@@ -70,6 +70,9 @@ func ClipImage(img image.Image, clip *Path) image.Image {
 	}
 	switch source := sourceImage.(type) {
 	case *image.YCbCr:
+		if clipYCbCr420(out, source, mask) {
+			return out
+		}
 		// JPEG 完全不透明，此时 RGBA 与 NRGBA 的像素相同。先用标准库按
 		// 子采样格式批量转换，再将裁剪覆盖率写入独立的透明度通道。
 		rgba := &image.RGBA{Pix: out.Pix, Stride: out.Stride, Rect: bounds}

@@ -18,11 +18,11 @@ func (darkenTarget) At(int, int) color.Color { return color.RGBA{} }
 
 func (dst darkenTarget) Set(x, y int, c color.Color) {
 	sr, sg, sb, sa := c.RGBA()
-	dr, dg, db, da := dst.Image.At(x, y).RGBA()
+	dr, dg, db, da := backdropRGBA(dst.Image, x, y)
 	blend := func(s, d uint32) uint16 {
 		return uint16((min(s*da, d*sa) + s*(0xffff-da) + d*(0xffff-sa) + 0x7fff) / 0xffff)
 	}
-	dst.Image.Set(x, y, color.RGBA64{
+	setBlendedRGBA(dst.Image, x, y, color.RGBA64{
 		R: blend(sr, dr), G: blend(sg, dg), B: blend(sb, db),
 		A: uint16(sa + da - (sa*da+0x7fff)/0xffff),
 	})

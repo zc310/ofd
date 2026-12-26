@@ -119,3 +119,23 @@ func BenchmarkClippedTextRaster(b *testing.B) {
 		})
 	}
 }
+
+// 模拟一页包含许多独立裁剪文字对象的情况，测量跨对象扫描器复用。
+func BenchmarkClippedTextManyObjects(b *testing.B) {
+	family := canvas.NewFontFamily("many-clipped-texts")
+	if err := family.LoadFont(goregular.TTF, 0, canvas.FontRegular); err != nil {
+		b.Fatal(err)
+	}
+	text := canvas.NewTextLine(family.Face(20, canvas.Black), "Clipped text", canvas.Left)
+	page := canvas.New(210, 297)
+	for i := range 40 {
+		x, y := 10+float64(i%2)*90, 285-float64(i/2)*14
+		matrix := canvas.Identity.Translate(x, y)
+		clip := canvas.Rectangle(13.13, 7.19).Translate(1.17, -2.13)
+		page.RenderClippedText(text, matrix, clip)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		rasterize(page, canvas.DPI(200), canvas.DefaultColorSpace, nil)
+	}
+}

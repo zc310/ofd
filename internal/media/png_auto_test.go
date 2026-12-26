@@ -8,6 +8,27 @@ import (
 	"testing"
 )
 
+func TestPNGTextureDistinguishesLightShadingFromFlatBackground(t *testing.T) {
+	img := image.NewRGBA(image.Rect(3, 5, 328, 102))
+	img.Rect.Max.X -= 4
+	for _, tc := range []struct {
+		base, delta byte
+		want        bool
+	}{
+		{255, 0, false}, {240, 2, true}, {240, 30, false}, {100, 2, false},
+	} {
+		for y := range img.Rect.Dy() {
+			for x := range img.Rect.Dx() {
+				i := y*img.Stride + 4*x
+				img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = tc.base, tc.base, tc.base-byte(y%2)*tc.delta, 255
+			}
+		}
+		if got := hasLightPNGTexture(img); got != tc.want {
+			t.Fatalf("底色 %d、行差 %d：底纹判断为 %t", tc.base, tc.delta, got)
+		}
+	}
+}
+
 func TestPNGRepeatedRowsRequireDominantColor(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 320, 80))
 	for y := range img.Rect.Dy() {
@@ -81,21 +102,19 @@ func TestPNGCompactPreservesSparsePagePixels(t *testing.T) {
 	requireSamePNGPixels(t, output.Bytes(), img)
 }
 
-func TestPNGCompactUsesDefaultEncoderForComplexPages(t *testing.T) {
+func TestPNGCompactPreservesComplexPagesAcrossRepeatedBands(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 320, 128))
 	for y := range img.Rect.Dy() {
 		for x := range img.Rect.Dx() {
 			img.SetRGBA(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: uint8(x ^ y), A: 255})
 		}
 	}
-	var got, want bytes.Buffer
+	for y := 16; y < 86; y++ {
+		copy(img.Pix[y*img.Stride:], img.Pix[15*img.Stride:16*img.Stride])
+	}
+	var got bytes.Buffer
 	if err := EncodePNGCompact(&got, img); err != nil {
 		t.Fatal(err)
 	}
-	if err := EncodePNG(&want, img); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got.Bytes(), want.Bytes()) {
-		t.Fatal("复杂页面应使用默认编码路径")
-	}
+	requireSamePNGPixels(t, got.Bytes(), img)
 }

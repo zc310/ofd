@@ -370,6 +370,9 @@ func (x *ImgSpanner) SpanFgColor(yi, xi0, xi1 int, ma uint32) {
 		amb := uint8(ama / mp)
 		if i1-i0 >= 64 {
 			pix := x.pix[i0:i1]
+			if tryFillSpan(pix, uint32(rmb)|uint32(gmb)<<8|uint32(bmb)<<16|uint32(amb)<<24) {
+				return
+			}
 			for i := 0; i < 16; i += 4 {
 				pix[i], pix[i+1], pix[i+2], pix[i+3] = rmb, gmb, bmb, amb
 			}
@@ -390,6 +393,9 @@ func (x *ImgSpanner) SpanFgColor(yi, xi0, xi1 int, ma uint32) {
 	gma := cg * ma
 	bma := cb * ma
 	a := (m - (ama / m)) * pa
+	if i1-i0 >= 64 {
+		i0 += blendSpanPrefix(x.pix[i0:i1], a, [4]uint32{rma, gma, bma, ama})
+	}
 	for i := i0; i < i1; i += 4 {
 		x.pix[i+0] = uint8((uint32(x.pix[i+0])*a + rma) / mp)
 		x.pix[i+1] = uint8((uint32(x.pix[i+1])*a + gma) / mp)

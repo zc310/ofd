@@ -11,6 +11,34 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
+func TestTranslucentSpanMatchesScalarIncludingTail(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 2056, 3))
+	spanner := NewImgSpanner(img)
+	want := make([]byte, len(img.Pix))
+	for _, width := range []int{15, 16, 17, 18, 19, 2049} {
+		for _, alpha := range []byte{0, 1, 127, 254, 255} {
+			fg := color.RGBA{R: alpha, G: alpha / 2, B: alpha / 3, A: alpha}
+			spanner.SetColor(fg)
+			r, g, b, a := fg.RGBA()
+			for _, mask := range []uint32{0, 1, 257, 32767, 65534, 65535} {
+				for i := range want {
+					want[i] = byte(i*71 + i/7)
+				}
+				copy(img.Pix, want)
+				inv := (m - a*mask/m) * pa
+				for i := img.Stride + 12; i < img.Stride+12+4*width; i++ {
+					c := [4]uint32{r, g, b, a}[i%4]
+					want[i] = byte((uint32(want[i])*inv + c*mask) / mp)
+				}
+				spanner.SpanFgColor(1, 3, 3+width, mask)
+				if !bytes.Equal(img.Pix, want) {
+					t.Fatalf("宽度 %d、透明度 %d、覆盖率 %d 时像素不同", width, alpha, mask)
+				}
+			}
+		}
+	}
+}
+
 func TestOpaqueSpanPreservesPixelsOutsideSpan(t *testing.T) {
 	for _, width := range []int{1, 15, 16, 17, 63, 64, 65, 1024} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {

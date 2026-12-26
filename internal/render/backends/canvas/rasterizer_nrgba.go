@@ -11,24 +11,36 @@ import (
 // 采样中心、预乘精度和舍入顺序与 x/image/draw.ApproxBiLinear.Transform 一致。
 func scaleNRGBAOver(dst *image.RGBA, src *image.NRGBA, m f64.Aff3) bool {
 	if m[1] != 0 || m[3] != 0 || src.Rect.Min != (image.Point{}) ||
-		!(m[0] >= 0.5 && m[0] <= 64 && m[4] >= 0.5 && m[4] <= 64) ||
+		!(math.Abs(m[0]) >= 0.5 && math.Abs(m[0]) <= 64 && math.Abs(m[4]) >= 0.5 && math.Abs(m[4]) <= 64) ||
 		!(math.Abs(m[2]) < 1<<30 && math.Abs(m[5]) < 1<<30) ||
 		(m[0] == 1 && m[4] == 1) {
 		return false
 	}
 	w, h := src.Rect.Dx(), src.Rect.Dy()
-	rect := image.Rect(int(math.Floor(m[2])), int(math.Floor(m[5])),
-		int(math.Floor(float64(m[0]*float64(w))+m[2]))+1,
-		int(math.Floor(float64(m[4]*float64(h))+m[5]))+1).Intersect(dst.Rect)
+	x0, y0 := int(math.Floor(m[2])), int(math.Floor(m[5]))
+	x1 := int(math.Floor(float64(m[0]*float64(w)) + m[2]))
+	y1 := int(math.Floor(float64(m[4]*float64(h)) + m[5]))
+	rect := image.Rect(min(x0, x1), min(y0, y1), max(x0, x1)+1, max(y0, y1)+1).Intersect(dst.Rect)
 	if rect.Dx() < 64 || rect.Dy() < 64 || max(rect.Dx(), rect.Dy()) > 16384 {
 		return false
 	}
 	det := m[0] * m[4]
 	xs := bilinearAxis(rect.Min.X, rect.Max.X, w, m[4]/det, -m[4]*m[2]/det)
 	ys := bilinearAxis(rect.Min.Y, rect.Max.Y, h, m[0]/det, -m[0]*m[5]/det)
-	if src.Opaque() {
+	opaque := src.Opaque()
+	if opaque && !useVectorRows() {
 		scaleOpaqueNRGBA(dst, src, rect, xs, ys)
 		return true
+	}
+	scaleRow := scaleNRGBARow
+	blendRow := blendNRGBARows
+	if useVectorRows() {
+		scaleRow, blendRow = scaleRowAVX2, blendRowAVX2
+		if opaque {
+			blendRow = blendOpaqueRowAVX2
+		}
+	} else if mostlyBinaryAlpha(src) {
+		scaleRow = scaleBinaryNRGBARow
 	}
 	rows := [2][]linearPixel{make([]linearPixel, len(xs)), make([]linearPixel, len(xs))}
 	cached := [2]int{-1, -1}
@@ -38,12 +50,13 @@ func scaleNRGBAOver(dst *image.RGBA, src *image.NRGBA, m f64.Aff3) bool {
 		}
 		for _, sy := range [2]int{y.lo, y.hi} {
 			if cached[sy&1] != sy {
-				scaleNRGBARow(rows[sy&1], src.Pix[sy*src.Stride:], xs)
+				start := sy * src.Stride
+				scaleRow(rows[sy&1], src.Pix[start:start+4*w], xs)
 				cached[sy&1] = sy
 			}
 		}
 		start := dst.PixOffset(rect.Min.X, rect.Min.Y+i)
-		blendNRGBARows(dst.Pix[start:start+4*len(xs)], rows[y.lo&1], rows[y.hi&1], y.frac)
+		blendRow(dst.Pix[start:start+4*len(xs)], rows[y.lo&1], rows[y.hi&1], y.frac)
 	}
 	return true
 }
@@ -80,7 +93,12 @@ type axisSample struct {
 
 // 与 Transform 一样平移到非负坐标后再取整，避免裁切和小数平移改变采样相位。
 func bilinearAxis(start, end, size int, scale, offset float64) []axisSample {
-	bias := int(math.Floor(float64(scale*float64(start))+offset)) - 1
+	// 镜像时，目标区间的右端（或下端）映射到最小源坐标。
+	first := start
+	if scale < 0 {
+		first = end
+	}
+	bias := int(math.Floor(float64(scale*float64(first))+offset)) - 1
 	offset -= float64(bias)
 	samples := make([]axisSample, end-start)
 	for i := range samples {
@@ -103,6 +121,23 @@ func bilinearAxis(start, end, size int, scale, offset float64) []axisSample {
 
 type linearPixel struct{ r, g, b, a float64 }
 
+// 少量采样只决定选择哪种等价的行插值实现；半透明图片避免逐像素检查极值。
+func mostlyBinaryAlpha(src *image.NRGBA) bool {
+	const side = 8
+	width, height := src.Rect.Dx(), src.Rect.Dy()
+	binary := 0
+	for y := range side {
+		row := src.Pix[(y*height/side)*src.Stride:]
+		for x := range side {
+			alpha := row[4*(x*width/side)+3]
+			if alpha == 0 || alpha == 255 {
+				binary++
+			}
+		}
+	}
+	return binary >= side*side*3/4
+}
+
 func scaleNRGBARow(row []linearPixel, src []byte, xs []axisSample) {
 	for i, x := range xs {
 		if x.lo < 0 {
@@ -111,6 +146,38 @@ func scaleNRGBARow(row []linearPixel, src []byte, xs []axisSample) {
 		p, q := src[4*x.lo:4*x.lo+4], src[4*x.hi:4*x.hi+4]
 		a, b := uint32(p[3])*257, uint32(q[3])*257
 		u, v := 1-x.frac, x.frac
+		row[i] = linearPixel{
+			float64(u*float64(uint32(p[0])*a/255)) + float64(v*float64(uint32(q[0])*b/255)),
+			float64(u*float64(uint32(p[1])*a/255)) + float64(v*float64(uint32(q[1])*b/255)),
+			float64(u*float64(uint32(p[2])*a/255)) + float64(v*float64(uint32(q[2])*b/255)),
+			float64(u*float64(a)) + float64(v*float64(b)),
+		}
+	}
+}
+
+func scaleBinaryNRGBARow(row []linearPixel, src []byte, xs []axisSample) {
+	for i, x := range xs {
+		if x.lo < 0 {
+			continue
+		}
+		p, q := src[4*x.lo:4*x.lo+4], src[4*x.hi:4*x.hi+4]
+		u, v := 1-x.frac, x.frac
+		// 裁剪图片的大部分像素通常完全不透明或完全透明；保留相同的
+		// 16 位插值顺序，只省去这些像素的透明度乘除。
+		if p[3] == 255 && q[3] == 255 {
+			row[i] = linearPixel{
+				float64(u*float64(uint32(p[0])*257)) + float64(v*float64(uint32(q[0])*257)),
+				float64(u*float64(uint32(p[1])*257)) + float64(v*float64(uint32(q[1])*257)),
+				float64(u*float64(uint32(p[2])*257)) + float64(v*float64(uint32(q[2])*257)),
+				float64(u*65535) + float64(v*65535),
+			}
+			continue
+		}
+		if p[3] == 0 && q[3] == 0 {
+			row[i] = linearPixel{}
+			continue
+		}
+		a, b := uint32(p[3])*257, uint32(q[3])*257
 		row[i] = linearPixel{
 			float64(u*float64(uint32(p[0])*a/255)) + float64(v*float64(uint32(q[0])*b/255)),
 			float64(u*float64(uint32(p[1])*a/255)) + float64(v*float64(uint32(q[1])*b/255)),

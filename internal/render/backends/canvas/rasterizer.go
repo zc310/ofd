@@ -21,6 +21,7 @@ func rasterize(c *canvas.Canvas, resolution canvas.Resolution, colorSpace canvas
 		img = &image.RGBA{}
 	}
 	width, height := bounds.Dx(), bounds.Dy()
+	var pendingClear []byte
 	// 先用容量除法判断，避免计算像素字节数时溢出；新分配仍由 NewRGBA 校验尺寸。
 	if width > cap(img.Pix)/4 || width > 0 && height > cap(img.Pix)/(4*width) {
 		*img = *image.NewRGBA(bounds)
@@ -28,15 +29,17 @@ func rasterize(c *canvas.Canvas, resolution canvas.Resolution, colorSpace canvas
 		img.Pix = img.Pix[:4*width*height]
 		img.Stride = 4 * width
 		img.Rect = bounds
-		clear(img.Pix)
+		pendingClear = img.Pix
 	}
 	base := rasterizer.FromImage(img, resolution, colorSpace)
 	renderer := &adaptiveRasterizer{
-		Rasterizer: base,
-		resolution: resolution,
-		fastImages: colorSpace == nil || isLinearColorSpace(colorSpace),
+		Rasterizer:   base,
+		resolution:   resolution,
+		fastImages:   colorSpace == nil || isLinearColorSpace(colorSpace),
+		pendingClear: pendingClear,
 	}
 	c.RenderTo(renderer)
+	renderer.clearIfNeeded() // 空白页也不能保留上一页的像素。
 	base.Close()
 	return img
 }
@@ -44,16 +47,30 @@ func rasterize(c *canvas.Canvas, resolution canvas.Resolution, colorSpace canvas
 type adaptiveRasterizer struct {
 	*rasterizer.Rasterizer
 
-	resolution canvas.Resolution
-	fastImages bool
-	pathMask   *textClipMask
+	resolution    canvas.Resolution
+	fastImages    bool
+	pendingClear  []byte
+	pathMask      *textClipMask
+	textMask      *textClipMask
+	textMaskInUse bool
+}
+
+// 复用缓冲时，首个整页不透明填充可直接覆盖旧像素。其他绘制入口
+// 必须先清空缓冲，包括可能在回调中重入绘制的裁剪和混合模式。
+func (r *adaptiveRasterizer) clearIfNeeded() {
+	if r.pendingClear != nil {
+		clear(r.pendingClear)
+		r.pendingClear = nil
+	}
 }
 
 func (r *adaptiveRasterizer) RenderPath(path *canvas.Path, style canvas.Style, matrix canvas.Matrix) {
 	style = canvasconv.MinimumStrokeStyle(style, matrix, geom.Resolution(r.resolution))
 	if r.fillOpaqueCanvas(path, style, matrix) {
+		r.pendingClear = nil
 		return
 	}
+	r.clearIfNeeded()
 	r.Rasterizer.RenderPath(path, style, matrix)
 }
 
@@ -84,18 +101,22 @@ func (r *adaptiveRasterizer) fillOpaqueCanvas(path *canvas.Path, style canvas.St
 }
 
 func (r *adaptiveRasterizer) RenderText(text *canvas.Text, matrix canvas.Matrix) {
+	r.clearIfNeeded()
 	r.Rasterizer.RenderText(text, matrix)
 }
 
 func (r *adaptiveRasterizer) RenderCanvasMultiply(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.clearIfNeeded()
 	r.WithMultiply(func() { scene.RenderViewTo(r, matrix) })
 }
 
 func (r *adaptiveRasterizer) RenderCanvasDarken(scene *canvas.Canvas, matrix canvas.Matrix) {
+	r.clearIfNeeded()
 	r.WithDarken(func() { scene.RenderViewTo(r, matrix) })
 }
 
 func (r *adaptiveRasterizer) RenderImage(img image.Image, m canvas.Matrix) {
+	r.clearIfNeeded()
 	if _, ok := img.(*cimage.DarkenImage); ok && !r.fastImages {
 		r.Rasterizer.RenderImage(img, m)
 		return
@@ -182,6 +203,8 @@ func (r *adaptiveRasterizer) renderImageFast(dst *image.RGBA, img image.Image, m
 	} else if darken {
 		target = cimage.DarkenTarget(dst)
 	} else if src, ok := img.(*image.NRGBA); ok && interp == draw.ApproxBiLinear && scaleNRGBAOver(dst, src, aff3) {
+		return
+	} else if src, ok := img.(*image.RGBA); ok && margin != 0 && interp == draw.ApproxBiLinear && transformPaddedRGBA(dst, src, aff3) {
 		return
 	}
 	interp.Transform(target, aff3, img, img.Bounds(), draw.Over, nil)

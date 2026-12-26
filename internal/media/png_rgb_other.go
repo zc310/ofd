@@ -9,6 +9,8 @@ import (
 
 func supportsFastPNG(*image.RGBA) bool { return false }
 
+func opaqueRows(*byte, int, int, int) bool { return false }
+
 func encodeOpaquePNG(io.Writer, *image.RGBA, int, bool, bool) error {
 	panic("当前平台不支持 PNG 快速编码")
 }

@@ -5,6 +5,35 @@ import (
 	"image"
 )
 
+// 浅色扫描底纹常使相邻行产生大量相近的非零残差，较深的匹配搜索
+// 有助于压缩这类页面。忽略完全相同的像素，避免白底文字页误用高压缩级别。
+func hasLightPNGTexture(img *image.RGBA) bool {
+	const side = 16
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	if w < side || h < 2*side {
+		return false
+	}
+	matches := 0
+	for y := range side {
+		offset := ((2*y + 1) * h / (2 * side)) * img.Stride
+		for x := range side {
+			i := offset + 4*((2*x+1)*w/(2*side))
+			p, q := img.Pix[i:i+3], img.Pix[i+img.Stride:i+img.Stride+3]
+			if min(p[0], p[1], p[2]) < 192 {
+				continue
+			}
+			d := byte(0)
+			for k := range 3 {
+				d = max(d, max(p[k], q[k])-min(p[k], q[k]))
+			}
+			if d > 0 && d <= 4 {
+				matches++
+			}
+		}
+	}
+	return matches >= side*side/4
+}
+
 // 大面积同色的页面也可能每行都有变化。均匀抽取 16 对相邻行，
 // 至少一半完全相同时才尝试复用，编码时仍逐行核对。
 func hasRepeatedRows(img *image.RGBA) bool {

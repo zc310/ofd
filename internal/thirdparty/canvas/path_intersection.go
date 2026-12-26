@@ -1400,7 +1400,7 @@ func (squares *toleranceSquares) Add(x float64, event *SweepPoint, refNode *Swee
 		*square = toleranceSquare{
 			X:      x,
 			Y:      y,
-			Events: []*SweepPoint{event},
+			Events: append(square.Events[:0], event),
 			Node:   refNode,
 		}
 		// 原地右移尾部，避免嵌套 append 为每个插入点额外分配、复制尾部切片。
@@ -1948,7 +1948,7 @@ func bentleyOttmann(ps, qs Paths, op pathOp, fillRule FillRule) Paths {
 		}
 	}
 	for i := range ps {
-		ps[i] = ps[i].Flatten(Tolerance)
+		ps[i] = flattenSweepPath(ps[i], Tolerance)
 	}
 	if qs != nil {
 		for i, iMax := 0, len(qs); i < iMax; i++ {
@@ -1959,7 +1959,7 @@ func bentleyOttmann(ps, qs Paths, op pathOp, fillRule FillRule) Paths {
 			}
 		}
 		for i := range qs {
-			qs[i] = qs[i].Flatten(Tolerance)
+			qs[i] = flattenSweepPath(qs[i], Tolerance)
 		}
 	}
 
@@ -2417,13 +2417,24 @@ func bentleyOttmann(ps, qs Paths, op pathOp, fillRule FillRule) Paths {
 				}
 			}
 		}
+	}
 
+	// 轮廓构建期间仍会按端点索引访问其他方格，全部完成后再归还池。
+	for _, square := range squares {
 		for _, event := range square.Events {
 			if !event.left {
 				boPointPool.Put(event.other)
 				boPointPool.Put(event)
 			}
 		}
+		// 只保留常见小交点的事件缓冲，清除缩短切片后仍可能残留的指针。
+		events := square.Events
+		if cap(events) > 8 {
+			events = nil
+		} else {
+			clear(events[:cap(events)])
+		}
+		*square = toleranceSquare{Events: events[:0]}
 		boSquarePool.Put(square)
 	}
 	return Rs

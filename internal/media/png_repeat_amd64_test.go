@@ -19,23 +19,42 @@ import (
 	"golang.org/x/sys/cpu"
 )
 
+func TestPNGAdlerAVX2MatchesStreamAtBlockBoundaries(t *testing.T) {
+	if !cpu.X86.HasAVX2 {
+		t.Skip("需要 AVX2")
+	}
+	for _, row := range [][]byte{bytes.Repeat([]byte{255}, 49153), make([]byte, 49153)} {
+		if row[0] == 0 {
+			for i := range row {
+				row[i] = byte(i*71 + i/13)
+			}
+		}
+		want := adler32.New()
+		sum := uint32(1)
+		for _, n := range []int{0, 1, 31, 32, 33, 5535, 5536, 5537, 49153} {
+			_, _ = want.Write(row[:n])
+			sum = appendAdlerAVX2(sum, row[:n])
+			if sum != want.Sum32() {
+				t.Fatalf("行长 %d，校验和 %x，期望 %x", n, sum, want.Sum32())
+			}
+		}
+	}
+}
+
 func TestPNGRepeatedAdlerMatchesStreamAcrossModulus(t *testing.T) {
 	prefix := []byte{4, 17, 255, 31}
 	for _, tc := range []struct{ size, count int }{
 		{257, 0}, {257, 1}, {257, 63}, {257, 65521}, {257, 65522}, {49153, 129},
 	} {
 		row := make([]byte, tc.size)
-		for i := range row {
-			row[i] = byte(i*71 + i/13 + 5)
-		}
+		row[0] = 2
 		want := adler32.New()
 		_, _ = want.Write(prefix)
+		before := want.Sum32()
 		for range tc.count {
 			_, _ = want.Write(row)
 		}
-		_, _ = want.Write(prefix)
-		sum := repeatedAdler(adler32.Checksum(prefix), row, tc.count)
-		if got := appendAdler(sum, prefix); got != want.Sum32() {
+		if got := repeatedAdler(before, len(row), tc.count); got != want.Sum32() {
 			t.Fatalf("行长 %d、重复 %d 次，校验和 %x，期望 %x", tc.size, tc.count, got, want.Sum32())
 		}
 	}
@@ -93,7 +112,7 @@ func TestPNGCompactRepeatedRowsPreservePixelsAcrossBlockBoundaries(t *testing.T)
 		t.Skip("当前 CPU 不支持 AVX2 和 SSSE3")
 	}
 	for _, gray := range []bool{false, true} {
-		for _, count := range []int{0, 1, 63, 64, 65, 127, 128, 129} {
+		for _, count := range []int{0, 1, 31, 32, 33, 63, 64, 65, 127, 128, 129} {
 			t.Run(fmt.Sprintf("gray=%t/repeats=%d", gray, count), func(t *testing.T) {
 				img := repeatedPNGFixture(257+count%7, count, gray)
 				var output bytes.Buffer
@@ -200,7 +219,7 @@ func inflatePNGScanlines(t *testing.T, encoded []byte) []byte {
 	return raw
 }
 
-func TestPNGCompactRepeatedRowsUsesNoneFilterAndDefaultLevel(t *testing.T) {
+func TestPNGCompactUsesUpOnlyForIdenticalRows(t *testing.T) {
 	if !cpu.X86.HasAVX2 || !cpu.X86.HasSSSE3 {
 		t.Skip("当前 CPU 不支持 AVX2 和 SSSE3")
 	}
@@ -210,17 +229,19 @@ func TestPNGCompactRepeatedRowsUsesNoneFilterAndDefaultLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := output.Bytes()
-	if len(data) < 43 || data[41] != 0x78 || data[42] != 0x9c {
-		t.Fatalf("重复行 zlib 头为 %x，期望 789c", data[41:min(43, len(data))])
-	}
 	rowBytes := 1 + img.Rect.Dx()*3
 	raw := inflatePNGScanlines(t, data)
 	if len(raw) != rowBytes*img.Rect.Dy() {
 		t.Fatalf("扫描线长度为 %d，期望 %d", len(raw), rowBytes*img.Rect.Dy())
 	}
 	for y := range img.Rect.Dy() {
-		if filter := raw[y*rowBytes]; filter != 0 {
-			t.Fatalf("第 %d 行滤波为 %d，期望 None(0)", y, filter)
+		want := byte(0)
+		width := img.Rect.Dx() * 4
+		if y > 0 && bytes.Equal(img.Pix[y*img.Stride:][:width], img.Pix[(y-1)*img.Stride:][:width]) {
+			want = 2
+		}
+		if filter := raw[y*rowBytes]; filter != want {
+			t.Fatalf("第 %d 行滤波为 %d，期望 %d", y, filter, want)
 		}
 	}
 	if err := checkRepeatedPNGImage(data, img); err != nil {

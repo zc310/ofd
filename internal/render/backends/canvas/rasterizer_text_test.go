@@ -300,3 +300,135 @@ func TestTextClipMaskReusesWholeTextOutlineBounds(t *testing.T) {
 		backend.Close()
 	}
 }
+
+// 交替绘制不同裁剪区和图元时，每个对象都应使用自己的裁剪覆盖率。
+func TestClippedTextObjectsKeepIndependentMasks(t *testing.T) {
+	family := pdfTextTestFamily(t)
+	text := canvas.NewTextLine(family.Face(22, color.RGBA{R: 100, G: 30, A: 160}), "OOO", canvas.Left)
+	resolution := canvas.DPMM(5)
+	clips := []*canvas.Path{
+		canvas.Rectangle(12.13, 9.17).Translate(1.19, -2.13),
+		canvas.Circle(5.23).Translate(6.11, 1.31),
+		canvas.Rectangle(13.19, 9.11).Translate(.29, -2.17).Append(
+			canvas.Circle(2.43).Translate(6.13, 1.19)).Settle(canvas.EvenOdd),
+	}
+	render := func(independent bool) *image.RGBA {
+		target := image.NewRGBA(image.Rect(0, 0, 300, 240))
+		backend := &adaptiveRasterizer{
+			Rasterizer: rasterizer.FromImage(target, resolution, canvas.DefaultColorSpace),
+			resolution: resolution, fastImages: true,
+		}
+		defer backend.Close()
+		var reused *textClipMask
+		for i := range 9 {
+			matrix := canvas.Identity.Translate(2.13+float64(i%3)*16, 8.19+float64(i/3)*12)
+			clip := clips[i%len(clips)]
+			if independent {
+				newRasterTextClip(backend, clip.Copy().Transform(matrix)).render(text, matrix)
+			} else {
+				backend.RenderClippedText(text, matrix, clip)
+				if backend.textMask == nil || reused != nil && backend.textMask != reused {
+					t.Fatal("独立文字对象未复用裁剪扫描器")
+				}
+				reused = backend.textMask
+			}
+			style := canvas.DefaultStyle
+			style.Fill = canvas.Paint{Color: color.RGBA{B: 120, A: 180}}
+			backend.RenderClippedPath(canvas.Circle(3).Translate(6, 1), style, matrix, clip)
+		}
+		return target
+	}
+	want, got := render(true), render(false)
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Fatal("复用扫描器改变了独立文字或路径的裁剪结果")
+	}
+}
+
+// 文字内嵌的混合场景可能再次绘制裁剪文字，不能覆盖外层仍在使用的扫描器。
+func TestClippedTextNestedBlendKeepsOuterMask(t *testing.T) {
+	family := pdfTextTestFamily(t)
+	face := family.Face(22, canvas.Black)
+	inner := canvas.New(8, 8)
+	inner.RenderClippedText(canvas.NewTextLine(face, "OO", canvas.Left), canvas.Identity.Translate(0, 3),
+		canvas.Rectangle(4.17, 7.13).Translate(.19, -1.11))
+	inline := canvas.New(8, 8)
+	inline.RenderCanvasMultiply(inner, canvas.Identity)
+	rich := canvas.NewRichText(face)
+	rich.WriteString("OO")
+	rich.WriteCanvas(inline, canvas.FontBottom)
+	rich.WriteString("OO")
+	text := rich.ToText(0, 0, canvas.Left, canvas.Top, nil)
+	matrix := canvas.Identity.Translate(2.17, 8.13)
+	clip := canvas.Rectangle(28.19, 6.13).Translate(.13, -2.17)
+	resolution := canvas.DPMM(5)
+	render := func(independent bool) *image.RGBA {
+		target := image.NewRGBA(image.Rect(0, 0, 180, 90))
+		backend := &adaptiveRasterizer{
+			Rasterizer: rasterizer.FromImage(target, resolution, canvas.DefaultColorSpace),
+			resolution: resolution, fastImages: true,
+		}
+		defer backend.Close()
+		if independent {
+			newRasterTextClip(backend, clip.Copy().Transform(matrix)).render(text, matrix)
+		} else {
+			backend.RenderClippedText(text, matrix, clip)
+		}
+		return target
+	}
+	want, got := render(true), render(false)
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Fatal("内嵌场景的文字裁剪覆盖了外层文字掩码")
+	}
+	if bytes.Equal(got.Pix, make([]byte, len(got.Pix))) {
+		t.Fatal("样例没有绘制可见文字")
+	}
+}
+
+type reentrantClipGradient struct {
+	draw  func()
+	fired bool
+}
+
+func (g *reentrantClipGradient) SetColorSpace(canvas.ColorSpace) canvas.Gradient { return g }
+
+func (g *reentrantClipGradient) At(float64, float64) color.RGBA {
+	if !g.fired {
+		g.fired = true
+		g.draw()
+	}
+	return color.RGBA{R: 128, A: 128}
+}
+
+func TestClippedTextReentryKeepsActiveScanner(t *testing.T) {
+	family := pdfTextTestFamily(t)
+	resolution := canvas.DPMM(5)
+	matrix := canvas.Identity.Translate(2.17, 8.13)
+	clip := canvas.Rectangle(11.19, 6.13).Translate(.13, -2.17)
+	nested := canvas.NewTextLine(family.Face(22, canvas.Black), "OO", canvas.Left)
+	render := func(independent bool) *image.RGBA {
+		target := image.NewRGBA(image.Rect(0, 0, 180, 90))
+		backend := &adaptiveRasterizer{
+			Rasterizer: rasterizer.FromImage(target, resolution, canvas.DefaultColorSpace),
+			resolution: resolution, fastImages: true,
+		}
+		defer backend.Close()
+		gradient := &reentrantClipGradient{}
+		gradient.draw = func() {
+			backend.RenderClippedText(nested, canvas.Identity.Translate(19.17, 8.13), clip)
+		}
+		text := canvas.NewTextLine(family.Face(22, gradient), "OOO", canvas.Left)
+		if independent {
+			newRasterTextClip(backend, clip.Copy().Transform(matrix)).render(text, matrix)
+		} else {
+			backend.RenderClippedText(text, matrix, clip)
+		}
+		if !gradient.fired {
+			t.Fatal("样例未触发文字绘制重入")
+		}
+		return target
+	}
+	want, got := render(true), render(false)
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Fatal("重入时复用扫描器改变了外层文字像素")
+	}
+}

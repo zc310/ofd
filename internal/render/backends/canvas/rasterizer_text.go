@@ -13,12 +13,21 @@ import (
 )
 
 func (r *adaptiveRasterizer) RenderClippedText(text *canvas.Text, matrix canvas.Matrix, clip *canvas.Path) {
+	r.clearIfNeeded()
 	if text == nil || text.Empty() || clip == nil || clip.Empty() {
 		return
 	}
 	clip = clip.Copy().Transform(matrix)
 	// 先按实际设备分辨率展开文字，保留普通文字的设备像素对齐。
-	newRasterTextClip(r, clip).render(text, matrix)
+	clipped := newRasterTextClip(r, clip)
+	// 复用跨对象的扫描器，逐对象重置覆盖率；路径掩码分开，重入文字则使用
+	// 独立掩码，避免内嵌对象覆盖正在使用的文字裁剪。
+	if !r.textMaskInUse {
+		r.textMaskInUse = true
+		defer func() { r.textMaskInUse = false }()
+		clipped.sharedMask = &r.textMask
+	}
+	clipped.render(text, matrix)
 }
 
 type rasterTextClip struct {

@@ -1,0 +1,59 @@
+//go:build !purego
+
+#include "textflag.h"
+
+// 最后一次写入对齐右边界，允许覆盖已填充的同色像素。
+TEXT ·fillSpan(SB), NOSPLIT, $0-28
+	MOVQ pix_base+0(FP), DI
+	MOVQ pix_len+8(FP), CX
+	LEAQ -32(DI)(CX*1), AX
+	LEAQ rgba+24(FP), DX
+	VPBROADCASTD (DX), Y0
+loop:
+	VMOVDQU Y0, (DI)
+	ADDQ $32, DI
+	CMPQ DI, AX
+	JB loop
+	VMOVDQU Y0, (AX)
+	VZEROUPPER
+	RET
+
+// 保持 uint32 乘加。令 t = (dst*a + fg) >> 8，则 t < 2^24，
+// t / 65535 的整数商恰为 (t + (t >> 16) + 1) >> 16。
+TEXT ·blendSpan(SB), NOSPLIT, $0-44
+	MOVQ pix_base+0(FP), DI
+	MOVQ pix_len+8(FP), CX
+	LEAQ a+24(FP), DX
+	VPBROADCASTD (DX), Y4
+	VBROADCASTI128 fg+28(FP), Y5
+	VPCMPEQD Y6, Y6, Y6
+	VPSRLD $24, Y6, Y7
+loop:
+	VPMOVZXBD (DI), Y0
+	VPMOVZXBD 8(DI), Y1
+	VPMULLD Y4, Y0, Y0
+	VPMULLD Y4, Y1, Y1
+	VPADDD Y5, Y0, Y0
+	VPADDD Y5, Y1, Y1
+	VPSRLD $24, Y0, Y2
+	VPSRLD $24, Y1, Y3
+	VPSRLD $8, Y0, Y0
+	VPSRLD $8, Y1, Y1
+	VPSUBD Y6, Y2, Y2
+	VPSUBD Y6, Y3, Y3
+	VPADDD Y2, Y0, Y0
+	VPADDD Y3, Y1, Y1
+	VPSRLD $16, Y0, Y0
+	VPSRLD $16, Y1, Y1
+	VPAND Y7, Y0, Y0
+	VPAND Y7, Y1, Y1
+	VPACKUSDW Y1, Y0, Y0
+	VPERMQ $0xd8, Y0, Y0
+	VEXTRACTI128 $1, Y0, X1
+	VPACKUSWB X1, X0, X0
+	VMOVDQU X0, (DI)
+	ADDQ $16, DI
+	SUBQ $16, CX
+	JNZ loop
+	VZEROUPPER
+	RET

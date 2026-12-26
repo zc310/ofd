@@ -59,6 +59,7 @@ ofd-converter input.pdf output.ofd
 ```
 
 图片输出默认使用 150 DPI 和白色背景，`--page` 使用多文档体合并后的全局页码。
+PNG 默认自动选择无损压缩策略；优先速度时可指定 `--png-compression-level 1`。
 OFD 转 PDF 默认保留 OFD 内嵌字体，不嵌入系统或注册的回退字体；可使用
 `--pdf-embed-external-fonts` 将回退字体也嵌入。默认不新增有损图片压缩。
 未嵌入的字体由阅读器在目标机器查找或替换，字形和布局可能因字体度量不同而变化。

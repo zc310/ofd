@@ -125,6 +125,25 @@ func TestClipImageYCbCrPreservesColorsAndCoverage(t *testing.T) {
 	}
 }
 
+func TestClipImage420MatchesScalarAcrossRowTails(t *testing.T) {
+	parent := image.NewYCbCr(image.Rect(0, 0, 79, 45), image.YCbCrSubsampleRatio420)
+	for i := range parent.Y {
+		parent.Y[i] = byte(i*113 + i/17)
+	}
+	for i := range parent.Cb {
+		parent.Cb[i], parent.Cr[i] = byte(i*47), byte(i*71)
+	}
+	clip := Circle(17.3).Translate(29.1, 21.7)
+	for w := 63; w <= 71; w++ {
+		src := parent.SubImage(image.Rect(2, 3, 2+w, 44))
+		got, gotOK := ClipImage(src, clip).(*image.NRGBA)
+		want, wantOK := ClipImage(genericClippedImage{src}, clip).(*image.NRGBA)
+		if !gotOK || !wantOK || !bytes.Equal(got.Pix, want.Pix) {
+			t.Fatalf("宽度 %d 的 4:2:0 子图与逐像素转换不同", w)
+		}
+	}
+}
+
 func TestClipImageNRGBAFastPathPreservesPixels(t *testing.T) {
 	parent := image.NewNRGBA(image.Rect(-5, -4, 20, 20))
 	for y := parent.Bounds().Min.Y; y < parent.Bounds().Max.Y; y++ {

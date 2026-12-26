@@ -55,6 +55,30 @@ func TestClassifyRGBAFindsEveryChannelAcrossGroupBoundaries(t *testing.T) {
 	}
 }
 
+func TestClassifyRGBAOpacityIgnoresStrideAndChecksRowTail(t *testing.T) {
+	for width := 256; width < 288; width++ {
+		img := image.NewRGBA(image.Rect(0, 0, width+7, 64))
+		img.Rect.Max.X = width
+		for y := range img.Rect.Dy() {
+			for x := range width {
+				img.Pix[y*img.Stride+4*x+3] = 255
+			}
+		}
+		img.Pix[3*img.Stride+12] = 1
+		if gray, opaque := classifyRGBA(img, true); gray || !opaque {
+			t.Fatalf("宽度 %d 将行尾填充计入了透明度", width)
+		}
+		for _, x := range []int{0, 31, 32, width - 1} {
+			i := 63*img.Stride + 4*x + 3
+			img.Pix[i] = 254
+			if _, opaque := classifyRGBA(img, true); opaque {
+				t.Fatalf("宽度 %d 漏检末行第 %d 个半透明像素", width, x)
+			}
+			img.Pix[i] = 255
+		}
+	}
+}
+
 func TestClassifyRGBAChecksChangesAfterRepeatedRows(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 320, 200))
 	for i := range img.Pix {

@@ -3,6 +3,7 @@
 package media
 
 import (
+	"bytes"
 	"image"
 	"io"
 
@@ -19,20 +20,24 @@ func supportsFastPNG(img *image.RGBA) bool {
 func packRGB(dst, src *byte, pixels int)
 
 //go:noescape
+func opaqueRows(src *byte, width, stride, height int) bool
+
+//go:noescape
 func scorePNG(cur, prev, sub, up, avg, paeth *byte, n, bpp int, scores *[5]uint64)
 
 // 灰度和 RGB 共用压缩器、行缓冲与 IDAT 分块。
-func encodeOpaquePNG(w io.Writer, img *image.RGBA, level int, gray, repeatedRows bool) error {
-	if repeatedRows && pngHasDominantColor(img) && hasRepeatedRows(img) {
-		return encodeRepeatedPNG(w, img, gray)
-	}
-	return encodeZlibPNG(w, level, func(e *pngStream) error {
-		bpp, err := e.opaqueHeader(img.Rect, gray)
-		if err != nil {
-			return err
+func encodeOpaquePNG(w io.Writer, img *image.RGBA, level int, gray, compact bool) error {
+	if compact {
+		if pngHasDominantColor(img) && hasRepeatedRows(img) {
+			return encodeRepeatedPNG(w, img, gray)
 		}
-		return e.rows(img, bpp)
-	})
+		level = compactPNGLevel
+		if hasLightPNGTexture(img) {
+			level = defaultPNGLevel
+		}
+		return encodeRawPNG(w, img, gray, level, compactRows)
+	}
+	return encodeRawPNG(w, img, gray, level, standardRows)
 }
 
 func (e *pngStream) opaqueHeader(rect image.Rectangle, gray bool) (int, error) {
@@ -42,17 +47,58 @@ func (e *pngStream) opaqueHeader(rect image.Rectangle, gray bool) (int, error) {
 	return 3, e.header(rect, 8, 2)
 }
 
-func (e *pngStream) rows(img *image.RGBA, bpp int) error {
+func (e *repeatedPNGEncoder) rows(img *image.RGBA, bpp int, mode pngRowMode) error {
 	width := img.Rect.Dx()
 	n := width * bpp
 	rows := e.prepareRows(n)
-	for y := range img.Rect.Dy() {
+	for y := 0; y < img.Rect.Dy(); {
 		src := img.Pix[y*img.Stride:][:width*4]
-		if _, err := e.zw.Write(filterRGBRow(src, width, bpp, &rows)); err != nil {
+		var row []byte
+		if mode == compactNoneRows {
+			row = rows[0][:n+1]
+			packOpaqueRow(row[1:], src, width, bpp)
+		} else {
+			row = filterRGBRow(src, width, bpp, &rows)
+		}
+		e.sum = appendAdlerAVX2(e.sum, row)
+		if _, err := e.raw.Write(row); err != nil {
+			return err
+		}
+		y++
+		start := y
+		for y < img.Rect.Dy() && bytes.Equal(src, img.Pix[y*img.Stride:][:width*4]) {
+			y++
+		}
+		if y == start {
+			continue
+		}
+		// 相同行的 Up 评分为零且平分时优先，保留原始行供下一行滤波。
+		if err := e.writeRepeats(y-start, n+1, mode != standardRows); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+//go:noescape
+func adlerBlock(p *byte, n int) (s, t uint32)
+
+// 每块最多 5536 字节（Adler-32 的 5552 字节安全上限向下对齐），
+// 即使输入全为 255，计入前缀后的部分和也不会溢出 uint32。
+func appendAdlerAVX2(sum uint32, row []byte) uint32 {
+	a, b := sum&0xffff, sum>>16
+	for len(row) >= 32 {
+		n := min(len(row)&^31, 5536)
+		s, t := adlerBlock(&row[0], n)
+		b = (b + uint32(n)*a + t) % adlerMod
+		a = (a + s) % adlerMod
+		row = row[n:]
+	}
+	for _, v := range row {
+		a += uint32(v)
+		b += a
+	}
+	return (b%adlerMod)<<16 | (a % adlerMod)
 }
 
 func (e *pngStream) prepareRows(n int) [6][]byte {
@@ -70,9 +116,8 @@ func (e *pngStream) prepareRows(n int) [6][]byte {
 	return rows
 }
 
-func filterRGBRow(src []byte, width, bpp int, rows *[6][]byte) []byte {
-	n := width * bpp
-	cur := rows[0][3:]
+// packRGB 每次写 16 字节并前进 12 字节，行尾使用 prepareRows 预留的空间。
+func packOpaqueRow(cur, src []byte, width, bpp int) {
 	if bpp == 1 {
 		for x := range width {
 			cur[x] = src[4*x]
@@ -83,6 +128,12 @@ func filterRGBRow(src []byte, width, bpp int, rows *[6][]byte) []byte {
 			copy(cur[3*x:3*x+3], src[4*x:4*x+3])
 		}
 	}
+}
+
+func filterRGBRow(src []byte, width, bpp int, rows *[6][]byte) []byte {
+	n := width * bpp
+	cur := rows[0][3:]
+	packOpaqueRow(cur, src, width, bpp)
 	var scores [5]uint64
 	scorePNG(&cur[0], &rows[5][3], &rows[1][3], &rows[2][3], &rows[3][3], &rows[4][3], n, bpp, &scores)
 	// 只在严格更小时替换，保持 wpng 的平分优先级。

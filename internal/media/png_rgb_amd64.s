@@ -2,6 +2,50 @@
 
 #include "textflag.h"
 
+// 每行至少 128 字节。将所有像素按位与，最后只检查 alpha；
+// 末组从行尾倒推，允许和前一组重叠，不读取步长中的填充字节。
+TEXT ·opaqueRows(SB), NOSPLIT, $0-33
+	MOVQ src+0(FP), SI
+	MOVQ width+8(FP), DX
+	SUBQ $128, DX
+	MOVQ stride+16(FP), BX
+	MOVQ height+24(FP), CX
+	VPCMPEQD Y4, Y4, Y4
+	VPSLLD $24, Y4, Y4
+row:
+	VPCMPEQD Y0, Y0, Y0
+	VMOVDQA Y0, Y1
+	VMOVDQA Y0, Y2
+	VMOVDQA Y0, Y3
+	XORQ AX, AX
+block:
+	VPAND (SI)(AX*1), Y0, Y0
+	VPAND 32(SI)(AX*1), Y1, Y1
+	VPAND 64(SI)(AX*1), Y2, Y2
+	VPAND 96(SI)(AX*1), Y3, Y3
+	CMPQ AX, DX
+	JE check
+	ADDQ $128, AX
+	CMPQ AX, DX
+	CMOVQHI DX, AX
+	JMP block
+check:
+	VPAND Y1, Y0, Y0
+	VPAND Y3, Y2, Y2
+	VPAND Y2, Y0, Y0
+	VPTEST Y4, Y0
+	JNC transparent
+	ADDQ BX, SI
+	DECQ CX
+	JNZ row
+	MOVB $1, ret+32(FP)
+	VZEROUPPER
+	RET
+transparent:
+	MOVB $0, ret+32(FP)
+	VZEROUPPER
+	RET
+
 DATA rgbMask<>+0(SB)/8, $0x0908060504020100
 DATA rgbMask<>+8(SB)/8, $0xffffffff0e0d0c0a
 GLOBL rgbMask<>(SB), RODATA|NOPTR, $16

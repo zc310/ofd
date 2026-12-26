@@ -9,6 +9,7 @@ import (
 // RenderClippedPath 按 GB/T 33190—2016 §8.4、§9.2 保留原填充规则，
 // 直接扫描曲线并乘裁剪覆盖率，避免先整理 EvenOdd 轮廓再求几何交集。
 func (r *adaptiveRasterizer) RenderClippedPath(path *canvas.Path, style canvas.Style, matrix canvas.Matrix, clip *canvas.Path) {
+	r.clearIfNeeded()
 	if path == nil || path.Empty() || clip == nil || clip.Empty() || canvas.Equal(matrix.Det(), 0) {
 		return
 	}

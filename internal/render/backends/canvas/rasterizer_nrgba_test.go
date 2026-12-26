@@ -30,6 +30,82 @@ func TestScaleNRGBAOverMatchesApproxBiLinear(t *testing.T) {
 	checkScaleNRGBA(t, src)
 }
 
+func TestScaleNRGBAOverMatchesApproxBiLinearMixedAlpha(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 137, 121))
+	alphas := [...]uint8{0, 1, 127, 254, 255}
+	for y := range src.Rect.Dy() {
+		for x := range src.Rect.Dx() {
+			i := src.PixOffset(x, y)
+			src.Pix[i], src.Pix[i+1], src.Pix[i+2] = byte(x*73), byte(y*37), byte(x+y)
+			src.Pix[i+3] = alphas[(x/9+y/7)%len(alphas)]
+		}
+	}
+	checkScaleNRGBA(t, src)
+}
+
+func TestScaleNRGBAOverMostlyBinaryAlphaKeepsTranslucentEdges(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 137, 121))
+	alphas := [...]uint8{1, 127, 254}
+	for y := range src.Rect.Dy() {
+		for x := range src.Rect.Dx() {
+			i := src.PixOffset(x, y)
+			src.Pix[i], src.Pix[i+1], src.Pix[i+2] = byte(x*73), byte(y*37), byte(x+y)
+			switch {
+			case (x+y)%13 == 0:
+				src.Pix[i+3] = alphas[(x+y)%len(alphas)]
+			case x < 20:
+				src.Pix[i+3] = 0
+			default:
+				src.Pix[i+3] = 255
+			}
+		}
+	}
+	if !mostlyBinaryAlpha(src) {
+		t.Fatal("样例未进入极值透明度快路径")
+	}
+	checkScaleNRGBA(t, src)
+}
+
+func BenchmarkScaleNRGBAOverClippedImage(b *testing.B) {
+	src := image.NewNRGBA(image.Rect(0, 0, 1024, 1024))
+	for y := range src.Rect.Dy() {
+		for x := range src.Rect.Dx() {
+			i := src.PixOffset(x, y)
+			src.Pix[i], src.Pix[i+1], src.Pix[i+2] = byte(x*73), byte(y*37), byte(x+y)
+			if x >= 32 && x < 992 && y >= 32 && y < 992 {
+				src.Pix[i+3] = 255
+			}
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, 1500, 1500))
+	matrix := f64.Aff3{1.4, 0, 5.3, 0, 1.4, 6.7}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !scaleNRGBAOver(dst, src, matrix) {
+			b.Fatal("缩放未命中快路径")
+		}
+	}
+}
+
+func BenchmarkScaleNRGBAOverTranslucentImage(b *testing.B) {
+	src := image.NewNRGBA(image.Rect(0, 0, 1024, 1024))
+	for y := range src.Rect.Dy() {
+		for x := range src.Rect.Dx() {
+			i := src.PixOffset(x, y)
+			src.Pix[i], src.Pix[i+1], src.Pix[i+2] = byte(x*73), byte(y*37), byte(x+y)
+			src.Pix[i+3] = byte(1 + (x*37+y*53)%254)
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, 1500, 1500))
+	matrix := f64.Aff3{1.4, 0, 5.3, 0, 1.4, 6.7}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !scaleNRGBAOver(dst, src, matrix) {
+			b.Fatal("缩放未命中快路径")
+		}
+	}
+}
+
 func TestBlendNRGBARowsOpaqueAndTranslucent(t *testing.T) {
 	top := []linearPixel{
 		{12345.5, 32100.2, 500.1, 65535},
@@ -71,6 +147,9 @@ func checkScaleNRGBA(t *testing.T, src *image.NRGBA) {
 		{0.618, 0, 3.75, 0, 0.628, -0.5},
 		{0.5, 0, 20.25, 0, 0.75, 15.75},
 		{1.3885, 0, -3.1, 0, 1.3886, -2.7},
+		{-1.3885, 0, 185.75, 0, 1.3886, -2.7},
+		{1.25, 0, 10.5, 0, -1.5, 175.25},
+		{-2, 0, 253.5, 0, -1, 125.5},
 		{2, 0, 21.5, 0, 3, 10.5},
 		{0.91, 0, 12.25, 0, 0.99, 17.75},
 		{1.1, 0, 33.25, 0, 1.9, 47.15},

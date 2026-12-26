@@ -31,6 +31,10 @@ func TestOpaqueRGBMatchesDefaultPNGAcrossRowTails(t *testing.T) {
 		for i := 0; i < 2*img.Stride; i += 4 {
 			clear(img.Pix[i : i+3])
 		}
+		// 保留各行不同的填充字节，检查非零重复行及其后首个不同的行。
+		for y := 10; y < 68; y++ {
+			copy(img.Pix[y*img.Stride:], img.Pix[9*img.Stride:9*img.Stride+4*width])
+		}
 		var want, got bytes.Buffer
 		if err := (&wpng.Encoder{}).Encode(&want, img); err != nil {
 			t.Fatal(err)

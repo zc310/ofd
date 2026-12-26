@@ -36,13 +36,13 @@ func EncodePNGLevel(w io.Writer, img image.Image, level int) error {
 }
 
 // EncodePNGCompact 为默认压缩路径选择紧凑无损编码：按需使用索引色和重复行复用，
-// 压缩级别保持编码器默认值。重复行复用仅在 amd64 AVX2/SSSE3 快速路径支持的
+// 按行内容选择压缩级别。重复行复用仅在 amd64 AVX2/SSSE3 快速路径支持的
 // 尺寸范围内启用，其他情况使用通用编码路径。
 func EncodePNGCompact(w io.Writer, img image.Image) error {
 	return encodePNG(w, img, wpng.DefaultCompression, true)
 }
 
-func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel, repeatedRows bool) error {
+func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel, compact bool) error {
 	if rgba, ok := img.(*image.RGBA); ok && level >= 0 && level <= 9 {
 		// 级别 1 优先速度，不额外扫描少色页面。
 		if level != 1 {
@@ -55,7 +55,7 @@ func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel, repeat
 		fast := supportsFastPNG(rgba)
 		gray, opaque := classifyRGBA(rgba, fast)
 		if fast && opaque {
-			return encodeOpaquePNG(w, rgba, int(level), gray, repeatedRows)
+			return encodeOpaquePNG(w, rgba, int(level), gray, compact)
 		}
 		if gray {
 			img = extractGray(rgba)

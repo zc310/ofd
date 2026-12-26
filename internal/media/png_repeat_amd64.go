@@ -5,7 +5,6 @@ package media
 import (
 	"bytes"
 	"encoding/binary"
-	"hash/adler32"
 	"image"
 	"io"
 	"sync"
@@ -13,23 +12,37 @@ import (
 	"github.com/klauspost/compress/flate"
 )
 
-const repeatedBlockRows = 64
+const (
+	repeatedBlockRows = 32
+	compactPNGLevel   = 4
+)
+
+type pngRowMode uint8
+
+const (
+	standardRows pngRowMode = iota
+	compactRows
+	compactNoneRows
+)
 
 type repeatedPNGEncoder struct {
 	pngStream
 
-	raw        *flate.Writer
-	sum        uint32
-	rowBytes   int
-	row        []byte
-	template   []byte
-	compressed []byte
+	raw           *flate.Writer
+	sum           uint32
+	up            []byte
+	blockRowBytes int
+	compressed    []byte
 }
 
 var repeatedPNGEncoders sync.Pool //nolint:gochecknoglobals // 每次编码独占一个压缩器和行缓冲。
 
-// encodeRepeatedPNG 对不透明页面使用 None 行滤波，并对相同相邻行直接复用 DEFLATE 块。
+// encodeRepeatedPNG 对大面积同色页面使用 None 滤波，重复行使用 Up。
 func encodeRepeatedPNG(w io.Writer, img *image.RGBA, gray bool) error {
+	return encodeRawPNG(w, img, gray, compactPNGLevel, compactNoneRows)
+}
+
+func encodeRawPNG(w io.Writer, img *image.RGBA, gray bool, level int, mode pngRowMode) error {
 	e, _ := repeatedPNGEncoders.Get().(*repeatedPNGEncoder)
 	if e == nil {
 		e = new(repeatedPNGEncoder)
@@ -44,21 +57,25 @@ func encodeRepeatedPNG(w io.Writer, img *image.RGBA, gray bool) error {
 	if err != nil {
 		return err
 	}
-	// RFC 1950：32 KiB 窗口、DEFLATE 和默认压缩级别标记。
-	if _, err := e.buf.Write([]byte{0x78, 0x9c}); err != nil {
+	if level == 0 {
+		level = defaultPNGLevel
+	}
+	// RFC 1950：32 KiB 窗口，FLEVEL 和 FCHECK 与 zlib.Writer 一致。
+	flags := [...]byte{1: 0x01, 2: 0x5e, 3: 0x5e, 4: 0x5e, 5: 0x5e, 6: 0x9c, 7: 0xda, 8: 0xda, 9: 0xda}
+	if _, err := e.buf.Write([]byte{0x78, flags[level]}); err != nil {
 		return err
 	}
-	if e.raw == nil {
-		var err error
-		e.raw, err = flate.NewWriter(e.buf, defaultPNGLevel)
+	if e.raw == nil || e.level != level {
+		e.raw, err = flate.NewWriter(e.buf, level)
 		if err != nil {
 			return err
 		}
+		e.level = level
 	} else {
 		e.raw.Reset(e.buf)
 	}
 	e.sum = 1
-	if err := e.rowsWithRepeats(img, bpp); err != nil {
+	if err := e.rows(img, bpp, mode); err != nil {
 		return err
 	}
 	if err := e.raw.Close(); err != nil {
@@ -74,132 +91,60 @@ func encodeRepeatedPNG(w io.Writer, img *image.RGBA, gray bool) error {
 
 const adlerMod = 65521
 
-// repeatedAdler 计算连续拼接 count 份相同行后的 Adler-32。
-// 设单行字节和 S、按位置加权的部分和 T，连续 count 行时 B 增加
-// count*(size*A+T) + size*S*count*(count-1)/2，可按等差数列一次求和。
-func repeatedAdler(sum uint32, row []byte, count int) uint32 {
+// 重复行使用 Up 滤波，只有首字节 2 非零。第 i 行使 B 增加
+// rowBytes*(A+2*i)，对所有重复行一次求和。
+func repeatedAdler(sum uint32, rowBytes, count int) uint32 {
 	a, b := uint64(sum&0xffff), uint64(sum>>16)
-	size := uint64(len(row)) % adlerMod
-	part := adler32.Checksum(row)
-	s := (uint64(part&0xffff) + adlerMod - 1) % adlerMod
-	t := (uint64(part>>16) + adlerMod - size) % adlerMod
 	k := uint64(count) % adlerMod
-	tri := k * ((uint64(count) + adlerMod - 1) % adlerMod) % adlerMod * ((adlerMod + 1) / 2) % adlerMod
-	b = (b + k*((size*a+t)%adlerMod) + (size*s%adlerMod)*tri) % adlerMod
-	a = (a + k*s) % adlerMod
+	b = (b + uint64(rowBytes)*k*(a+k+1)) % adlerMod
+	a = (a + 2*k) % adlerMod
 	return uint32(b)<<16 | uint32(a)
 }
 
-// 单行校验和从 A=1 开始，拼接时补上前缀对每个字节的贡献。
-func appendAdler(sum uint32, row []byte) uint32 {
-	part := adler32.Checksum(row)
-	offset := (sum&0xffff + adlerMod - 1) % adlerMod
-	a := (offset + part&0xffff) % adlerMod
-	b := (uint64(sum>>16) + uint64(part>>16) + uint64(offset)*uint64(len(row))) % adlerMod
-	return uint32(b)<<16 | a
-}
-
-func (e *repeatedPNGEncoder) prepareRawRow(n int) []byte {
-	// packRGB 每次写 16 字节并前进 12 字节，尾部预留 4 字节余量。
-	if cap(e.row) < n+5 {
-		e.row = make([]byte, n+5)
-	} else {
-		e.row = e.row[:n+5]
+func (e *repeatedPNGEncoder) writeRepeats(count, rowBytes int, compact bool) error {
+	if cap(e.up) < rowBytes {
+		e.up = make([]byte, rowBytes)
+		e.up[0] = 2
 	}
-	row := e.row[:n+1]
-	row[0] = 0 // None 滤波：保留同色背景的连续字节与长匹配。
-	return row
-}
-
-func packOpaqueRow(row, src []byte, width, bpp int) {
-	if bpp == 1 {
-		for x := range width {
-			row[1+x] = src[4*x]
-		}
-		return
-	}
-	packRGB(&row[1], &src[0], width&^3)
-	for x := width &^ 3; x < width; x++ {
-		copy(row[1+3*x:1+3*x+3], src[4*x:4*x+3])
-	}
-}
-
-func (e *repeatedPNGEncoder) prepareRepeatedRow(row []byte) {
-	if e.rowBytes == len(row) && bytes.Equal(e.template, row) {
-		return
-	}
-	if cap(e.template) < len(row) {
-		e.template = make([]byte, len(row))
-	} else {
-		e.template = e.template[:len(row)]
-	}
-	copy(e.template, row)
-	e.compressed = e.compressed[:0]
-	e.rowBytes = len(row)
-}
-
-func (e *repeatedPNGEncoder) writeRepeats(count int, row []byte) error {
-	if count == 0 {
-		return nil
-	}
-	e.prepareRepeatedRow(row)
-	e.sum = repeatedAdler(e.sum, row, count)
-	blocks := count / repeatedBlockRows
-	if blocks > 0 {
+	up := e.up[:rowBytes]
+	e.sum = repeatedAdler(e.sum, len(up), count)
+	if compact && count >= repeatedBlockRows {
 		if err := e.raw.Flush(); err != nil {
 			return err
 		}
-		if len(e.compressed) == 0 {
+		// 每个 Up 块仅依赖行字节数，与颜色和上一行内容无关。
+		// 用更高压缩级别生成一次，后续页面只保留一个已压缩的块。
+		if e.blockRowBytes != len(up) {
 			var buffer bytes.Buffer
-			e.raw.Reset(&buffer)
+			blockWriter, err := flate.NewWriter(&buffer, 7)
+			if err != nil {
+				return err
+			}
 			for range repeatedBlockRows {
-				if _, err := e.raw.Write(e.template); err != nil {
+				if _, err := blockWriter.Write(up); err != nil {
 					return err
 				}
 			}
 			// Flush 写出非终止块并对齐字节；不能 Close，否则会结束整个流。
-			if err := e.raw.Flush(); err != nil {
+			if err := blockWriter.Flush(); err != nil {
 				return err
 			}
 			e.compressed = append(e.compressed[:0], buffer.Bytes()...)
+			e.blockRowBytes = len(up)
 		}
-		for range blocks {
+		for range count / repeatedBlockRows {
 			if _, err := e.buf.Write(e.compressed); err != nil {
 				return err
 			}
 		}
 		// 模板是独立压缩的；后续数据也必须清空字典，避免引用不一致。
 		e.raw.Reset(e.buf)
+		count %= repeatedBlockRows
 	}
-	for range count % repeatedBlockRows {
-		if _, err := e.raw.Write(e.template); err != nil {
+	for range count {
+		if _, err := e.raw.Write(up); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (e *repeatedPNGEncoder) rowsWithRepeats(img *image.RGBA, bpp int) error {
-	width := img.Rect.Dx()
-	row := e.prepareRawRow(width * bpp)
-	var previous []byte
-	repeats := 0
-	for y := range img.Rect.Dy() {
-		src := img.Pix[y*img.Stride:][:width*4]
-		if previous != nil && bytes.Equal(previous, src) {
-			repeats++
-			continue
-		}
-		if err := e.writeRepeats(repeats, row); err != nil {
-			return err
-		}
-		repeats = 0
-		previous = src
-		packOpaqueRow(row, src, width, bpp)
-		e.sum = appendAdler(e.sum, row)
-		if _, err := e.raw.Write(row); err != nil {
-			return err
-		}
-	}
-	return e.writeRepeats(repeats, row)
 }

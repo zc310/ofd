@@ -48,6 +48,11 @@ const alphaMask = 0xff000000ff000000
 
 func opaqueFrom(img *image.RGBA, x, y int) bool {
 	width := img.Rect.Dx()
+	if supportsFastPNG(img) && img.Stride >= width*4 && len(img.Pix) >= width*4 &&
+		img.Rect.Dy()-1 <= (len(img.Pix)-width*4)/img.Stride {
+		// 首行已检查的前缀同样不透明，整行扫描可统一处理行尾与子图步长。
+		return opaqueRows(&img.Pix[y*img.Stride], width*4, img.Stride, img.Rect.Dy()-y)
+	}
 	var previous []byte
 	for ; y < img.Rect.Dy(); y++ {
 		row := img.Pix[y*img.Stride:][:width*4]
