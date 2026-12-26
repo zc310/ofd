@@ -13,12 +13,12 @@ require (
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
 	github.com/chromedp/cdproto v0.162.7
-	github.com/chromedp/chromedp v0.24.9
+	github.com/chromedp/chromedp v0.25.0
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v1.0.0-beta.16
 	github.com/emmansun/gmsm v0.45.7
-	github.com/go-pdfkit/reader v0.23.0
+	github.com/go-pdfkit/reader v0.24.1
 	github.com/go-text/typesetting v0.3.6-0.20261212171048-72a3276dd134
 	github.com/goccy/go-json v0.12.0
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
