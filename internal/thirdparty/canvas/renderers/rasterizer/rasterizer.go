@@ -104,6 +104,39 @@ func (r *Rasterizer) Resolution() canvas.Resolution {
 	return r.resolution
 }
 
+// closedFillPath 返回填充用的路径：填充隐式闭合每个子路径。
+// 已闭合时直接复用只读输入，避免修改共享几何或额外分配副本。
+func closedFillPath(path *canvas.Path) *canvas.Path {
+	if path == nil || path.Empty() {
+		return path
+	}
+	if !path.HasSubpaths() {
+		if path.Closed() {
+			return path
+		}
+		closed := path.Copy()
+		closed.Close()
+		return closed
+	}
+	parts := path.Split()
+	closed := true
+	for _, part := range parts {
+		if !part.Closed() {
+			closed = false
+			break
+		}
+	}
+	if closed {
+		return path
+	}
+	var result *canvas.Path
+	for _, part := range parts {
+		result = result.Append(part.Copy())
+		result.Close()
+	}
+	return result
+}
+
 // RenderPath renders a path to the canvas using a style and a transformation matrix.
 func (r *Rasterizer) RenderPath(path *canvas.Path, style canvas.Style, m canvas.Matrix) {
 	var fill, stroke *canvas.Path
@@ -115,6 +148,7 @@ func (r *Rasterizer) RenderPath(path *canvas.Path, style canvas.Style, m canvas.
 			fill = path.Copy().Transform(m)
 			fillMatrix = canvas.Identity
 		}
+		fill = closedFillPath(fill)
 	}
 	if style.HasStroke() {
 		tolerance := canvas.PixelTolerance / r.resolution.DPMM()

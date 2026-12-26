@@ -375,6 +375,13 @@ func TestGioMatchesCPUForFillsGradientsAndClippedImages(t *testing.T) {
 			style.Fill = canvas.Paint{Gradient: g}
 			c.RenderPath(canvas.Rectangle(30, 30), style, canvas.Identity.Translate(5, 5))
 		}, []image.Point{image.Pt(80, 80), image.Pt(106, 80), image.Pt(118, 80), image.Pt(138, 80)}},
+		{"开放路径径向渐变裁剪", func(c *canvas.Canvas) {
+			g := grad.ToRadial(canvas.Point{X: 15, Y: 15}, 0, canvas.Point{X: 15, Y: 15}, 12)
+			style := canvas.DefaultStyle
+			style.Fill = canvas.Paint{Gradient: g}
+			open := canvas.MustParseSVGPath("M10 10 L25 10 L25 25 L10 25")
+			c.RenderClippedPath(open, style, canvas.Identity, canvas.Rectangle(15, 15).Translate(10, 10))
+		}, []image.Point{image.Pt(60, 100), image.Pt(64, 100), image.Pt(68, 100)}},
 		{"自定义渐变描边回退", func(c *canvas.Canvas) {
 			style := canvas.DefaultStyle
 			style.Fill = canvas.Paint{}
