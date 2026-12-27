@@ -16,10 +16,10 @@ require (
 	github.com/chromedp/chromedp v0.25.0
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/egoist/mygo v1.0.0-beta.17
 	github.com/emmansun/gmsm v0.45.7
 	github.com/go-pdfkit/reader v0.24.1
-	github.com/go-text/typesetting v0.3.6-0.20261212171048-72a3276dd134
+	github.com/go-text/typesetting v0.3.6-0.20261226135024-3ff6526bb861
 	github.com/goccy/go-json v0.12.0
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
 	github.com/hack-pad/go-indexeddb v0.3.2
