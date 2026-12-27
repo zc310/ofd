@@ -9,6 +9,11 @@
 
 ## 已发布
 
+### v0.3.2
+
+- **移除实验性 Wails 阅读器**：不再提供 `ofd-viewer-wails` 及其构建目标和发行包；
+  原先使用该阅读器的用户可改用 Gio 版 `ofd-viewer`，界面和功能可能不同。
+
 ### v0.3.1
 
 - **OFD 转 PDF 日期语义调整**：`converter.PDF`、`reader.RenderPDF` 和相应 CLI
