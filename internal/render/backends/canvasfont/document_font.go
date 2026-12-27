@@ -74,11 +74,13 @@ const defaultFallbackKey = ""
 // 路径未命中后再核对内容、字体面及样式，合并不同目录中的同内容副本。
 // size 与 mtime 用于失效检查，不能仅凭名称或文件长度合并解析结果。
 type systemFontKey struct {
-	path  string
-	size  int64
-	mtime int64
-	face  int
-	style drawing.FontStyle
+	metricsOnly bool
+	sealText    string
+	path        string
+	size        int64
+	mtime       int64
+	face        int
+	style       drawing.FontStyle
 }
 
 // fontHolders 登记正在使用某个共享字体族的字体引擎实例，用于引用计数淘汰。
@@ -123,6 +125,7 @@ type Fonts struct {
 	*parser.Document
 
 	Fonts            map[spec.StRefID]*canvas.FontFamily
+	pdfMetrics       map[spec.StRefID]*canvas.FontFamily
 	fallbacks        map[string]*canvas.FontFamily
 	fallbackFaces    []fallbackFace
 	fallbackByFont   map[spec.StRefID]string
@@ -498,6 +501,7 @@ func (p *Fonts) Close() {
 		return
 	}
 	p.closed.Store(true)
+	p.pdfMetrics = nil
 	p.referenceMu.Lock()
 	clear(p.references[:])
 	p.referenceMu.Unlock()

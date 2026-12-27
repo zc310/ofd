@@ -99,7 +99,8 @@ func pdfDocumentsSerial(documents []*render.Document, output io.Writer, conv *Co
 	pages = pages[pageStart:pageEnd]
 
 	writer := &outputErrorRecorder{output: output}
-	pdfDoc, err := render.NewPDFDocument(writer, pdfRenderOptions(conv, pages))
+	options := pdfRenderOptions(conv, pages)
+	pdfDoc, err := render.NewPDFDocument(writer, options)
 	if err != nil {
 		return err
 	}
@@ -113,7 +114,7 @@ func pdfDocumentsSerial(documents []*render.Document, output io.Writer, conv *Co
 		if err := conv.checkCancelled(); err != nil {
 			return err
 		}
-		surface, err := page.document.Page(page.page)
+		surface, err := page.document.PDFPage(page.page, options)
 		if err != nil {
 			return fmt.Errorf("处理第%d页失败: %w", page.pageNumber, err)
 		}
@@ -184,7 +185,8 @@ func pdfDocumentsWithWorkersConv(documents []*render.Document, output io.Writer,
 
 	pages := collectSelectedPages(documents, pageStart, pageEnd)
 	writer := &outputErrorRecorder{output: output}
-	pdfDoc, err := render.NewPDFDocument(writer, pdfRenderOptions(conv, pages))
+	options := pdfRenderOptions(conv, pages)
+	pdfDoc, err := render.NewPDFDocument(writer, options)
 	if err != nil {
 		return err
 	}
@@ -215,7 +217,7 @@ func pdfDocumentsWithWorkersConv(documents []*render.Document, output io.Writer,
 					job.finished.Done()
 					continue
 				}
-				job.surface, job.err = job.page.document.Page(job.page.page)
+				job.surface, job.err = job.page.document.PDFPage(job.page.page, options)
 				job.finished.Done()
 			}
 		}()

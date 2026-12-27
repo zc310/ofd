@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"golang.org/x/image/font/gofont/gobold"
@@ -22,6 +23,61 @@ func TestSharedFontAliasesKeepIndependentStylesAndFilePriority(t *testing.T) {
 	} {
 		if got, ok := fonts.Match(name, Bold); !ok || got.Filename != want {
 			t.Errorf("%s 请求粗体得到 %q，期望 %q", name, got.Filename, want)
+		}
+	}
+}
+
+func TestFirstFontLookupMatchesFullIndexAndKeepsScanOrder(t *testing.T) {
+	dir := t.TempDir()
+	index := filepath.Join(t.TempDir(), "fonts.gob")
+	for file, data := range map[string][]byte{"a.ttf": goregular.TTF, "b.ttf": gobold.TTF, "c.ttf": goregular.TTF} {
+		if err := os.WriteFile(filepath.Join(dir, file), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs := []string{dir}
+	all, err := cachedSystemFonts(dirs, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Go", "GO", "Go-Bold", "未安装", "serif", "Missing, Go"} {
+		first, err := cachedLookup(dirs, index, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "未安装" && (len(first.Fonts) != 0 || first.lookup == nil) {
+			t.Fatal("首次查询不应建立无关字体的索引")
+		}
+		for _, query := range []string{name, "Go", "Go-Bold", "Go Regular", "Missing, Go", name} {
+			for _, style := range []Style{Regular, Bold} {
+				got, ok := first.Match(query, style)
+				want, found := all.Match(query, style)
+				if ok != found || !reflect.DeepEqual(got, want) {
+					t.Fatalf("首次 %q，查询 %q 样式 %v：得到 %+v，期望 %+v", name, query, style, got, want)
+				}
+			}
+		}
+	}
+}
+
+func TestAdditionalLookupReusesNamesAndBoundsMisses(t *testing.T) {
+	lookup := additionalFontLookup([]FontMetadata{
+		{Family: "KaiTi", Aliases: []string{"楷体"}, Style: Regular, Filename: "kai.ttf"},
+		{Family: "SimSun", Aliases: []string{"宋体"}, Style: Regular, Filename: "song.ttf"},
+	})
+	first := lookup("楷体")
+	if first != lookup("楷体") || first.Fonts["宋体"] != nil || first.Fonts["楷体"][Regular] == nil {
+		t.Fatal("应只构建并复用所查字体的索引")
+	}
+	lookup("missing1")
+	lookup("missing2")
+	all := lookup("missing3")
+	if all != lookup("宋体") || all.Fonts["宋体"][Regular] == nil || all.Fonts["楷体"][Regular] == nil {
+		t.Fatal("多次未命中后应复用完整索引")
+	}
+	for _, name := range []string{"Courier New", "楷体", "İTest", "Kelvin", "Σσς"} {
+		if !matchesLowerName(name, strings.ToLower(name)) || matchesLowerName(name, strings.ToLower(name)+"x") {
+			t.Fatalf("别名 %q 与完整索引的小写规则不一致", name)
 		}
 	}
 }

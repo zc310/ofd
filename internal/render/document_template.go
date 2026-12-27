@@ -139,9 +139,10 @@ type templateSurfaceDrawer interface {
 }
 
 type templateSceneKey struct {
-	content    *models.PageContent
-	box        spec.StBox
-	generation uint64
+	content      *models.PageContent
+	box          spec.StBox
+	generation   uint64
+	pdfReference bool
 }
 
 type templateScene struct {
@@ -173,7 +174,11 @@ func (p *Document) drawCachedTemplate(ctx DrawContext, content *models.PageConte
 		p.templateScenesMu.Unlock()
 		return false
 	}
-	key := templateSceneKey{content: content, box: pb, generation: fonts.CacheGeneration()}
+	// 非嵌入 PDF 模板可能只持有字体度量，不得用于 SVG、栅格或嵌入字体的 PDF。
+	key := templateSceneKey{
+		content: content, box: pb, generation: fonts.CacheGeneration(),
+		pdfReference: budget.pdfTextContext != nil && budget.pdfTextContext == ctx,
+	}
 	if p.templateScenes == nil || p.templateGeneration != key.generation {
 		// 旧版本模板不会再次命中，却会通过文字对象保留整份旧字体。
 		// 仅保留当前字体版本；已返回给绘制方的表面仍由绘制方持有。
@@ -202,6 +207,10 @@ func (p *Document) drawCachedTemplate(ctx DrawContext, content *models.PageConte
 			built := &templateScene{}
 			built.usage.reset()
 			built.surface = factory(pb.Width, pb.Height, func(ctx DrawContext) {
+				if key.pdfReference {
+					built.usage.enablePDFReferenceText(ctx)
+					defer func() { built.usage.pdfTextContext = nil }()
+				}
 				p.drawLayersWithBudget(ctx, content.Content.Layer, pb, &built.usage)
 			})
 			p.templateScenesMu.Lock()

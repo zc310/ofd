@@ -102,7 +102,22 @@ func (p *Document) textWithBudget(ctx DrawContext, object spec.TextObject, dp *s
 		budget.diagnose("font_unavailable", "未注册字体引擎", spec.StID(object.Font))
 		return
 	}
-	fontFamily, err := p.fonts.LoadFont(object.Font)
+	var fontFamily FontFamily
+	var err error
+	if budget != nil && budget.sealOwner == p && budget.sealFont != nil {
+		fontFamily = budget.sealFont(object)
+	}
+	if budget != nil && budget.pdfTextContext != nil && budget.pdfTextContext == ctx &&
+		!object.Stroke && !patternFill && !isShadingColor(textFillColor(object, dp)) {
+		if loader, ok := p.fonts.(interface {
+			PDFReferenceFont(object spec.TextObject) FontFamily
+		}); ok {
+			fontFamily = loader.PDFReferenceFont(object)
+		}
+	}
+	if fontFamily == nil {
+		fontFamily, err = p.fonts.LoadFont(object.Font)
+	}
 	if err != nil || fontFamily == nil {
 		message := "字体不可用"
 		if err != nil {

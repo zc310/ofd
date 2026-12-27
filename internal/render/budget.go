@@ -13,12 +13,24 @@ type renderBudget struct {
 	visibility        PageVisibility
 	templateCacheable bool
 	pageClip          *geom.Path
+	pdfTextContext    DrawContext
+	sealFont          func(spec.TextObject) FontFamily
+	sealOwner         *Document
 }
 
 func (b *renderBudget) reset() {
 	b.templateCacheable = true
 	b.pageClip = nil
+	b.pdfTextContext = nil
+	b.sealFont = nil
+	b.sealOwner = nil
 	b.Reset()
+}
+
+func (b *renderBudget) enablePDFReferenceText(ctx DrawContext) {
+	if native, ok := ctx.(interface{ PDFReferenceText() bool }); ok && native.PDFReferenceText() {
+		b.pdfTextContext = ctx
+	}
 }
 
 // 图片等公开入口允许不收集报告，保留空预算接收者的诊断行为。

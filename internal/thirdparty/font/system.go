@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 func DefaultFontDirs() []string {
@@ -288,9 +290,11 @@ func (metadata FontMetadata) String() string {
 }
 
 type SystemFonts struct {
-	Version  int
-	Generics map[string][]string
-	Fonts    map[string]map[Style]*FontMetadata
+	Version   int
+	Generics  map[string][]string
+	Fonts     map[string]map[Style]*FontMetadata
+	firstName string
+	lookup    func(string) *SystemFonts
 }
 
 // SystemFontIndexVersion changes when persisted discovery metadata needs a rescan.
@@ -372,6 +376,9 @@ func isFontCollection(path string) bool {
 }
 
 func (s *SystemFonts) Match(name string, style Style) (FontMetadata, bool) {
+	if s.lookup != nil && name != s.firstName {
+		return s.lookup(name).Match(name, style)
+	}
 	// expand generic font names
 	families := strings.Split(name, ",")
 	for i := 0; i < len(families); i++ {
@@ -542,6 +549,12 @@ func addSystemFontBatch(fonts *SystemFonts, paths []string, cache *fontScanCache
 		}
 		for _, metadata := range record.Faces {
 			metadata.Filename = paths[i]
+			if cache != nil && cache.lowerName != "" {
+				cache.faces = append(cache.faces, metadata)
+				if !matchesFamily(metadata, cache.lowerName) {
+					continue
+				}
+			}
 			fonts.addFace(metadata, cache != nil)
 		}
 	}
@@ -554,7 +567,7 @@ func FindSystemFonts(dirs []string) (*SystemFonts, error) {
 func scanSystemFonts(dirs []string, cache *fontScanCache) (*SystemFonts, error) {
 	// 用上次扫描的字体族及别名数估算匹配表容量，减少重建索引时的扩容。
 	names := 0
-	if cache != nil {
+	if cache != nil && cache.lowerName == "" {
 		for _, record := range cache.previous {
 			for _, face := range record.Faces {
 				names += 1 + len(face.Aliases)
@@ -623,6 +636,31 @@ func scanSystemFonts(dirs []string, cache *fontScanCache) (*SystemFonts, error) 
 	}
 	fonts.Generics = DefaultGenericFonts()
 	return fonts, nil
+}
+
+// 首次查询只筛选候选；仍由 addFace 处理名称大小写、别名及文件优先级。
+func matchesFamily(face FontMetadata, lower string) bool {
+	if matchesLowerName(face.Family, lower) {
+		return true
+	}
+	for _, alias := range face.Aliases {
+		if matchesLowerName(alias, lower) {
+			return true
+		}
+	}
+	return false
+}
+
+// 对齐 addFace 的 strings.ToLower，首个不同字符即可排除，无需分配整个别名。
+func matchesLowerName(name, lower string) bool {
+	for _, r := range name {
+		want, n := utf8.DecodeRuneInString(lower)
+		if n == 0 || unicode.ToLower(r) != want {
+			return false
+		}
+		lower = lower[n:]
+	}
+	return lower == ""
 }
 
 func read(r io.Reader, length int) ([]byte, error) {

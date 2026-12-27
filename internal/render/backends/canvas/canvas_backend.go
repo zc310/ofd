@@ -41,6 +41,12 @@ func newCanvasBackend(ctx *canvas.Context) drawing.DrawContext {
 // Linear/RadialGradient 作为文字着色图案序列化。
 func (b *canvasBackend) ShadingText() bool { return b.vector }
 
+// PDFReferenceText 表示原生文字可以交给 PDF 写入器直接编码。
+func (b *canvasBackend) PDFReferenceText() bool {
+	_, nativeClip := b.ctx.Renderer.(canvas.ClippedTextRenderer)
+	return b.vector && nativeClip
+}
+
 // WithDarken 将文字绘制记录到子场景，由各输出后端在原底图上混合。
 func (b *canvasBackend) WithDarken(draw func()) {
 	target := b.ctx.Renderer

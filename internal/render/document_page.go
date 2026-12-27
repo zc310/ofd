@@ -64,17 +64,22 @@ type PageVisibility = content.Visibility
 // 过滤状态属于本次绘制，不修改共享页面或文档渲染上下文。
 // 渲染文档已关闭时返回错误。
 func (p *Document) PageWithVisibility(page *parser.Page, visibility PageVisibility) (VectorSurface, error) {
-	return p.pageWithReport(page, visibility, nil)
+	return p.pageWithReport(page, visibility, nil, false)
+}
+
+// PDFPage 仅供 PDF 写入器消费。引用外部字体时允许使用不含轮廓的度量视图。
+func (p *Document) PDFPage(page *parser.Page, options PDFOptions) (VectorSurface, error) {
+	return p.pageWithReport(page, PageVisibility{}, nil, !options.EmbedExternalFonts)
 }
 
 // PageWithReport 创建矢量页面并返回绘制诊断，不调用用户回调或持有共享报告。
 func (p *Document) PageWithReport(page *parser.Page, visibility PageVisibility) (VectorSurface, Report, error) {
 	report := &renderReportBuilder{}
-	surface, err := p.pageWithReport(page, visibility, report)
+	surface, err := p.pageWithReport(page, visibility, report, false)
 	return surface, report.Snapshot(), err
 }
 
-func (p *Document) pageWithReport(page *parser.Page, visibility PageVisibility, report *renderReportBuilder) (VectorSurface, error) {
+func (p *Document) pageWithReport(page *parser.Page, visibility PageVisibility, report *renderReportBuilder, referenceFonts bool) (VectorSurface, error) {
 	if err := p.beginOperation(); err != nil {
 		return nil, err
 	}
@@ -101,6 +106,9 @@ func (p *Document) pageWithReport(page *parser.Page, visibility PageVisibility, 
 	}
 	box := pageContent.Area.PhysicalBox
 	return factory(box.Width, box.Height, func(ctx DrawContext) {
+		if referenceFonts {
+			budget.enablePDFReferenceText(ctx)
+		}
 		p.drawPage(ctx, page, pageContent, &budget)
 	}), nil
 }

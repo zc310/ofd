@@ -40,6 +40,42 @@ func (runPositionFace) GlyphIndex(rune) uint16              { return 1 }
 func (runPositionFace) IsCFF() bool                         { return false }
 func (runPositionFace) VerticalMetrics() (float64, float64) { return .8, .2 }
 
+type mappedWidthFace struct {
+	runPositionFace
+
+	measured []string
+}
+
+func (f *mappedWidthFace) TextWidth(value string) float64 {
+	f.measured = append(f.measured, value)
+	return f.runPositionFace.TextWidth(value)
+}
+
+func (f *mappedWidthFace) MappedWidth(value string, id uint16) (float64, bool) {
+	if f.GlyphIndex([]rune(value)[0]) != id {
+		return 0, false
+	}
+	return f.runPositionFace.TextWidth(value), true
+}
+
+func TestMappedWidthFallsBackForDifferentGlyphAndShortDelta(t *testing.T) {
+	var object spec.TextObject
+	object.CGTransform = []spec.CTCGTransform{{CodeCount: 3, GlyphCount: 3, Glyphs: []int{1, 2, 1}}}
+	code := spec.TextCode{Value: "汉AB", DeltaX: []float64{2}}
+	walk := func(face Face) []Run {
+		var runs []Run
+		WalkRuns(face, object, code, 0, func(run Run) { runs = append(runs, run) })
+		return runs
+	}
+	face := &mappedWidthFace{}
+	if got, want := walk(face), walk(runPositionFace{}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("定位结果 %v，期望 %v", got, want)
+	}
+	if !reflect.DeepEqual(face.measured, []string{"A"}) {
+		t.Fatalf("仅映射不符的 A 应走普通度量，实际 %v", face.measured)
+	}
+}
+
 func TestWalkMappedTextMatchesFullGlyphPositioning(t *testing.T) {
 	code := spec.TextCode{Value: "A中𠀀", X: 2, Y: 3, DeltaX: []float64{2}, DeltaY: []float64{0, 1}}
 	tr := spec.CTCGTransform{CodePosition: 4, CodeCount: 3, GlyphCount: 3, Glyphs: []int{1, 2, 3}}

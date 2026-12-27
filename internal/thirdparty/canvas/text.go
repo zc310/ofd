@@ -318,7 +318,19 @@ func NewTextLine(face *FontFace, s string, halign TextAlign) *Text {
 		Text:  s,
 	}
 
-	ascent, descent, spacing := face.Metrics().Ascent, face.Metrics().Descent, face.Metrics().LineGap
+	metrics := face.Metrics()
+	ascent, descent, spacing := metrics.Ascent, metrics.Descent, metrics.LineGap
+	if halign == Left {
+		if glyphs := simpleLineGlyphs(face, s); glyphs != nil {
+			width := face.textWidth(glyphs)
+			t.lines = []line{{spans: []TextSpan{{
+				Face: face, Text: s, Glyphs: glyphs, Width: width, Direction: text.LeftToRight,
+			}}}}
+			t.Width = math.Max(0, width)
+			t.Height = ascent + descent + spacing - spacing
+			return t
+		}
+	}
 
 	i := 0
 	y := 0.0
@@ -393,6 +405,34 @@ func NewTextLine(face *FontFace, s string, halign TextAlign) *Text {
 	}
 	t.Height = y - spacing
 	return t
+}
+
+// simpleLineGlyphs 直接从当前字体的映射生成单一横排片段。OFD 已登记的
+// 字形映射在此生效；保留每个字形的原文及字节位置供 PDF 子集和文字提取。
+// 仅处理纯 ASCII 或基本汉字，跨脚本、缺字和复杂字体仍按原流程分段整形。
+func simpleLineGlyphs(face *FontFace, value string) []text.Glyph {
+	// 限制回退时可能丢弃的临时字形数组大小。
+	if value == "" || len(value) > 4096 {
+		return nil
+	}
+	f := face.Font
+	_, size := utf8.DecodeRuneInString(value)
+	if size != 1 && size != 3 || len(value)%size != 0 {
+		return nil
+	}
+	var glyphs []text.Glyph
+	for i := 0; i < len(value); i += size {
+		g, ok := f.shaper.SimpleGlyph(value[i:i+size], face.Direction, face.Script, f.features, f.variations)
+		if !ok {
+			return nil
+		}
+		if i == 0 {
+			glyphs = make([]text.Glyph, len(value)/size)
+		}
+		g.Cluster = uint32(i)
+		glyphs[i/size] = g
+	}
+	return glyphs
 }
 
 type TextOptions struct {

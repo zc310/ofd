@@ -223,7 +223,7 @@ func FindSystemFontFace(name string, style FontStyle) (font.FontMetadata, bool) 
 	systemFonts.Lock()
 	defer systemFonts.Unlock()
 	return findSystemFontFace(&systemFonts.SystemFonts, name, style, func() (*font.SystemFonts, error) {
-		return font.DefaultSystemFonts()
+		return font.SystemFontsForLookup(name)
 	})
 }
 
@@ -734,6 +734,16 @@ func (face *FontFace) PPEM(resolution Resolution) uint16 {
 func (face *FontFace) LineHeight() float64 {
 	metrics := face.Metrics()
 	return metrics.Ascent + metrics.Descent
+}
+
+// MappedWidth 仅在整形器确认单字与指定字形一致时直接返回宽度。
+func (face *FontFace) MappedWidth(value string, id uint16) (float64, bool) {
+	f := face.Font
+	g, ok := f.shaper.SimpleGlyph(value, face.Direction, face.Script, f.features, f.variations)
+	if !ok || g.ID != id {
+		return 0, false
+	}
+	return face.MmPerEm * float64(g.XAdvance), true
 }
 
 func (face *FontFace) Glyphs(s string) []text.Glyph {

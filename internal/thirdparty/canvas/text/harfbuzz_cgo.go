@@ -34,6 +34,11 @@ type Shaper struct {
 	fonts map[uint16]*C.struct_hb_font_t
 }
 
+// SimpleGlyph 在原生 HarfBuzz 下保持完整整形路径。
+func (s Shaper) SimpleGlyph(string, Direction, Script, string, string) (Glyph, bool) {
+	return Glyph{}, false
+}
+
 // NewShaper returns a new text shaper.
 func NewShaper(b []byte, index int) (Shaper, error) {
 	cb := (*C.char)(C.CBytes(b))

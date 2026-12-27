@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	typesettingFont "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/font/opentype"
@@ -20,8 +21,10 @@ import (
 
 // Shaper is a text shaper formatting a string in properly positioned glyphs.
 type Shaper struct {
-	sfnt *font.SFNT
-	font *harfbuzz.Font
+	sfnt          *font.SFNT
+	font          *harfbuzz.Font
+	simpleAdvance bool
+	fullFont      func() *harfbuzz.Font
 	// buffers recycles harfbuzz Buffers. The shape plan cache (planCache) lives
 	// on the Buffer rather than on the Font, so allocating a Buffer per Shape
 	// call throws the plan away and forces a full shaping plan recompile on
@@ -46,9 +49,18 @@ func newShaper(resource opentype.Resource) (Shaper, error) {
 	if err != nil {
 		return Shaper{}, err
 	}
+	// 单字直接取步进只适用于不含替换、定位、字形分类或可变度量的字体。
+	simple := true
+	for _, tag := range []string{"GSUB", "GPOS", "GDEF", "morx", "mort", "kerx", "kern", "trak", "fvar"} {
+		if loader.HasTable(opentype.MustNewTag(tag)) {
+			simple = false
+			break
+		}
+	}
 	return Shaper{
-		font:    harfbuzz.NewFont(typesettingFont.NewFace(font)),
-		buffers: &sync.Pool{New: func() any { return harfbuzz.NewBuffer() }},
+		simpleAdvance: simple,
+		font:          harfbuzz.NewFont(typesettingFont.NewFace(font)),
+		buffers:       &sync.Pool{New: func() any { return harfbuzz.NewBuffer() }},
 	}, nil
 }
 
@@ -57,13 +69,18 @@ type sfntResource struct {
 	*bytes.Reader
 
 	data []byte
+	omit []byte
 }
 
 func (r sfntResource) Slice(start, end int64) ([]byte, error) {
 	if start < 0 || start >= int64(len(r.data)) || end < start || end > int64(len(r.data)) {
 		return nil, io.ErrUnexpectedEOF
 	}
-	return r.data[start:end:end], nil
+	table := r.data[start:end:end]
+	if len(r.omit) != 0 && len(table) == len(r.omit) && &table[0] == &r.omit[0] {
+		return nil, os.ErrNotExist
+	}
+	return table, nil
 }
 
 // NewShaperSFNT returns a new text shaper using a SFNT structure.
@@ -80,8 +97,25 @@ func NewShaperSFNTData(sfnt *font.SFNT, data []byte, index int) (Shaper, error) 
 	if index == 0 && len(data) >= 4 &&
 		(string(data[:4]) == "\x00\x01\x00\x00" || string(data[:4]) == "true" || string(data[:4]) == "OTTO") {
 		// SFNT 已持有这份只读数据，整形器可以直接取表，避免复制 glyf 等大表。
-		if shaper, err := newShaper(sfntResource{Reader: bytes.NewReader(data), data: data}); err == nil {
+		var omit []byte
+		// 仅对带大型灰度点阵的轮廓字体启用。保留完整 SFNT 供绘制和嵌入，
+		// 避免普通小字体承担第二套整形器的成本。
+		if sfnt != nil && len(sfnt.Tables["glyf"]) != 0 && len(sfnt.Tables["EBDT"]) >= 1<<20 &&
+			len(sfnt.Tables["GPOS"]) == 0 && len(sfnt.Tables["kerx"]) == 0 {
+			omit = sfnt.Tables["EBLC"]
+		}
+		if shaper, err := newShaper(sfntResource{Reader: bytes.NewReader(data), data: data, omit: omit}); err == nil {
 			shaper.sfnt = sfnt
+			if len(omit) != 0 {
+				base := shaper.font
+				shaper.fullFont = sync.OnceValue(func() *harfbuzz.Font {
+					full, err := newShaper(sfntResource{Reader: bytes.NewReader(data), data: data})
+					if err != nil {
+						return base
+					}
+					return full.font
+				})
+			}
 			return shaper, nil
 		}
 	}
@@ -115,8 +149,41 @@ func (s Shaper) releaseBuffer(buf *harfbuzz.Buffer) {
 	s.buffers.Put(buf)
 }
 
+// 普通横排汉字只用水平步进，整形不需要点阵字形边界。组合、竖排等
+// 可能查询边界的文字仍使用完整字体，保留原始点阵度量。
+func horizontalHan(value string, direction Direction, script Script) bool {
+	if direction != DirectionInvalid && direction != LeftToRight || script != ScriptInvalid && script != Han {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x4e00 || r > 0x9fff {
+			return false
+		}
+	}
+	return true
+}
+
+// SimpleGlyph 返回无需整形的单字及其水平步进。限定为横排 ASCII 和基本
+// 汉字，避免组合、方向镜像与规范化；使用整形器自身的 cmap 和缩放。
+func (s Shaper) SimpleGlyph(text string, direction Direction, script Script, features, variations string) (Glyph, bool) {
+	if s.simpleAdvance && len(text) <= 3 && (direction == 0 || direction == LeftToRight) &&
+		(script == 0 || script == Latin || script == Han) && features == "" && variations == "" {
+		r, n := utf8.DecodeRuneInString(text)
+		if n == len(text) && (r >= ' ' && r <= '~' || r >= 0x4e00 && r <= 0x9fff) {
+			if gid, ok := s.font.Face().NominalGlyph(r); ok && gid != 0 && gid <= 0xffff {
+				x, _ := s.font.GlyphAdvanceForDirection(gid, harfbuzz.LeftToRight)
+				return Glyph{ID: uint16(gid), XAdvance: x, Text: text}, true
+			}
+		}
+	}
+	return Glyph{}, false
+}
+
 // Shape shapes the string for a given direction, script, and language.
 func (s Shaper) Shape(text string, ppem uint16, direction Direction, script Script, lang string, features string, variations string) []Glyph {
+	if glyph, ok := s.SimpleGlyph(text, direction, script, features, variations); ok {
+		return []Glyph{glyph}
+	}
 	buf := s.acquireBuffer()
 	defer s.releaseBuffer(buf)
 	buf.Clear()
@@ -128,7 +195,11 @@ func (s Shaper) Shape(text string, ppem uint16, direction Direction, script Scri
 	buf.Props.Language = language.NewLanguage(lang)
 	buf.GuessSegmentProperties()               // only sets direction, script, and language if unset
 	direction = Direction(buf.Props.Direction) // direction may have been overridden
-	buf.Shape(s.font, parseFeatures(features))
+	face := s.font
+	if s.fullFont != nil && (features != "" || variations != "" || !horizontalHan(text, direction, script)) {
+		face = s.fullFont()
+	}
+	buf.Shape(face, parseFeatures(features))
 
 	// runeMap 将 HarfBuzz 的字素簇（rune 下标）转换为原字符串的字节下标。
 	// 每个 rune 恰好占一个字节时（ASCII 或非法 UTF-8 字节）下标相同，无需映射。

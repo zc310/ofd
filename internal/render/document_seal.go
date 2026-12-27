@@ -336,6 +336,15 @@ func (p *Document) drawOFDSealBudget(ctx DrawContext, info *parser.SealInfo, pb 
 		// 与图片印章共用混合策略；PDF 可将其保存为独立印章注释，
 		// 避免章内小字参与正文的列宽与换行推断。
 		surface, err := NewVectorSurface(sealBox.Width, sealBox.Height, func(child DrawContext) {
+			if parent != nil && parent.pdfTextContext != nil && parent.pdfTextContext == ctx && content.Content != nil {
+				if loader, ok := entry.doc.fonts.(interface {
+					PDFSealFont(content *spec.Content) func(spec.TextObject) FontFamily
+				}); ok {
+					previous, owner := parent.sealFont, parent.sealOwner
+					parent.sealFont, parent.sealOwner = loader.PDFSealFont(content.Content), entry.doc
+					defer func() { parent.sealFont, parent.sealOwner = previous, owner }()
+				}
+			}
 			entry.doc.sealPageContent(child, page, parent)
 		})
 		if err != nil {

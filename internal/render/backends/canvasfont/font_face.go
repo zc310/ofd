@@ -283,6 +283,10 @@ func (p *Fonts) cachedTextWidth(face *canvas.FontFace, value string) float64 {
 	return width
 }
 
+func (f canvasFontFace) MappedWidth(value string, id uint16) (float64, bool) {
+	return f.face.MappedWidth(value, id)
+}
+
 func (f canvasFontFace) TextWidth(value string) float64 {
 	if fontrepair.ContainsGlyphRune(value) && len(f.nativeGlyphs) > 0 {
 		advance := 0.0

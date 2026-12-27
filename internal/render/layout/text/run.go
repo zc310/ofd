@@ -30,12 +30,12 @@ func WalkRuns(face Face, object spec.TextObject, code spec.TextCode, codePositio
 			return
 		}
 		if value == code.Value && !fontrepair.ContainsGlyphRune(value) {
-			walkPositionedText(face, object, code, visit)
+			walkPositionedText(face, object, code, nil, visit)
 			return
 		}
 	} else if len(object.CGTransform) == 1 && DirectionsZero(object) &&
 		canWalkMappedText(face, code.Value, object.CGTransform[0], codePosition) {
-		walkPositionedText(face, object, code, visit)
+		walkPositionedText(face, object, code, object.CGTransform[0].Glyphs, visit)
 		return
 	}
 	glyphs := CodeGlyphs(face, []rune(code.Value), object.CGTransform, codePosition)
@@ -112,7 +112,10 @@ func canWalkMappedText(face Face, value string, tr spec.CTCGTransform, position 
 
 // 普通横排文字的每个码位恰好消费一个定位增量。直接按 UTF-8 边界切段，
 // 复用源字符串，省去构造字形数组和重新拼接文字。
-func walkPositionedText(face Face, object spec.TextObject, code spec.TextCode, visit func(Run)) {
+func walkPositionedText(face Face, object spec.TextObject, code spec.TextCode, ids []int, visit func(Run)) {
+	mapped, _ := face.(interface {
+		MappedWidth(value string, id uint16) (float64, bool)
+	})
 	x, y := code.X, code.Y
 	runX, runY := x, y
 	start, previous, step := 0, 0, 0
@@ -120,7 +123,17 @@ func walkPositionedText(face Face, object spec.TextObject, code spec.TextCode, v
 		if boundary == 0 {
 			continue
 		}
-		width := face.TextWidth(code.Value[previous:boundary])
+		// GB/T 33190—2016 §11.4 表48：Glyphs 为字形索引。仅在一字一形
+		// 且当前字体确认映射一致时跳过宽度缓存和整形结果分配。
+		value := code.Value[previous:boundary]
+		var width float64
+		var ok bool
+		if mapped != nil && step < len(ids) {
+			width, ok = mapped.MappedWidth(value, uint16(ids[step]))
+		}
+		if !ok {
+			width = face.TextWidth(value)
+		}
 		dx, dy := Advance(width, object, code, step)
 		x, y = x+dx, y+dy
 		if NeedsRunBreak(object, dx, dy, width*HScale(object)) {

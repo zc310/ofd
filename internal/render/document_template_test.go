@@ -118,6 +118,31 @@ func TestTemplateCacheReusesSurfaceConcurrentlyAndInvalidates(t *testing.T) {
 	}
 }
 
+func TestTemplateCacheSeparatesPDFReferenceFontsFromOutlineSurfaces(t *testing.T) {
+	setVectorSurfaceFactory(t, func(_, _ float64, _ func(DrawContext)) VectorSurface {
+		return &templateTestSurface{weight: 1024}
+	})
+	doc := &Document{fonts: &templateTestFonts{}}
+	t.Cleanup(doc.Close)
+	content := &models.PageContent{Content: &spec.Content{}}
+	ctx := &templateTestDrawer{}
+	draw := func(reference bool) VectorSurface {
+		var budget renderBudget
+		budget.reset()
+		if reference {
+			budget.pdfTextContext = ctx
+		}
+		if !doc.drawCachedTemplate(ctx, content, spec.StBox{Width: 20, Height: 20}, &budget) {
+			t.Fatal("模板未能缓存")
+		}
+		return ctx.surface
+	}
+	pdf, full := draw(true), draw(false)
+	if pdf == full || draw(true) != pdf || draw(false) != full {
+		t.Fatal("仅引用外部字体的 PDF 与需要完整轮廓的输出应独立复用模板")
+	}
+}
+
 func TestTemplateCacheBoundsRetentionAndRejectsStaleBuild(t *testing.T) {
 	fonts := &templateTestFonts{}
 	doc := &Document{fonts: fonts}
