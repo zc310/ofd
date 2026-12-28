@@ -1,12 +1,35 @@
 package markdown
 
 import (
+	"bytes"
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/zc310/ofd/pkg/converter"
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/flow"
+	"github.com/zc310/ofd/pkg/creator/highlight"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 )
+
+type recordingHighlighter struct{ called bool }
+
+func (h *recordingHighlighter) Highlight(_ context.Context, text, language string) ([][]highlight.Span, error) {
+	h.called = language == "go"
+	return [][]highlight.Span{{{Text: text, Color: &highlight.Color{R: 1, G: 2, B: 3}}}}, nil
+}
+
+func TestConverterPassesOptionalCodeHighlighter(t *testing.T) {
+	h := &recordingHighlighter{}
+	var output bytes.Buffer
+	if err := converter.Convert(t.Context(), "markdown", "ofd", []byte("```go\nreturn 42\n```\n"), &output, converter.WithCodeHighlighter(h)); err != nil {
+		t.Fatal(err)
+	}
+	if !h.called || output.Len() == 0 {
+		t.Fatal("转换器没有调用指定的高亮器")
+	}
+}
 
 // goldmark 的行段 Value 自带换行符。codeText 若再补一个 '\n'，每行之间会多出
 // 空行，代码块高度翻倍，行内代码的纵向对齐也会跟着错位。
@@ -54,7 +77,9 @@ func TestMarkdownCodeHighlightsOnlyKnownDeclaredLanguages(t *testing.T) {
 	for _, language := range []string{"go", "golang", "python", "js", "", "unknown-ofd-language", "text"} {
 		t.Run(language, func(t *testing.T) {
 			source := "```" + language + "\nreturn 42\nvalue = \"hello\"\n```\n"
-			doc, err := parseMarkdown([]byte(source), "", flow.DefaultOptions())
+			opts := flow.DefaultOptions()
+			opts.Highlighter = chromahighlight.New()
+			doc, err := parseMarkdown([]byte(source), "", opts)
 			if err != nil {
 				t.Fatal(err)
 			}

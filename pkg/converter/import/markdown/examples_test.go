@@ -7,6 +7,7 @@ import (
 
 	markdown "github.com/zc310/ofd/pkg/converter/import/markdown"
 	"github.com/zc310/ofd/pkg/creator/flow"
+	"github.com/zc310/ofd/pkg/creator/highlight/chroma"
 )
 
 func ExampleConvert() {
@@ -40,13 +41,24 @@ func ExampleConvert_alerts() {
 }
 
 func ExampleConvert_codeHighlight() {
-	// 指定语言启用语法高亮；无语言的围栏仍为灰底灰字。
-	source := "```go\nfunc main() {\n    println(\"hello\", 42)\n}\n```\n\n```\nplain code\n```\n"
+	// 保留 Markdown 的逻辑字体，显式启用已知语言的代码高亮。
+	opts := markdown.DefaultOptions()
+	opts.Highlighter = chroma.New()
+	source := "# 中文标题\n\n```go\nfunc main() {\n    println(\"hello\", 42)\n}\n```\n\n```\nplain code\n```\n"
 	var output bytes.Buffer
-	err := markdown.Convert(context.Background(), []byte(source), &output, flow.DefaultOptions())
+	err := markdown.Convert(context.Background(), []byte(source), &output, opts)
 	fmt.Println(err == nil)
 	fmt.Println(bytes.HasPrefix(output.Bytes(), []byte("PK")))
 	// Output:
 	// true
 	// true
+}
+
+func ExampleDefaultOptions() {
+	opts := markdown.DefaultOptions()
+	opts.Highlighter = chroma.New()
+	var output bytes.Buffer
+	err := markdown.Convert(context.Background(), []byte("# 中文\n\n```go\nreturn 42\n```\n"), &output, opts)
+	fmt.Println(err == nil)
+	// Output: true
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/zc310/ofd/internal/server/transfer"
 	"github.com/zc310/ofd/pkg/converter"
 	"github.com/zc310/ofd/pkg/converter/import/external"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 
 	// 服务需要支持全部已注册格式，导入器靠 init() 注册，必须显式链接：
 	// 否则 ImporterByName 查不到 docx/pdf/html，请求会以"无法识别输入格式"被拒。
@@ -509,7 +510,9 @@ func isHeavyFormat(name string) bool {
 }
 
 func (s *Service) options(spec Spec) []converter.Option {
-	opts := make([]converter.Option, 0, len(s.DefaultOptions)+len(spec.Options)+1)
+	// 保持服务的 Markdown 导入默认高亮；后续任务选项仍可覆盖该设置。
+	opts := make([]converter.Option, 0, len(s.DefaultOptions)+len(spec.Options)+2)
+	opts = append(opts, converter.WithCodeHighlighter(chromahighlight.New()))
 	opts = append(opts, s.DefaultOptions...)
 	opts = append(opts, spec.Options...)
 	switch strings.ToLower(strings.TrimSpace(spec.Output.HTMLFormat)) {

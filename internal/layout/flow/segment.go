@@ -98,6 +98,22 @@ func (e *engine) segments(inlines []Run, sizePT float64, base metricKey) [][]ato
 	}
 	var breaker segmenter.Segmenter
 	breaker.Init(runes)
+	if base.mono && len(inlines) > 1 {
+		// 代码高亮只改变颜色。同一字素内部沿用首字符的颜色，避免
+		// 样式边界把字素拆成多个 atom，进而改变超长代码行的折行。
+		graphemes := breaker.GraphemeIterator()
+		for graphemes.Next() {
+			if err := e.state.ctx.Err(); err != nil {
+				e.state.err = err
+				return nil
+			}
+			grapheme := graphemes.Grapheme()
+			color := styles[grapheme.Offset].color
+			for i := grapheme.Offset + 1; i < grapheme.Offset+len(grapheme.Text); i++ {
+				styles[i].color = color
+			}
+		}
+	}
 	var result [][]atom
 	iterator := breaker.LineIterator()
 	for iterator.Next() {

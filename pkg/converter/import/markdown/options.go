@@ -12,8 +12,10 @@ import (
 var errOfficialFonts = errors.New("公文 front matter 需要 flow.GBT9704Options 及五类实际字体资源")
 var errMarkdownContent = errors.New("无效的 Markdown 内容")
 
-// 默认沿用 Markdown 的逻辑字体契约；不把系统中偶然找到的字体嵌入产物。
-func markdownOptions() flow.Options {
+// DefaultOptions 返回 Markdown 导入默认的页面、主题及逻辑字体选项。
+// 调用方可修改结果后传给 Convert 或 ConvertFile，例如设置 Highlighter；
+// 逻辑字体不会将本机度量字体嵌入产物。
+func DefaultOptions() flow.Options {
 	opts := flow.DefaultOptions()
 	opts.Fonts = nil
 	opts.AllowLogicalFonts = true

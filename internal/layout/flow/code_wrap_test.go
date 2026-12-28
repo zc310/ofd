@@ -8,6 +8,8 @@ import (
 	"unicode"
 
 	"github.com/zc310/ofd/pkg/creator"
+	"github.com/zc310/ofd/pkg/creator/highlight"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/sfnt"
 )
@@ -32,7 +34,7 @@ func TestCodeWrapPreservesWhitespaceTokensAndBreaksIndependentOfHighlight(t *tes
 	width := e.state.width("0123456789012345", 3, "Mono")
 	var plain []string
 	for _, language := range []string{"", "go"} {
-		spans, err := codeSpans(t.Context(), source, language)
+		spans, err := codeSpans(t.Context(), source, language, chromahighlight.New())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,6 +91,70 @@ func TestCodeWrapDoesNotSplitGraphemeClusters(t *testing.T) {
 	}
 	if restored.String() != source {
 		t.Fatalf("按字素折行改写了代码: %q", restored.String())
+	}
+}
+
+func TestCodeWrapKeepsGraphemeAndBreaksAcrossHighlightColors(t *testing.T) {
+	e := codeWrapEngine(t)
+	// 使用逻辑字体回退度量，使内置测试字体未包含的组合字符也能参与折行。
+	e.state.opts.AllowLogicalFonts = true
+	e.state.fontResources["Mono"] = creator.Font{Name: "Mono", FixedWidth: true}
+	source := "aae\u0301aa"
+	size := 3.0
+	width := e.state.width("aae", size, "Mono") + 0.0001
+	h := testHighlighter(func(_ context.Context, text, _ string) ([][]highlight.Span, error) {
+		spans := make([]highlight.Span, 0, len(text))
+		for i, r := range text {
+			spans = append(spans, highlight.Span{Text: string(r), Color: &highlight.Color{R: uint8(i + 1)}})
+		}
+		return [][]highlight.Span{spans}, nil
+	})
+	var baseline []string
+	for _, highlighter := range []highlight.Highlighter{nil, h} {
+		lines, err := codeSpans(t.Context(), source, "go", highlighter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var inlines []Run
+		for _, span := range lines[0] {
+			inlines = append(inlines, Run{Text: span.text, Color: span.color})
+		}
+		segments := e.segments(inlines, size*72/25.4, metricKey{font: "Mono", mono: true})
+		if e.state.err != nil {
+			t.Fatal(e.state.err)
+		}
+		wrapped, err := e.wrapCode(segments, width)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := make([]string, 0, len(wrapped))
+		foundCluster := false
+		for _, line := range wrapped {
+			var text strings.Builder
+			for _, item := range line {
+				text.WriteString(item.text)
+				if highlighter != nil && strings.Contains(item.text, "e\u0301") {
+					foundCluster = true
+					if item.color == nil || item.color.R != 3 {
+						t.Fatalf("组合字素没有使用首字符的颜色: %+v", item.color)
+					}
+				}
+			}
+			rows = append(rows, text.String())
+		}
+		if highlighter == nil {
+			baseline = rows
+			if len(rows) < 2 || rows[0] != "aa" {
+				t.Fatalf("未覆盖字素前折行: %q", rows)
+			}
+		} else {
+			if !foundCluster {
+				t.Fatal("组合字素未保持为同一文字片段")
+			}
+			if !reflect.DeepEqual(rows, baseline) {
+				t.Fatalf("颜色边界改变了字素或折行: 原始 %q，高亮 %q", baseline, rows)
+			}
+		}
 	}
 }
 

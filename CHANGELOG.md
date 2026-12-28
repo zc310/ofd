@@ -7,6 +7,13 @@
 
 ## 未发布
 
+- **Go 代码块默认不再高亮**：需要原有高亮时，流式创作将
+  `flow.Options.Highlighter` 设置为 `chroma.New()`；直接 Markdown 导入先取得
+  `markdown.DefaultOptions()`，再设置其 `Highlighter`；通过 `converter.Convert`
+  导入 Markdown 时传入 `converter.WithCodeHighlighter(chroma.New())`，高亮包路径为
+  `github.com/zc310/ofd/pkg/creator/highlight/chroma`。
+  CLI 默认行为不变。
+
 ## 已发布
 
 ### v0.3.2

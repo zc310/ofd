@@ -10,6 +10,7 @@ import (
 
 	"github.com/zc310/ofd/internal/ocr"
 	"github.com/zc310/ofd/internal/render/geom"
+	"github.com/zc310/ofd/pkg/creator/highlight"
 	"github.com/zc310/ofd/pkg/permission"
 )
 
@@ -42,10 +43,11 @@ type Converter struct {
 	fileWriter            func(page int) (io.WriteCloser, error)
 	docTitle              string // 文档标题，由 HTML 等编码器使用
 	markdownTables        bool   // Markdown 输出是否识别表格
-	htmlTextLayerOff      bool   // HTML 输出关闭文字层；取反存储以取得默认开启的语义
-	docxTablesOff         bool   // DOCX 输出关闭表格识别；取反存储以取得默认开启的语义
-	docxImagesOff         bool   // DOCX 输出关闭图片内嵌
-	docxAnnotations       bool   // DOCX 输出保留批注层文字，默认剔除水印与印章
+	codeHighlighter       highlight.Highlighter
+	htmlTextLayerOff      bool // HTML 输出关闭文字层；取反存储以取得默认开启的语义
+	docxTablesOff         bool // DOCX 输出关闭表格识别；取反存储以取得默认开启的语义
+	docxImagesOff         bool // DOCX 输出关闭图片内嵌
+	docxAnnotations       bool // DOCX 输出保留批注层文字，默认剔除水印与印章
 	sofficePath           string
 	xpstopdfPath          string
 	officeTimeout         time.Duration
@@ -67,6 +69,21 @@ type Converter struct {
 
 // Option 配置选项类型
 type Option func(*Converter)
+
+// WithCodeHighlighter 为 Markdown 输入配置可选的代码高亮器。
+func WithCodeHighlighter(h highlight.Highlighter) Option {
+	return func(c *Converter) { c.codeHighlighter = h }
+}
+
+// CodeHighlighter 返回 Markdown 输入使用的代码高亮器。
+//
+//nolint:ireturn // 允许调用方注入任意高亮器。
+func (c *Converter) CodeHighlighter() highlight.Highlighter {
+	if c == nil {
+		return nil
+	}
+	return c.codeHighlighter
+}
 
 // OCRTextBlock 是 OCR 识别的一行文字，坐标以图片左上角为原点。
 type OCRTextBlock = ocr.TextBlock

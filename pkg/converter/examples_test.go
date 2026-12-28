@@ -19,6 +19,7 @@ import (
 	pdfimport "github.com/zc310/ofd/pkg/converter/import/pdf"
 	_ "github.com/zc310/ofd/pkg/converter/import/svg"
 	"github.com/zc310/ofd/pkg/creator"
+	"github.com/zc310/ofd/pkg/creator/highlight/chroma"
 	"github.com/zc310/ofd/pkg/crypt"
 	"github.com/zc310/ofd/pkg/permission"
 )
@@ -398,6 +399,15 @@ func ExampleConvert_markdownToOFD() {
 
 	var output bytes.Buffer
 	err := converter.Convert(ctx, "md", "ofd", "../../testdata/markdown/sample.md", &output)
+	fmt.Println(err == nil && bytes.HasPrefix(output.Bytes(), []byte("PK")))
+	// Output: true
+}
+
+func ExampleWithCodeHighlighter() {
+	var output bytes.Buffer
+	err := converter.Convert(context.Background(), "md", "ofd",
+		[]byte("```go\nreturn 42\n```\n"), &output,
+		converter.WithCodeHighlighter(chroma.New()))
 	fmt.Println(err == nil && bytes.HasPrefix(output.Bytes(), []byte("PK")))
 	// Output: true
 }

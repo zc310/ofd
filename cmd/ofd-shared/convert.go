@@ -15,6 +15,7 @@ import (
 	"github.com/klauspost/compress/zip"
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/pkg/converter"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 
 	// 与转换 CLI 保持一致，注册现有导入器及直接转换器。
 	_ "github.com/zc310/ofd/pkg/converter/import/csv"
@@ -79,7 +80,7 @@ func convertContext(ctx context.Context, input any, from, to string, o convertOp
 	if converter.IsImageFormat(to) && to != "tiff" && o.page == 0 {
 		return convertPages(ctx, input, from, to, o)
 	}
-	opts := []converter.Option{converter.Page(int(o.page))}
+	opts := []converter.Option{converter.Page(int(o.page)), converter.WithCodeHighlighter(chromahighlight.New())}
 	if o.dpi != 0 {
 		opts = append(opts, converter.DPI(o.dpi))
 	}
@@ -97,6 +98,7 @@ func convertPages(ctx context.Context, input any, from, to string, o convertOpti
 	archive := zip.NewWriter(contextio.Writer(ctx, &output))
 	opts := []converter.Option{
 		converter.Page(int(o.page)),
+		converter.WithCodeHighlighter(chromahighlight.New()),
 		converter.Writer(func(page int) (io.WriteCloser, error) {
 			writer, err := archive.CreateHeader(&zip.FileHeader{
 				Name:   fmt.Sprintf("page-%06d%s", page, format.Extensions[0]),

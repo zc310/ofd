@@ -2,15 +2,59 @@ package flow_test
 
 import (
 	"bytes"
+	"context"
+	"image/png"
 	"strings"
 	"testing"
 
+	"github.com/zc310/ofd/pkg/converter"
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/flow"
+	"github.com/zc310/ofd/pkg/creator/highlight"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 )
+
+type splitUTF8Highlighter struct{}
+
+func (splitUTF8Highlighter) Highlight(_ context.Context, text, _ string) ([][]highlight.Span, error) {
+	return [][]highlight.Span{{{Text: text[:1]}, {Text: text[1:]}}}, nil
+}
+
+func TestInvalidHighlightPreservesTextAcrossOutputFormats(t *testing.T) {
+	opts := smallOptions()
+	opts.Highlighter = splitUTF8Highlighter{}
+	doc := flow.New(opts)
+	doc.Blocks = []flow.Block{{Kind: "code", Text: "é", CodeLang: "go"}}
+	var ofd bytes.Buffer
+	if err := doc.Write(t.Context(), &ofd, creator.CreateOptions{Deterministic: true}); err != nil {
+		t.Fatal(err)
+	}
+	var text bytes.Buffer
+	if err := converter.Convert(t.Context(), "ofd", "text", ofd.Bytes(), &text); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "é") || strings.Contains(text.String(), "�") {
+		t.Fatalf("文字提取未保留原文: %q", text.String())
+	}
+	var raster bytes.Buffer
+	if err := converter.Convert(t.Context(), "ofd", "png", ofd.Bytes(), &raster, converter.Page(1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.Decode(bytes.NewReader(raster.Bytes())); err != nil {
+		t.Fatalf("PNG 输出无法解码: %v", err)
+	}
+	var pdf bytes.Buffer
+	if err := converter.Convert(t.Context(), "ofd", "pdf", ofd.Bytes(), &pdf); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(pdf.Bytes(), []byte("%PDF-")) {
+		t.Fatal("PDF 输出格式错误")
+	}
+}
 
 func TestCodeHighlightPreservesPanelPaginationAndContinuationColors(t *testing.T) {
 	opts := smallOptions()
+	opts.Highlighter = chromahighlight.New()
 	opts.PageSize.Height = 60
 	source := "/* start\n" + strings.Repeat("    still a comment\n", 30) + "*/\nreturn 42"
 	var plainPanels []creator.Path
@@ -71,6 +115,7 @@ func TestCodeHighlightPreservesPanelPaginationAndContinuationColors(t *testing.T
 
 func TestLongCodeLineWrapsAcrossPagesWithoutOverflowOrLosingHighlight(t *testing.T) {
 	opts := smallOptions()
+	opts.Highlighter = chromahighlight.New()
 	opts.PageSize.Height = 60
 	doc := flow.New(opts)
 	doc.Blocks = []flow.Block{{Kind: "code", CodeLang: "go", Text: "var s = \"" + strings.Repeat("a", 1000) + "\"\nreturn 42", Orphans: 1, Widows: 1}}

@@ -56,7 +56,7 @@ func (e *engine) prepareCode(p preparedBlock) (preparedBlock, error) {
 	if width <= 0 {
 		return p, fmt.Errorf("%w：代码面板内边距超过行宽 %g", errContent, e.contentWidth)
 	}
-	lines, err := codeSpans(e.state.ctx, p.block.Text, p.block.CodeLang)
+	lines, err := codeSpans(e.state.ctx, p.block.Text, p.block.CodeLang, e.state.opts.Highlighter)
 	if err != nil {
 		return p, err
 	}

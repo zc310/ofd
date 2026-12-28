@@ -16,6 +16,7 @@ import (
 	"github.com/zc310/ofd/internal/manifest"
 	"github.com/zc310/ofd/internal/version"
 	"github.com/zc310/ofd/pkg/creator"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 	"github.com/zc310/ofd/pkg/spec"
 	"github.com/zc310/ofd/pkg/validator"
 )
@@ -130,9 +131,10 @@ func runCreate(args []string, stdout, stderr io.Writer, templateMode bool) int {
 			defer func() { _ = file.Close() }()
 			input = file
 		}
-		document, err = m.RenderTemplate(input, baseDir, opts.assetRoot, manifest.TemplateOptions{BuildOptions: manifest.BuildOptions{StreamAssets: opts.stream}, MaxPages: opts.maxPages})
+		buildOpts := manifest.BuildOptions{StreamAssets: opts.stream, Highlighter: chromahighlight.New()}
+		document, err = m.RenderTemplate(input, baseDir, opts.assetRoot, manifest.TemplateOptions{BuildOptions: buildOpts, MaxPages: opts.maxPages})
 	} else {
-		document, err = m.BuildWithOptions(baseDir, opts.assetRoot, manifest.BuildOptions{StreamAssets: opts.stream})
+		document, err = m.BuildWithOptions(baseDir, opts.assetRoot, manifest.BuildOptions{StreamAssets: opts.stream, Highlighter: chromahighlight.New()})
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "ofd-creator:", err)

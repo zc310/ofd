@@ -43,7 +43,7 @@ err = converter.Convert(ctx, "markdown", "ofd", input, output,
 
 - 支持六级标题、段落、粗斜体、删除线、链接、嵌套列表、任务标记、引用、分隔线和 GFM 表格。
 - 代码块使用等宽字体和浅灰圆角背景，保留缩进和内部空行；每页／栏一块背景，语言只标在首段。
-  围栏标注已知语言（如 `go`、`python`、`js`、`json`、`yaml`、`sh`）时，使用 Chroma v3 的 GitHub 浅色主题进行语法高亮；
+  CLI 默认启用高亮；Go API 默认纯文本，可按下例显式启用 Chroma。启用后围栏标注已知语言（如 `go`、`python`、`js`、`json`、`yaml`、`sh`）时，使用 GitHub 浅色主题进行语法高亮；
   支持语言别名（如 `golang`、`javascript`），跨行注释和字符串保持颜色。
   未标注语言、未知语言、缩进代码块及 `text`／`plaintext` 默认灰底灰字，不自动猜测语言；分词失败时也退回灰色纯文本。
   高亮仅改变文字颜色，不改变代码内容、字号、缩进或分页。行内代码有底色，片段不可拆分，不做语法高亮。
@@ -52,6 +52,25 @@ err = converter.Convert(ctx, "markdown", "ofd", input, output,
 - 默认 A4、Material 印刷主题，采用 flow 的标题跟随与孤行控制。图片按比例适配宽度；
   超高图片、无法放入版心的单个代码字素，或正文中不可断开的长词／URL 会返回错误，需要调整尺寸、字号或显式换行。
 - 链接目标原样保留；空目标和纯 `#锚点` 只着色，不生成动作。尚未生成 Markdown 标题锚点 ID。
+
+Go 调用方可以按需导入高亮器；只使用 Markdown 导入不会链接 Chroma：
+
+```go
+import (
+    "github.com/zc310/ofd/pkg/converter"
+    "github.com/zc310/ofd/pkg/creator/highlight/chroma"
+)
+
+// converter.Convert(..., converter.WithCodeHighlighter(chroma.New()))
+```
+
+直接调用 `markdown.Convert` 时，从 Markdown 默认配置开始可保留逻辑字体：
+
+```go
+opts := markdown.DefaultOptions()
+opts.Highlighter = chroma.New()
+err := markdown.Convert(ctx, input, output, opts)
+```
 
 Chroma v3 的具体依赖版本以根目录 `go.mod` 为准。
 
@@ -93,17 +112,19 @@ Note／Tip／Important／Warning／Caution 标题及蓝／绿／紫／黄褐／�
 输出只声明逻辑字体，由阅读端回退；本机候选字体仅用于度量，不被嵌入。
 相同环境下采用确定性 ZIP 输出，不保证不同机器的排版一致。
 
-直接调用可传一份完整 `flow.Options`，替代默认页面、主题和字体设置：
+直接调用可修改 `markdown.DefaultOptions()` 的返回值，保留其余默认设置：
 
 ```go
-opts := flow.DefaultOptions()
+opts := markdown.DefaultOptions()
 opts.Theme = flow.Bootstrap5Theme()
 opts.GenerateOutlines = true
 err := markdown.Convert(ctx, input, output, opts)
 // 按路径写出：markdown.ConvertFile(ctx, mdPath, ofdPath, opts)
 ```
 
-此时沿用 flow 的严格字体检查。中文需注册实际中文字体及回退字体；代码另需覆盖内容的等宽字体。
+也可以传入 `flow.DefaultOptions()` 或自行构造完整 `flow.Options`，替代默认页面、
+主题和字体设置。使用 flow 的严格字体检查时，中文需注册实际中文字体及回退字体；
+代码另需覆盖内容的等宽字体。
 完整配置见 [flow 字体说明](../../../creator/flow/README.md#中文与字体)。
 注册导入器的 `converter.Convert` 保持默认选项；CLI 的 `-paper`、`-landscape` 不作用于 Markdown。
 

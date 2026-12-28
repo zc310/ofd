@@ -2,6 +2,7 @@ package flow
 
 import (
 	"github.com/zc310/ofd/pkg/creator"
+	"github.com/zc310/ofd/pkg/creator/highlight"
 )
 
 // Options 控制流式创作的页面、主题与字体。页面长度为毫米。
@@ -20,6 +21,7 @@ type Options struct {
 	Fonts                []creator.Font
 	AllowLogicalFonts    bool
 	CodeFont             string
+	Highlighter          highlight.Highlighter
 	FontFaces            map[string]int
 	FontFamilies         []FontFamily
 	FallbackFonts        []string

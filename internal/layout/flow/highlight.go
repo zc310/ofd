@@ -2,13 +2,11 @@ package flow
 
 import (
 	"context"
-	"fmt"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/alecthomas/chroma/v3"
-	"github.com/alecthomas/chroma/v3/lexers"
-	"github.com/alecthomas/chroma/v3/styles"
 	"github.com/zc310/ofd/pkg/creator"
+	"github.com/zc310/ofd/pkg/creator/highlight"
 )
 
 type codeSpan struct {
@@ -16,9 +14,8 @@ type codeSpan struct {
 	color *creator.Color
 }
 
-// 先按原有规则展开制表符，再对完整代码分词，保留跨行注释、字符串及空行。
-// 未声明语言时不猜测；未知语言和分词失败都退回灰色纯文本，不影响代码内容。
-func codeSpans(ctx context.Context, text, language string) ([][]codeSpan, error) {
+// 高亮只能改变颜色；结果不完整或改写原文时回退为灰色纯文本。
+func codeSpans(ctx context.Context, text, language string, highlighter highlight.Highlighter) ([][]codeSpan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -33,73 +30,48 @@ func codeSpans(ctx context.Context, text, language string) ([][]codeSpan, error)
 		plain[i] = []codeSpan{{text: lines[i], color: gray}}
 	}
 	language = strings.ToLower(strings.TrimSpace(language))
-	if language == "" || len(lines) == 0 {
+	if highlighter == nil || language == "" || len(lines) == 0 {
 		return plain, nil
 	}
-	lexer := lexers.Get(language)
-	if lexer == nil || lexer.Config().Name == "plaintext" {
-		return plain, ctx.Err()
-	}
-	highlighted, err := highlightCode(ctx, lexer, strings.Join(lines, "\n")+"\n", len(lines))
+	result, err := highlighter.Highlight(ctx, strings.Join(lines, "\n"), language)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if err != nil {
-		return plain, nil //nolint:nilerr // 高亮是可选装饰；分词失败降级为原始灰字，不中断转换。
+	if err != nil || len(result) != len(lines) {
+		return plain, nil //nolint:nilerr // 高亮失败时保留原始纯文本。
 	}
-	return highlighted, nil
-}
-
-// Chroma 的词元序列仍通过 panic 传播迭代错误，在该边界恢复并由调用者降级为纯文本。
-// 使用 GitHub 浅色主题的前景色，不引入词元背景、字重或斜体，避免改变等宽布局。
-//
-//nolint:nonamedreturns // defer 恢复第三方词法器 panic 时需要设置返回错误。
-func highlightCode(ctx context.Context, lexer chroma.Lexer, text string, lineCount int) (lines [][]codeSpan, err error) {
-	defer func() {
-		if failure := recover(); failure != nil {
-			lines, err = nil, fmt.Errorf("%w：代码分词失败: %v", errContent, failure)
-		}
-	}()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	iterator, err := lexer.Tokenise(text, chroma.WithState("root"))
-	if err != nil {
-		return nil, err
-	}
-	lines = make([][]codeSpan, lineCount)
-	style := styles.Get("github")
-	foreground := &creator.Color{R: 0x1f, G: 0x23, B: 0x28}
-	palette := make(map[chroma.Colour]*creator.Color)
-	offset, row := 0, 0
-	for token := range iterator {
+	colored := make([][]codeSpan, len(lines))
+	// 保留高亮器的颜色引用关系，避免合并原本独立的文字片段。
+	palette := make(map[*highlight.Color]*creator.Color)
+	for i, line := range result {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// 高亮只能着色，禁止词法器增删或改写输入文字。
-		if !strings.HasPrefix(text[offset:], token.Value) {
-			return nil, fmt.Errorf("%w：代码分词改变了原文", errContent)
+		offset := 0
+		for _, span := range line {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if !utf8.ValidString(span.Text) || !strings.HasPrefix(lines[i][offset:], span.Text) {
+				return plain, nil
+			}
+			offset += len(span.Text)
+			if span.Text == "" {
+				continue
+			}
+			var color *creator.Color
+			if span.Color != nil {
+				color = palette[span.Color]
+				if color == nil {
+					color = &creator.Color{R: span.Color.R, G: span.Color.G, B: span.Color.B}
+					palette[span.Color] = color
+				}
+			}
+			colored[i] = append(colored[i], codeSpan{text: span.Text, color: color})
 		}
-		offset += len(token.Value)
-		color := foreground
-		if value := style.Get(token.Type).Colour; value.IsSet() && token.Type != chroma.Error && !token.Type.InCategory(chroma.Text) {
-			color = palette[value]
-			if color == nil {
-				color = &creator.Color{R: value.Red(), G: value.Green(), B: value.Blue()}
-				palette[value] = color
-			}
-		}
-		for _, part := range strings.SplitAfter(token.Value, "\n") {
-			if content := strings.TrimSuffix(part, "\n"); content != "" && row < lineCount {
-				lines[row] = append(lines[row], codeSpan{text: content, color: color})
-			}
-			if strings.HasSuffix(part, "\n") {
-				row++
-			}
+		if offset != len(lines[i]) {
+			return plain, nil
 		}
 	}
-	if offset != len(text) || row != lineCount {
-		return nil, fmt.Errorf("%w：代码分词丢失文字或换行", errContent)
-	}
-	return lines, nil
+	return colored, nil
 }

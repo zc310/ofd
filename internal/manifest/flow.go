@@ -7,14 +7,16 @@ import (
 
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/flow"
+	"github.com/zc310/ofd/pkg/creator/highlight"
 )
 
 // build 把 flow 清单转换为流式文档并完成分页。
-func (f *Flow) build(meta creator.Document, store assetStore) (creator.Document, error) {
+func (f *Flow) build(meta creator.Document, store assetStore, highlighter highlight.Highlighter) (creator.Document, error) {
 	opts, err := f.options(meta)
 	if err != nil {
 		return creator.Document{}, err
 	}
+	opts.Highlighter = highlighter
 	blocks, err := buildFlowBlocks(f.Blocks, store)
 	if err != nil {
 		return creator.Document{}, err

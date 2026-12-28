@@ -19,7 +19,8 @@ import (
 	"github.com/klauspost/compress/zip"
 
 	"github.com/zc310/ofd/pkg/converter"
-	_ "github.com/zc310/ofd/pkg/converter/import/markdown"
+	markdown "github.com/zc310/ofd/pkg/converter/import/markdown"
+	"github.com/zc310/ofd/pkg/creator/highlight/chroma"
 	"github.com/zc310/ofd/pkg/validator"
 )
 
@@ -70,6 +71,30 @@ func TestConvertMarkdownToOFD(t *testing.T) {
 		t.Fatalf("转换失败: %v", err)
 	}
 	assertValidOFD(t, output.Bytes())
+}
+
+func TestMarkdownDefaultOptionsEnableHighlightAndKeepChinese(t *testing.T) {
+	opts := markdown.DefaultOptions()
+	opts.Highlighter = chroma.New()
+	var output bytes.Buffer
+	source := []byte("# 中文标题\n\n```go\nreturn 42\n```\n")
+	if err := markdown.Convert(t.Context(), source, &output, opts); err != nil {
+		t.Fatal(err)
+	}
+	headFromOFD(t, output.Bytes(), "中文标题")
+	headFromOFD(t, output.Bytes(), `Value="207 34 46"`)
+}
+
+func TestMarkdownImporterAcceptsNilConverter(t *testing.T) {
+	importer, ok := converter.ImporterByName("markdown")
+	if !ok {
+		t.Fatal("未注册 Markdown 导入器")
+	}
+	var output bytes.Buffer
+	if err := importer.Import([]byte("# 标题\n"), &output, nil); err != nil {
+		t.Fatal(err)
+	}
+	headFromOFD(t, output.Bytes(), "标题")
 }
 
 func TestConvertMarkdownSkipsRemoteImages(t *testing.T) {

@@ -1,6 +1,7 @@
 package convertersvc
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"io"
@@ -73,6 +74,52 @@ func TestRunCSVAndTSVToOFD(t *testing.T) {
 		if res.InputFormat != format || res.Format != "ofd" || len(res.Bytes) < 2 || string(res.Bytes[:2]) != "PK" {
 			t.Fatalf("CSV/TSV 服务转换结果不正确: %+v", res)
 		}
+	}
+}
+
+func TestRunMarkdownHighlightsByDefaultAndAllowsOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		options    []converter.Option
+		color      string
+		otherColor string
+	}{
+		{name: "默认高亮", color: `Value="207 34 46"`, otherColor: `Value="87 96 106"`},
+		{name: "关闭高亮", options: []converter.Option{converter.WithCodeHighlighter(nil)}, color: `Value="87 96 106"`, otherColor: `Value="207 34 46"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := newService(t).Run(t.Context(), Spec{
+				Input:   Input{Kind: InputUpload, FileName: "code.md", Bytes: []byte("```go\nreturn 42\n```\n")},
+				Output:  Output{Kind: OutputStream, Format: "ofd"},
+				Options: tc.options,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			archive, err := zip.NewReader(bytes.NewReader(result.Bytes), int64(len(result.Bytes)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range archive.File {
+				if !strings.HasSuffix(file.Name, "/Content.xml") {
+					continue
+				}
+				reader, err := file.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				content, readErr := io.ReadAll(reader)
+				closeErr := reader.Close()
+				if err := errors.Join(readErr, closeErr); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Contains(content, []byte(tc.color)) || bytes.Contains(content, []byte(tc.otherColor)) {
+					t.Fatalf("代码颜色不符合预期: %s", content)
+				}
+				return
+			}
+			t.Fatal("未找到页面内容")
+		})
 	}
 }
 

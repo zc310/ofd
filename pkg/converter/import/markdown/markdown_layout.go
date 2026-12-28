@@ -98,12 +98,14 @@ func parseMarkdown(source []byte, baseDir string, options ...flow.Options) (*flo
 // parseMarkdownRemote 在 parseMarkdown 基础上显式控制远程图片下载，并把取消信号传给图片加载器。
 func parseMarkdownRemote(ctx context.Context, source []byte, baseDir string, allowRemote bool, newImages func(string) *imageLoader, options ...flow.Options) (*flow.Document, error) {
 	body, front := splitFrontMatter(source)
-	opts := markdownOptions()
 	if len(options) > 1 {
 		return nil, fmt.Errorf("%w：最多传入一份 flow.Options，实际 %d 份", errMarkdownContent, len(options))
 	}
+	var opts flow.Options
 	if len(options) == 1 {
 		opts = options[0]
+	} else {
+		opts = DefaultOptions()
 	}
 	if front != nil {
 		var err error

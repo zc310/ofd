@@ -16,6 +16,7 @@ import (
 	"github.com/goccy/go-json/v2"
 
 	"github.com/zc310/ofd/pkg/creator"
+	"github.com/zc310/ofd/pkg/creator/highlight"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -1827,6 +1828,8 @@ func Parse(data []byte, format string) (Manifest, error) {
 
 // BuildOptions 控制 manifest 到 creator 文档的转换行为。
 type BuildOptions struct {
+	// Highlighter 为流式代码块提供可选高亮器。
+	Highlighter highlight.Highlighter
 	// StreamAssets 对通过 file 引用的封面、图片、多媒体、附件和页面图片使用
 	// 惰性数据来源，避免创建超大 OFD 时把资源整体读入内存。
 	StreamAssets bool
@@ -2165,7 +2168,7 @@ func (m Manifest) BuildWithOptions(baseDir, assetRoot string, options BuildOptio
 	}
 	// flow 构建会清理未引用字体，注解必须先加入模型以保留其专用嵌入字体。
 	if m.Flow != nil {
-		composed, err := m.Flow.build(document, store)
+		composed, err := m.Flow.build(document, store, options.Highlighter)
 		if err != nil {
 			return creator.Document{}, fmt.Errorf("flow: %w", err)
 		}

@@ -6,14 +6,85 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/klauspost/compress/zip"
+	"github.com/zc310/ofd/pkg/converter"
 	"github.com/zc310/ofd/pkg/creator"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 )
+
+func TestMarkdownConversionKeepsHighlightForDocumentAndPages(t *testing.T) {
+	source := []byte("```go\nreturn 42\n```\n")
+	t.Run("OFD", func(t *testing.T) {
+		data, err := convert(source, "md", "ofd", convertOptions{}, callOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range archive.File {
+			if !strings.HasSuffix(file.Name, "/Content.xml") {
+				continue
+			}
+			reader, err := file.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, readErr := io.ReadAll(reader)
+			closeErr := reader.Close()
+			if err := errors.Join(readErr, closeErr); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(content, []byte(`Value="207 34 46"`)) {
+				t.Fatal("共享库未为 Go 代码启用默认高亮")
+			}
+			return
+		}
+		t.Fatal("未找到页面内容")
+	})
+	t.Run("逐页 SVG", func(t *testing.T) {
+		data, err := convert(source, "md", "svg", convertOptions{dpi: 72}, callOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(archive.File) != 1 {
+			t.Fatalf("期望一页，实际 %d 页", len(archive.File))
+		}
+		reader, err := archive.File[0].Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, readErr := io.ReadAll(reader)
+		closeErr := reader.Close()
+		if err := errors.Join(readErr, closeErr); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(page, []byte("#cf222e")) {
+			t.Fatal("逐页 SVG 未保留 Go 代码的高亮颜色")
+		}
+		var expected bytes.Buffer
+		if err := converter.Convert(t.Context(), "md", "svg", source, &expected,
+			converter.Page(1), converter.DPI(72), converter.WithCodeHighlighter(chromahighlight.New())); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(page, expected.Bytes()) {
+			t.Fatal("逐页输出与启用高亮的单页转换不一致")
+		}
+	})
+}
 
 func blankDocument(t *testing.T) []byte {
 	t.Helper()

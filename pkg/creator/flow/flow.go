@@ -8,6 +8,7 @@ import (
 	"github.com/zc310/ofd/internal/contextio"
 	layoutflow "github.com/zc310/ofd/internal/layout/flow"
 	"github.com/zc310/ofd/pkg/creator"
+	"github.com/zc310/ofd/pkg/creator/highlight"
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/gobolditalic"
 	"golang.org/x/image/font/gofont/goitalic"
@@ -120,6 +121,8 @@ type Options struct {
 	AllowLogicalFonts bool
 	// CodeFont 指定行内代码和代码块使用的等宽字体资源。
 	CodeFont string
+	// Highlighter 指定代码高亮器；为空时使用灰色纯文本。
+	Highlighter highlight.Highlighter
 	// FontFaces 按字体资源名选择 TTC/OTC 中从 0 开始的字体面索引，缺省为 0。
 	// 单字体文件只接受 0；排版先提取所选字体面，再测量与嵌入。
 	FontFaces map[string]int
@@ -678,6 +681,7 @@ func (d *Document) Build(ctx context.Context) (*creator.Document, error) {
 		PageNumbers: opts.PageNumbers, Header: opts.Header, Footer: opts.Footer, GenerateOutlines: opts.GenerateOutlines, ReferencePageNumbers: opts.ReferencePageNumbers}
 	settings.Columns = layoutflow.Columns(opts.Columns)
 	settings.AllowLogicalFonts, settings.CodeFont = opts.AllowLogicalFonts, opts.CodeFont
+	settings.Highlighter = opts.Highlighter
 	settings.Official = officialToLayout(opts.Official)
 	for _, style := range opts.Styles {
 		settings.Styles = append(settings.Styles, layoutflow.NamedStyle{Name: style.Name, Style: layoutflow.TextStyle(style.Style)})

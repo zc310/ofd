@@ -617,7 +617,7 @@ GB/T 33190—2016 §11.1 的标准属性写出。
 | 标题 | `AddHeading(1..6, text)`；默认尽量与后续正文开头至少两行保持同页。 |
 | 列表 | `AddList` 或 `list_item` 块；标记与正文分开，续行对齐正文起点。 |
 | 引用 | `Block{Kind: "quote"}`；灰色文字及左侧竖线，可跨页／栏。 |
-| 代码 | `Block{Kind: "code", Text: source, CodeLang: "go"}`；等宽字体、浅灰底，已知语言使用 GitHub 浅色语法高亮，无语言或未知语言使用灰字、不自动猜测。保留缩进和内部空行，每页／栏一个圆角面板，语言标签只出现在第一段。超宽行按面板宽度自动折行，超长不可断片段按字素细分，单字素也无法容纳时才报错。 |
+| 代码 | `Block{Kind: "code", Text: source, CodeLang: "go"}`；等宽字体、浅灰底，默认灰字。设置 `Options.Highlighter` 后，已知语言可使用语法高亮；无语言或未知语言使用灰字、不自动猜测。保留缩进和内部空行，每页／栏一个圆角面板，语言标签只出现在第一段。超宽行按面板宽度自动折行，超长不可断片段按字素细分，单字素也无法容纳时才报错。 |
 | 分隔线 | `Block{Kind: "thematic_break"}`；输出普通 OFD 填充路径。 |
 | 图片 | `AddImage`；支持 PNG/JPEG/GIF、左中右对齐及 contain/stretch；尺寸缺省按 96 DPI 推算，单边指定时保持比例，超宽等比缩小。图片与多行图注整块分页，超高报错。 |
 | 固定区域 | `AddFixed` 或 `fixed` 块；插入原始文字、路径、图片和复合图元，按声明宽高预留空间，区域与图注整块分页。 |
@@ -627,6 +627,24 @@ GB/T 33190—2016 §11.1 的标准属性写出。
 | 换页 | `AddPageBreak`、`PageBreakBefore`、`PageBreakAfter`；连续或结尾的显式换页不增加空白尾页。 |
 | 换栏 | `AddColumnBreak` 或 `column_break` 块；进入下一栏，最后一栏后换页，单栏时等同换页。 |
 | 分节 | `AddSection` 或 `section` 块；覆盖后续页面、页眉页脚、编号，支持横纵页面混排。 |
+
+需要语法高亮时，按需引入适配器并设置选项：
+
+```go
+import (
+    "github.com/zc310/ofd/pkg/creator/flow"
+    "github.com/zc310/ofd/pkg/creator/highlight/chroma"
+)
+
+opts := flow.DefaultOptions()
+opts.Highlighter = chroma.New()
+doc := flow.New(opts)
+```
+
+不引入 `highlight/chroma` 的调用方不会因流式排版而链接 Chroma。
+也可实现 `highlight.Highlighter`：片段使用 `highlight.Color` 指定 RGB 前景色，
+各片段必须是有效 UTF-8，拼接后须保留原始文字和行数；失败或结果无效时回退灰色。
+一个字素跨越多个片段时，整个字素使用首个字符的颜色，避免颜色边界改变折行。
 
 文字中的 `\n`、`\r\n`、`\r` 都表示手动换行。富文本按完整文字流识别换行，
 即使 `\r` 与 `\n` 分处相邻 Run，或中间包含空 Run，也只换行一次；连续的独立换行仍保留空行。

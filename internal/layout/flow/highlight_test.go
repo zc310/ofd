@@ -3,13 +3,61 @@ package flow
 import (
 	"context"
 	"errors"
-	"iter"
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/chroma/v3"
-	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/zc310/ofd/pkg/creator/highlight"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 )
+
+type testHighlighter func(context.Context, string, string) ([][]highlight.Span, error)
+
+func (h testHighlighter) Highlight(ctx context.Context, text, language string) ([][]highlight.Span, error) {
+	return h(ctx, text, language)
+}
+
+func TestCodeHighlightDefaultsAndInvalidResultsFallBack(t *testing.T) {
+	for name, h := range map[string]highlight.Highlighter{
+		"未配置": nil,
+		"错误": testHighlighter(func(context.Context, string, string) ([][]highlight.Span, error) {
+			return nil, errors.New("失败")
+		}),
+		"行数不符": testHighlighter(func(context.Context, string, string) ([][]highlight.Span, error) {
+			return nil, nil
+		}),
+		"改写原文": testHighlighter(func(context.Context, string, string) ([][]highlight.Span, error) {
+			return [][]highlight.Span{{{Text: "changed"}}}, nil
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			lines, err := codeSpans(t.Context(), "\treturn 42", "go", h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(lines) != 1 || len(lines[0]) != 1 || lines[0][0].text != "    return 42" ||
+				lines[0][0].color == nil || lines[0][0].color.R != 0x57 ||
+				lines[0][0].color.G != 0x60 || lines[0][0].color.B != 0x6a {
+				t.Fatalf("未回退为灰色原文: %+v", lines)
+			}
+		})
+	}
+}
+
+func TestCodeHighlightRejectsSpansSplittingUTF8(t *testing.T) {
+	h := testHighlighter(func(_ context.Context, text, _ string) ([][]highlight.Span, error) {
+		return [][]highlight.Span{{{Text: text[:1]}, {Text: text[1:]}}}, nil
+	})
+	lines, err := codeSpans(t.Context(), "é", "go", h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || len(lines[0]) != 1 || lines[0][0].text != "é" {
+		t.Fatalf("跨 UTF-8 字节切分未回退为完整原文: %+v", lines)
+	}
+	if color := lines[0][0].color; color == nil || color.R != 0x57 || color.G != 0x60 || color.B != 0x6a {
+		t.Fatalf("跨 UTF-8 字节切分应回退灰色: %+v", color)
+	}
+}
 
 func TestCodeHighlightUsesDeclaredLanguageAndPreservesPhysicalLines(t *testing.T) {
 	t.Parallel()
@@ -17,7 +65,7 @@ func TestCodeHighlightUsesDeclaredLanguageAndPreservesPhysicalLines(t *testing.T
 		t.Run(language, func(t *testing.T) {
 			t.Parallel()
 			source := "\treturn 42 // note\r\n\n  value = \"hello\""
-			lines, err := codeSpans(t.Context(), source, language)
+			lines, err := codeSpans(t.Context(), source, language, chromahighlight.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -38,7 +86,7 @@ func TestCodeHighlightUsesDeclaredLanguageAndPreservesPhysicalLines(t *testing.T
 }
 
 func TestCodeHighlightKeepsMultilineCommentsAndStrings(t *testing.T) {
-	lines, err := codeSpans(t.Context(), "/* first\nsecond */\nvar s = `first\nsecond`", "go")
+	lines, err := codeSpans(t.Context(), "/* first\nsecond */\nvar s = `first\nsecond`", "go", chromahighlight.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +106,7 @@ func TestCodeHighlightKeepsMultilineCommentsAndStrings(t *testing.T) {
 func TestCodeWithoutKnownLanguageStaysGrayAndDoesNotGuess(t *testing.T) {
 	for _, language := range []string{"", " ", "unknown-ofd-language", "text", "plaintext", "txt"} {
 		t.Run(language, func(t *testing.T) {
-			lines, err := codeSpans(t.Context(), "func main() {\n    return 42\n}", language)
+			lines, err := codeSpans(t.Context(), "func main() {\n    return 42\n}", language, chromahighlight.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,86 +122,10 @@ func TestCodeWithoutKnownLanguageStaysGrayAndDoesNotGuess(t *testing.T) {
 	}
 }
 
-// 用可控词法器覆盖 Chroma 文档约定的 panic 错误边界和禁止改写原文的约束。
-type testLexer struct {
-	chroma.Lexer
-
-	tokenise func() (iter.Seq[chroma.Token], error)
-}
-
-func (l testLexer) Tokenise(string, ...chroma.TokeniseOption) (iter.Seq[chroma.Token], error) {
-	return l.tokenise()
-}
-
-func TestCodeHighlightRejectsLexerErrorsAndChangedText(t *testing.T) {
-	for _, kind := range []string{"error", "panic", "iterator_panic", "changed", "missing"} {
-		t.Run(kind, func(t *testing.T) {
-			lexer := testLexer{tokenise: func() (iter.Seq[chroma.Token], error) {
-				switch kind {
-				case "error":
-					return nil, errors.New("分词失败")
-				case "panic":
-					panic("词法器失败")
-				case "iterator_panic":
-					return func(func(chroma.Token) bool) { panic("迭代失败") }, nil
-				case "changed":
-					return chroma.Literator(chroma.Token{Type: chroma.Text, Value: "changed"}), nil
-				default:
-					return chroma.Literator(chroma.Token{Type: chroma.Text, Value: "code"}), nil
-				}
-			}}
-			if _, err := highlightCode(t.Context(), lexer, "code\n", 1); err == nil {
-				t.Fatal("分词错误或改写原文未报错")
-			}
-		})
-	}
-}
-
-// v3 不再使用 EOF 哨兵，零值词元不应让遍历提前结束。
-func TestCodeHighlightConsumesV3SequenceUntilCompletion(t *testing.T) {
-	lexer := testLexer{tokenise: func() (iter.Seq[chroma.Token], error) {
-		return chroma.Literator(chroma.Token{}, chroma.Token{Type: chroma.Text, Value: "code\n"}), nil
-	}}
-	lines, err := highlightCode(t.Context(), lexer, "code\n", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(lines) != 1 || len(lines[0]) != 1 || lines[0][0].text != "code" {
-		t.Fatalf("词元序列被错误提前截断: %+v", lines)
-	}
-}
-
-func TestCodeHighlightCancellationStopsV3Producer(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	stopped := false
-	lexer := testLexer{tokenise: func() (iter.Seq[chroma.Token], error) {
-		return func(yield func(chroma.Token) bool) {
-			defer func() { stopped = true }()
-			if !yield(chroma.Token{Type: chroma.Text, Value: "co"}) {
-				return
-			}
-			cancel()
-			if yield(chroma.Token{Type: chroma.Text, Value: "de\n"}) {
-				t.Error("取消后仍请求后续词元")
-			}
-		}, nil
-	}}
-	if _, err := highlightCode(ctx, lexer, "code\n", 1); err != context.Canceled { //nolint:errorlint // 验证原样返回取消错误。
-		t.Fatalf("迭代期间取消错误被包装或吞掉: %v", err)
-	}
-	if !stopped {
-		t.Fatal("取消后没有结束词元生产者")
-	}
-}
-
 func TestCodeHighlightReturnsCancellationUnchanged(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := codeSpans(ctx, "return 42", "go"); err != context.Canceled { //nolint:errorlint // 转换链要求原样返回取消错误。
+	if _, err := codeSpans(ctx, "return 42", "go", chromahighlight.New()); err != context.Canceled { //nolint:errorlint // 转换链要求原样返回取消错误。
 		t.Fatalf("取消错误被包装或吞掉: %v", err)
-	}
-	if _, err := highlightCode(ctx, lexers.Get("go"), "return 42\n", 1); err != context.Canceled { //nolint:errorlint // 验证未被包装。
-		t.Fatalf("分词取消错误被包装或吞掉: %v", err)
 	}
 }

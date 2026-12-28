@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/zc310/ofd/pkg/converter"
 	"github.com/zc310/ofd/pkg/converter/import/external"
+	chromahighlight "github.com/zc310/ofd/pkg/creator/highlight/chroma"
 
 	// 注册 CSV/TSV→OFD 表格导入器。
 	_ "github.com/zc310/ofd/pkg/converter/import/csv"
@@ -907,6 +908,7 @@ func convertImported(opts *options, from, to string) error {
 	}
 	option := []converter.Option{
 		converter.WithPDFImportOptions(opts.pdfImportOptions()),
+		converter.WithCodeHighlighter(chromahighlight.New()),
 	}
 	if opts.page > 0 {
 		option = append(option, converter.Page(opts.page))

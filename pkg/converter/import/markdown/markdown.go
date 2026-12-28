@@ -44,7 +44,9 @@ func (m *markdownImporter) Extensions() []string { return []string{".md", ".mark
 func (m *markdownImporter) MIME() string         { return "text/markdown" }
 
 func (m *markdownImporter) Import(input any, output io.Writer, conv *converter.Converter) error {
-	return convert(conv.Context(), input, output, conv.AllowRemoteResources(), m.newImages)
+	opts := DefaultOptions()
+	opts.Highlighter = conv.CodeHighlighter()
+	return convert(conv.Context(), input, output, conv.AllowRemoteResources(), m.newImages, opts)
 }
 
 // Convert 将 Markdown 输入转换为 OFD，input 支持文件路径、[]byte 或 io.Reader。
@@ -52,7 +54,8 @@ func (m *markdownImporter) Import(input any, output io.Writer, conv *converter.C
 // 字节和 Reader 输入只支持内联图片。本地文件和 base64 图片的解码后原始数据
 // 单张最多 16 MiB，每次引用累计计入每篇 64 MiB 预算；超限图片警告并跳过。
 // 解析和流式排版阶段响应取消。
-// 缺省使用逻辑字体；可传入一份 flow.Options 指定实际字体、主题和页面。
+// 缺省使用逻辑字体和灰色代码；可修改 DefaultOptions 的返回值后传入，
+// 或传入一份完整 flow.Options 指定实际字体、主题、页面和高亮器。
 // 直接调用不下载远程图片；converter.Convert 配合 WithAllowRemoteResources(true)
 // 才会下载 http(s) 图片。
 //
