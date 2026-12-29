@@ -2044,8 +2044,10 @@ func (s *buildState) prepareLayers(items []Item, layers []Layer, output *[]built
 				built.font = fontID
 				built.drawParam, err = s.drawParamID(value.DrawParam)
 			case Path:
-				value.Clips = completeClipsTextCodes(value.Clips, s.document.Fonts, s.completeTextCodeDeltas)
-				built.item = value
+				if value.Clips != nil {
+					value.Clips = completeClipsTextCodes(value.Clips, s.document.Fonts, s.completeTextCodeDeltas)
+					built.item = value
+				}
 				if err := validatePath(value); err != nil {
 					return fmt.Errorf("%s 图层 %d 的路径对象 %d 无效: %w", context, layerIndex+1, itemIndex+1, err)
 				}

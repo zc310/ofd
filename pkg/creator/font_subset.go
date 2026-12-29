@@ -106,15 +106,27 @@ func cloneLayersForFontSubset(layers []Layer) []Layer {
 type fontUsage struct {
 	referenced bool
 	// 按首次使用顺序保存字形，确保子集字体输出结果稳定。
-	glyphs []uint16
-	runes  []rune
-	seen   map[uint16]bool
-	remap  map[uint16]int
+	glyphs    []uint16
+	runes     []rune
+	seenRunes map[rune]struct{}
+	seen      map[uint16]bool
+	remap     map[uint16]int
 }
 
 type fontUsageCollector struct {
 	used     map[string]*fontUsage
 	patterns map[*Pattern]bool
+}
+
+// 只记录未被显式字形覆盖的字符，保留首次出现顺序，避免整份报告重复查询 cmap。
+func (u *fontUsage) addRune(r rune) {
+	if u.seenRunes == nil {
+		u.seenRunes = make(map[rune]struct{})
+	}
+	if _, ok := u.seenRunes[r]; !ok {
+		u.seenRunes[r] = struct{}{}
+		u.runes = append(u.runes, r)
+	}
 }
 
 func (u *fontUsage) add(glyphID uint16) {
@@ -170,15 +182,19 @@ func collectTextFontUsage(name, value string, codes []TextCode, transforms []CGT
 	}
 	usage.referenced = true
 	text := value
-	if len(codes) > 0 {
-		text = ""
+	if len(codes) == 1 {
+		text = codes[0].Value
+	} else if len(codes) > 1 {
+		var joined strings.Builder
 		for _, code := range codes {
-			text += code.Value
+			joined.WriteString(code.Value)
 		}
+		text = joined.String()
 	}
-	runes := []rune(text)
 	if len(transforms) == 0 {
-		usage.runes = append(usage.runes, runes...)
+		for _, r := range text {
+			usage.addRune(r)
+		}
 		return
 	}
 	mapped := make(map[int]bool, len(transforms))
@@ -202,9 +218,9 @@ func collectTextFontUsage(name, value string, codes []TextCode, transforms []CGT
 			mapped[position] = true
 		}
 	}
-	for position, r := range runes {
+	for position, r := range []rune(text) {
 		if !mapped[position] {
-			usage.runes = append(usage.runes, r)
+			usage.addRune(r)
 		}
 	}
 }
@@ -362,13 +378,10 @@ func rewriteItemsFontGlyphs(items []Item, used map[string]*fontUsage) []Item {
 func rewriteItemFontGlyphs(item Item, used map[string]*fontUsage) Item {
 	switch value := item.(type) {
 	case Text:
+		if len(value.CGTransforms) == 0 {
+			return item
+		}
 		value.CGTransforms = remapTextTransforms(value.Font, value.CGTransforms, used)
-		return value
-	case Path:
-		return value
-	case Image:
-		return value
-	case Composite:
 		return value
 	case PageBlock:
 		value.Items = rewriteItemsFontGlyphs(value.Items, used)

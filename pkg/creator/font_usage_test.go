@@ -47,3 +47,20 @@ func TestPruneUnusedFontsPreservesProviderAndRawResourceInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestFontUsageDeduplicatesUnmappedRunesInFirstUseOrder(t *testing.T) {
+	used := map[string]*fontUsage{"A": {}, "B": {}}
+	collectTextFontUsage("A", "ignored", []TextCode{{Value: "甲乙"}, {Value: "甲丙"}},
+		[]CGTransform{{CodePosition: 1, CodeCount: 1, Glyphs: []int{9}}}, used)
+	collectTextFontUsage("A", "丙乙乙甲", nil, nil, used)
+	collectTextFontUsage("B", "乙甲乙", nil, nil, used)
+	if got := string(used["A"].runes); got != "甲丙乙" {
+		t.Fatalf("显式映射影响了后续同字的收集顺序：%q", got)
+	}
+	if got := string(used["B"].runes); got != "乙甲" {
+		t.Fatalf("跨字体去重：%q", got)
+	}
+	if glyphs := used["A"].glyphs; len(glyphs) != 1 || glyphs[0] != 9 {
+		t.Fatalf("显式字形丢失：%v", glyphs)
+	}
+}
