@@ -61,8 +61,8 @@ OFD Go Toolkit 是用 Go 实现的 OFD 文档工具集，支持创建、转换�
 
 | 任务 | 工具与能力 |
 |---|---|
-| 规范校验 | [ofd-validator](cmd/ofd-validator/README.md) 检查 ZIP、XML、XSD、引用、语义与摘要，按阶段定位问题。 |
-| 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md) 展示包目录树，分析文档结构、资源与签名。 |
+| 规范校验 | [ofd-validator](cmd/ofd-validator/README.md) 检查 ZIP、XML、XSD、引用、语义与摘要，OFD/PDF 报告突出错误和警告数量，问题明细优先整行换页。 |
+| 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md) 展示包目录树，分析文档结构、资源与签名，OFD/PDF 报告提供核心指标和资源合计，诊断和字体明细优先整行换页。 |
 | 归档与保存 | [ofd-archive](cmd/ofd-archive/README.md) 提供归档预检、目录准备、固定性验证、长期保存转换与改动计划。 |
 | 电子证照 | [pkg/certificate](pkg/certificate/README.md) 检查[证照标引](cmd/ofd-creator/README.md#电子证照标引入口)、基础元数据与标识；[workflow](pkg/certificate/workflow/README.md) 支持原件锁定与加注件管理。 |
 | 印章与签名 | [ofd-seal](cmd/ofd-seal/README.md) 生成 SES V4 印章；[ofd-creator](cmd/ofd-creator/README.md#独立签署与普通签名追加) 追加或移除签名；[pkg/sign](pkg/sign/README.md) 支持签章、普通数字签名、[外部签署](cmd/ofd-signer-demo/README.md)与验证。 |

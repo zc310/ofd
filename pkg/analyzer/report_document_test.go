@@ -100,6 +100,20 @@ func TestAnalysisPackageTreeSeparatesNamesFromDetails(t *testing.T) {
 	}
 }
 
+func TestAnalysisResourceTotalUsesReportedCountsAfterCategories(t *testing.T) {
+	r := sampleAnalysisReport()
+	r.Resources.Declared = 9876
+	doc, err := BuildReport(t.Context(), r, DocumentOptions{Font: testReportFont(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := analysisModelText(doc)
+	_, table, found := strings.Cut(text, "资源类别")
+	if !found || !strings.Contains(table, "图案\n") || strings.Index(table, "全部资源\n9876\n") < strings.Index(table, "图案\n") {
+		t.Fatal("资源合计应位于分类之后，并使用报告中的总数")
+	}
+}
+
 // 长路径、目录树和跨页列表应完整写出，报告字体必须真正子集化。
 func TestFlowAnalysisReportPreservesDetailsAndWritesStrictOFD(t *testing.T) {
 	opts := DocumentOptions{Font: testReportFont(t)}

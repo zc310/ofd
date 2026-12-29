@@ -58,8 +58,13 @@ func BuildReport(ctx context.Context, report Report, options DocumentOptions) (*
 		return nil, err
 	}
 	b.Heading(1, "OFD 分析报告", nil)
-	b.Paragraph("输入文件："+report.Input.Path+"\n生成时间："+time.Now().Format("2006-01-02 15:04:05")+
-		"\nOFD 版本："+nonEmptyLabel(report.OFD.Version)+"    文档类型："+nonEmptyLabel(report.OFD.DocType), nil)
+	b.KeyValues([]reporting.Field{
+		{Label: "文档体", Value: strconv.Itoa(report.Summary.DocumentBodies)},
+		{Label: "生成时间", Value: time.Now().Format("2006-01-02 15:04:05")},
+		{Label: "OFD 版本", Value: nonEmptyLabel(report.OFD.Version)},
+		{Label: "文档类型", Value: nonEmptyLabel(report.OFD.DocType)},
+		{Label: "输入文件", Value: report.Input.Path},
+	})
 	variant := "info"
 	if report.Status == StatusFailed || len(report.Errors) > 0 {
 		variant = "danger"
@@ -68,14 +73,16 @@ func BuildReport(ctx context.Context, report Report, options DocumentOptions) (*
 	}
 	b.Callout(variant, "分析状态："+reportStatusLabel(report.Status),
 		fmt.Sprintf("错误 %d 条    警告 %d 条    完成仅表示分析执行完成，不代表文档无问题。", len(report.Errors), len(report.Warnings)))
-	analysisConclusions(b, report)
-	b.Table([]string{"文档体", "页面", "对象", "文字字符", "字体"}, [][]flow.TableCell{{
-		{Text: fmt.Sprint(report.Summary.DocumentBodies)}, {Text: fmt.Sprint(report.Summary.Pages)}, {Text: fmt.Sprint(report.Summary.Objects)},
-		{Text: fmt.Sprint(report.Summary.TextCharacters)}, {Text: fmt.Sprint(report.Summary.Fonts)},
-	}}, []float64{34.8, 34.8, 34.8, 34.8, 34.8})
 	if report.Encryption != nil && report.Encryption.State != "unlocked" {
 		b.Callout("warning", "检查范围受限", "文档已加密且未解锁，页面和资源等未执行阶段的统计零值不代表原文没有内容。")
 	}
+	b.Metrics([]reporting.Metric{
+		{Label: "页面", Value: strconv.Itoa(report.Summary.Pages), Variant: "info"},
+		{Label: "对象", Value: strconv.Itoa(report.Summary.Objects)},
+		{Label: "文字字符", Value: strconv.Itoa(report.Summary.TextCharacters)},
+		{Label: "字体", Value: strconv.Itoa(report.Summary.Fonts)},
+	})
+	analysisConclusions(b, report)
 	analysisSummary(b, report)
 	analysisStages(b, report.Stages)
 	analysisDiagnosticDetails(b, report)
@@ -291,19 +298,27 @@ func analysisSummary(b *reporting.Builder, report Report) {
 		}
 		return flow.TableCell{Text: fmt.Sprint(count), Style: &flow.TextStyle{Color: color}}
 	}
+	resourceRow := func(name string, s ResourceSummary) []flow.TableCell {
+		return []flow.TableCell{{Text: name}, {Text: strconv.Itoa(s.Declared)},
+			{Text: strconv.Itoa(s.References)}, problemCount(s.Unresolved), problemCount(s.MissingFiles)}
+	}
 	var resources [][]flow.TableCell
 	for _, r := range []struct {
 		name    string
 		summary ResourceSummary
 	}{
-		{"全部资源", report.Resources}, {"图片", report.Images}, {"字体", report.Fonts.ResourceSummary},
+		{"图片", report.Images}, {"字体", report.Fonts.ResourceSummary},
 		{"绘制参数", report.DrawParams.ResourceSummary}, {"颜色空间", report.ColorSpaces},
 		{"模板", report.Templates}, {"复合图元", report.Composites}, {"图案", report.Patterns},
 	} {
-		resources = append(resources, []flow.TableCell{{Text: r.name}, {Text: fmt.Sprint(r.summary.Declared)},
-			{Text: fmt.Sprint(r.summary.References)}, problemCount(r.summary.Unresolved), problemCount(r.summary.MissingFiles)})
+		resources = append(resources, resourceRow(r.name, r.summary))
 	}
-	b.Table([]string{"资源类别", "定义 / 声明", "引用次数", "未解析", "缺失文件"}, resources, []float64{42, 33, 33, 33, 33})
+	b.Table([]string{"资源类别", "定义 / 声明", "引用次数", "未解析", "缺失文件"}, resources, nil, reporting.TableOptions{
+		ColumnWeights: []float64{42, 33, 33, 33, 33},
+		ColumnAlign:   []string{"left", "right", "right", "right", "right"},
+		Striped:       true,
+		TotalRow:      resourceRow("全部资源", report.Resources),
+	})
 }
 
 func analysisDocuments(b *reporting.Builder, documents []DocumentInfo) {
@@ -366,8 +381,14 @@ func analysisFonts(b *reporting.Builder, resources []ResourceInfo) {
 		return
 	}
 	b.Heading(2, "字体明细", nil)
+	start := len(b.Document.Blocks)
 	b.Paragraph("使用次数为结构扫描计数；未嵌入不代表字体缺失，也不表示已找到可用的系统字体。", &reporting.Muted)
-	b.Table([]string{"文档 / ID", "字体名称 / 族名", "嵌入状态 / 文件", "样式 / 字符集", "使用次数"}, rows, []float64{24, 44, 60, 32, 14}, reporting.TableOptions{SplitRows: true, ColumnAlign: []string{"left", "left", "left", "left", "center"}})
+	// 保留标题、说明和首行，允许后续字体跨页。
+	if len(b.Document.Blocks) > start {
+		b.Document.Blocks[start].KeepWithNext = true
+	}
+	b.Table([]string{"文档 / ID", "字体名称 / 族名", "嵌入状态 / 文件", "样式 / 字符集", "使用次数"}, rows,
+		[]float64{21, 41, 43, 50, 19}, reporting.TableOptions{SplitRows: true, Striped: true, ColumnAlign: []string{"left", "left", "left", "left", "center"}})
 }
 
 func analysisAttachments(b *reporting.Builder, attachments []AttachmentInfo) {

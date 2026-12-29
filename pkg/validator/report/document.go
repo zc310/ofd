@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/zc310/ofd/internal/version"
@@ -55,11 +56,14 @@ func Build(ctx context.Context, report validator.Report, options Options) (*crea
 		return nil, err
 	}
 	b.Heading(1, "OFD 校验报告", nil)
-	info := "输入文件：" + report.Input.Path + "\n检测时间：" + reportTime(report)
-	if report.Profile != "" {
-		info += "\n校验规范：" + report.Profile
+	info := []reporting.Field{
+		{Label: "检测时间", Value: reportTime(report)},
+		{Label: "耗时", Value: fmt.Sprintf("%d ms", report.DurationMS)},
 	}
-	b.Paragraph(info, nil)
+	if report.Profile != "" {
+		info = append(info, reporting.Field{Label: "校验规范", Value: report.Profile})
+	}
+	b.KeyValues(append(info, reporting.Field{Label: "输入文件", Value: report.Input.Path}))
 	variant := "danger"
 	switch report.Status {
 	case validator.StatusValid:
@@ -73,10 +77,19 @@ func Build(ctx context.Context, report validator.Report, options Options) (*crea
 		variant = "danger"
 	}
 	b.Callout(variant, "校验状态："+report.Status.Label(), "校验结论仅覆盖本次检查范围，未执行项不代表通过。")
-	b.Table([]string{"错误", "警告", "提示", "文件", "耗时"}, [][]flow.TableCell{{
-		{Text: fmt.Sprint(report.Summary.Errors)}, {Text: fmt.Sprint(report.Summary.Warnings)}, {Text: fmt.Sprint(report.Summary.Infos)},
-		{Text: fmt.Sprint(report.Summary.Files)}, {Text: fmt.Sprintf("%d ms", report.DurationMS)},
-	}}, []float64{34.8, 34.8, 34.8, 34.8, 34.8})
+	var errorVariant, warningVariant string
+	if report.Summary.Errors > 0 {
+		errorVariant = "danger"
+	}
+	if report.Summary.Warnings > 0 {
+		warningVariant = "warning"
+	}
+	b.Metrics([]reporting.Metric{
+		{Label: "错误", Value: strconv.Itoa(report.Summary.Errors), Variant: errorVariant},
+		{Label: "警告", Value: strconv.Itoa(report.Summary.Warnings), Variant: warningVariant},
+		{Label: "提示", Value: strconv.Itoa(report.Summary.Infos), Variant: "info"},
+		{Label: "文件", Value: strconv.Itoa(report.Summary.Files)},
+	})
 	b.Heading(2, "检查结果", nil)
 	var checks [][]flow.TableCell
 	for _, check := range report.Checks {
@@ -85,7 +98,9 @@ func Build(ctx context.Context, report validator.Report, options Options) (*crea
 			{Text: check.StatusLabel(), Style: &flow.TextStyle{Color: checkStatusColor(check.Status)}},
 		})
 	}
-	b.Table([]string{"检查项", "状态"}, checks, []float64{120, 54})
+	b.Table([]string{"检查项", "状态"}, checks, nil, reporting.TableOptions{
+		ColumnWeights: []float64{120, 54}, ColumnAlign: []string{"left", "center"}, Striped: true,
+	})
 	b.Heading(2, fmt.Sprintf("问题明细（%d 条）", len(report.Issues)), nil)
 	if len(report.Issues) == 0 {
 		b.Paragraph("未发现问题。", nil)
@@ -123,7 +138,8 @@ func Build(ctx context.Context, report validator.Report, options Options) (*crea
 	}
 	if len(issues) > 0 {
 		b.Table([]string{"序号", "级别 / 阶段", "文件 / XML 路径", "问题说明"}, issues,
-			[]float64{12, 25, 57, 80}, reporting.TableOptions{SplitRows: true, ColumnAlign: []string{"center", "center"}})
+			nil, reporting.TableOptions{SplitRows: true, ColumnAlign: []string{"center", "center"},
+				ColumnWeights: []float64{12, 25, 57, 80}, Striped: true})
 	}
 	return b.Build()
 }

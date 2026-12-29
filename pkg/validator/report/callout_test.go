@@ -10,6 +10,28 @@ import (
 	"github.com/zc310/ofd/pkg/validator"
 )
 
+func TestValidationMetricsHighlightNonzeroSummaryCounts(t *testing.T) {
+	r := sampleReport()
+	r.Status = validator.StatusPartial
+	r.Summary.Errors, r.Summary.Warnings = 123, 456
+	doc, err := Build(t.Context(), r, Options{Font: issueTableFont(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]creator.Color{"123": reporting.Red, "456": reporting.Orange}
+	for _, item := range doc.Pages[0].Items {
+		if v, ok := item.(creator.Text); ok {
+			value := issueText(v)
+			if color, found := want[value]; found && reflect.DeepEqual(v.FillColor, &color) {
+				delete(want, value)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("未找到对应颜色的汇总值：%v", want)
+	}
+}
+
 func TestValidationReportCalloutReflectsStatusAndWarnings(t *testing.T) {
 	font := testFont(t)
 	for _, test := range []struct {
