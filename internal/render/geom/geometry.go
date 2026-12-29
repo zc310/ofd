@@ -59,6 +59,11 @@ func NewPath(commands int) *Path {
 	return canvas.NewPathFromData(make([]float64, 0, 8*min(commands, 1024)))
 }
 
+// NewLinearPath 的移动、直线和闭合指令各占四个数值。
+func NewLinearPath(commands int) *Path {
+	return canvas.NewPathFromData(make([]float64, 0, 4*min(commands, 2048)))
+}
+
 func Rectangle(width, height float64) *Path { return canvas.Rectangle(width, height) }
 func RoundedRectangle(width, height, radius float64) *Path {
 	return canvas.RoundedRectangle(width, height, radius)

@@ -106,6 +106,21 @@ func (p *Document) pageWithReport(page *parser.Page, visibility PageVisibility, 
 	}
 	box := pageContent.Area.PhysicalBox
 	return factory(box.Width, box.Height, func(ctx DrawContext) {
+		if recorder, ok := ctx.(interface{ ReserveLayers(count int) }); ok && pageContent.Content != nil {
+			// 背景和可见图层的顶层对象通常各产生一条记录，嵌套对象按需增长。
+			const limit = 4096
+			count := 1
+			for _, layer := range pageContent.Content.Layer {
+				if layer != nil && !visibility.HiddenLayers[layer.ID] {
+					count += min(limit-count, len(layer.Items))
+					if count == limit {
+						break
+					}
+				}
+			}
+			// 一个文字对象可能拆成多个绘制片段，给密集页面留出少量余量。
+			recorder.ReserveLayers(min(limit, count+count/2))
+		}
 		if referenceFonts {
 			budget.enablePDFReferenceText(ctx)
 		}

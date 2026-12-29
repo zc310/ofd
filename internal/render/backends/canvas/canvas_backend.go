@@ -41,6 +41,13 @@ func newCanvasBackend(ctx *canvas.Context) drawing.DrawContext {
 // Linear/RadialGradient 作为文字着色图案序列化。
 func (b *canvasBackend) ShadingText() bool { return b.vector }
 
+// ReserveLayers 仅用于记录矢量场景，不影响直接绘制的后端。
+func (b *canvasBackend) ReserveLayers(count int) {
+	if scene, ok := b.ctx.Renderer.(*canvas.Canvas); ok {
+		scene.ReserveLayers(count)
+	}
+}
+
 // PDFReferenceText 表示原生文字可以交给 PDF 写入器直接编码。
 func (b *canvasBackend) PDFReferenceText() bool {
 	_, nativeClip := b.ctx.Renderer.(canvas.ClippedTextRenderer)

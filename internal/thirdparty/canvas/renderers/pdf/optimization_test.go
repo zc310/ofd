@@ -19,6 +19,35 @@ import (
 	ctext "github.com/zc310/ofd/internal/thirdparty/canvas/text"
 )
 
+func TestNewPageReusesOnlyCompletedBoundedPageContent(t *testing.T) {
+	var out bytes.Buffer
+	writer := newPDFWriter(&out)
+	writer.compress = false
+	first := writer.NewPage(100, 100)
+	_, _ = first.WriteString(" %first-page\n")
+	first.SetAlpha(0.5)
+	buf := first.Buffer
+	next := writer.NewPage(120, 80)
+	if next.Buffer != buf || first.Buffer == buf || next.alpha != 1 || len(next.resources) != 0 ||
+		strings.Contains(next.String(), "first-page") {
+		t.Fatal("换页没有隔离内容、资源或图形状态")
+	}
+	_, _ = next.WriteString(" %second-page\n")
+	next.Grow(2 << 20)
+	last := writer.NewPage(100, 100)
+	if last.Buffer == next.Buffer || last.Cap() > 1<<20 {
+		t.Fatal("大页缓冲区被下一页保留")
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{"%first-page", "%second-page"} {
+		if bytes.Count(out.Bytes(), []byte(marker)) != 1 {
+			t.Fatalf("页面内容丢失或重复：%s", marker)
+		}
+	}
+}
+
 func TestPDFDecimalPreservesLegacyRounding(t *testing.T) {
 	values := make([]float64, 0, 2013)
 	values = append(values,

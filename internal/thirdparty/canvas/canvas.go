@@ -797,6 +797,20 @@ func (c *Canvas) Size() (float64, float64) {
 	return c.W, c.H
 }
 
+// ReserveLayers 为当前层级预留绘制记录，不改变已有内容或回放顺序。
+func (c *Canvas) ReserveLayers(count int) {
+	current := c.layers[c.zindex]
+	if count <= cap(current) {
+		return
+	}
+	if c.layers == nil {
+		c.layers = map[int][]layer{}
+	}
+	layers := make([]layer, len(current), count)
+	copy(layers, current)
+	c.layers[c.zindex] = layers
+}
+
 // RenderPath renders a path to the canvas using a style and a transformation matrix.
 func (c *Canvas) RenderPath(path *Path, style Style, m Matrix) {
 	if c.layers == nil {

@@ -50,13 +50,27 @@ func Object(object spec.PathObject, parentCTM *spec.CTM) *geom.Path {
 	return New(&object.CtPath, transform)
 }
 
+// 表格边框等短路径通常只含直线。限制预扫描长度，长路径沿用通用容量估计。
+func newObjectPath(commands spec.PathData) *geom.Path {
+	if len(commands) <= 16 {
+		for i := range commands {
+			kind := commands[i].Type
+			if kind == spec.CubicBezier || kind == spec.QuadTo || kind == spec.ArcTo {
+				return geom.NewPath(len(commands))
+			}
+		}
+		return geom.NewLinearPath(len(commands))
+	}
+	return geom.NewPath(len(commands))
+}
+
 // New 按给定仿射坐标变换构造路径，跳过参数缺失或坐标非有限的命令。
 // 圆弧的半径、轴向及扫掠方向与端点一起变换。
 func New(cp *spec.CtPath, transform func(pt spec.StPos) (float64, float64)) *geom.Path {
 	if cp == nil || transform == nil {
 		return &geom.Path{}
 	}
-	pa := geom.NewPath(len(cp.AbbreviatedData))
+	pa := newObjectPath(cp.AbbreviatedData)
 	var current, start spec.StPos
 	for _, cmd := range cp.AbbreviatedData {
 		switch cmd.Type {

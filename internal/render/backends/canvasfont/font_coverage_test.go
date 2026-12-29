@@ -50,6 +50,18 @@ func coverageTestFamily(t *testing.T) (*canvas.FontFamily, *coverageCmapProbe) {
 	return family, probe
 }
 
+func TestFontCoverageDeduplicatesMixedASCIIAndUnicode(t *testing.T) {
+	family, probe := coverageTestFamily(t)
+	face := family.Face(cjkProbeSize).Font
+	probe.calls.Store(0)
+	if !fontCoversValue(face, "1qé1qé") || probe.calls.Load() != 3 {
+		t.Fatalf("混合文字应查询三个不同字符，实际 %d 次", probe.calls.Load())
+	}
+	if fontCoversValue(face, "1qé1qé中") {
+		t.Fatal("混合文字末尾的缺字未检出")
+	}
+}
+
 func TestTextCoverageCacheReusesPositiveAndNegativeResults(t *testing.T) {
 	fonts := NewFonts(nil)
 	defer fonts.Close()

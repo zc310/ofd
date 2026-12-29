@@ -66,12 +66,22 @@ func (w *pdfPageWriter) popState(state pdfGraphicsState) {
 
 // NewPage starts a new page.
 func (w *pdfWriter) NewPage(width, height float64) *pdfPageWriter {
+	var content *bytes.Buffer
 	if w.page != nil {
 		w.pages = append(w.pages, w.page.writePage(pdfRef(3)))
+		// 内容流已同步写出。只转移普通页面的缓冲区，不共享图形状态或 Form 资源。
+		if w.page.Cap() <= 1<<20 {
+			content = w.page.Buffer
+			w.page.Buffer = &bytes.Buffer{}
+			content.Reset()
+		}
 	}
 
 	// for defaults see https://help.adobe.com/pdfl_sdk/15/PDFL_SDK_HTMLHelp/PDFL_SDK_HTMLHelp/API_References/PDFL_API_Reference/PDFEdit_Layer/General.html#_t_PDEGraphicState
 	w.page = w.newContentWriter(width, height)
+	if content != nil {
+		w.page.Buffer = content
+	}
 	m := canvas.Identity.Scale(ptPerMm, ptPerMm)
 	_, _ = fmt.Fprintf(w.page, " %v %v %v %v %v %v cm", dec(m[0][0]), dec(m[1][0]), dec(m[0][1]), dec(m[1][1]), dec(m[0][2]), dec(m[1][2]))
 	return w.page

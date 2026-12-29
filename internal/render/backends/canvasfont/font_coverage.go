@@ -56,16 +56,31 @@ func (p *Fonts) fontCoversValue(loadedFont *canvas.Font, value string) bool {
 // fontCoversValue 用有界集合对当前文字去重。集合满后仍检查全部后续字符，
 // 只是不再记录新字符；超长文字可以不缓存，但不能截断检查范围。
 func fontCoversValue(loadedFont *canvas.Font, value string) bool {
-	seen := make(map[rune]bool, 32)
+	// 编号和路径通常只含 ASCII；用两个位图避免为每段短文字分配哈希表。
+	var ascii [2]uint64
+	var seen map[rune]bool
+	count := 0
 	for _, r := range value {
-		if seen[r] {
+		if r < 128 {
+			if ascii[r/64]&(uint64(1)<<(r%64)) != 0 {
+				continue
+			}
+		} else if seen[r] {
 			continue
 		}
 		if loadedFont.GlyphIndex(r) == 0 {
 			return false
 		}
-		if len(seen) < textCoverageDedupLimit {
-			seen[r] = true
+		if count < textCoverageDedupLimit {
+			if r < 128 {
+				ascii[r/64] |= uint64(1) << (r % 64)
+			} else {
+				if seen == nil {
+					seen = make(map[rune]bool)
+				}
+				seen[r] = true
+			}
+			count++
 		}
 	}
 	return true
