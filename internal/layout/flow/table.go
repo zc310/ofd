@@ -22,6 +22,7 @@ type preparedTable struct {
 	colOffsets            []float64
 	headerRows            int
 	groups                []rowGroup
+	tailHeight            float64
 	caption, continuation []textLine
 	captionStyle          TextStyle
 }
@@ -40,6 +41,7 @@ type preparedCell struct {
 type rowGroup struct {
 	start, end int
 	height     float64
+	keepWhole  bool
 }
 
 func (t *preparedTable) height() float64 {
@@ -62,9 +64,12 @@ func (t *preparedTable) captionHeight(continued bool) float64 {
 }
 
 func (t *preparedTable) minimumHeight() float64 {
+	if len(t.groups) == 2 && t.tailHeight > 0 {
+		return t.height()
+	}
 	height := t.rowOffsets[t.headerRows] + t.captionHeight(false)
 	if len(t.groups) > 0 {
-		if t.splitRows {
+		if t.splitRows && !t.groups[0].keepWhole {
 			height += t.minimumRowFragment(t.groups[0].start).height()
 		} else {
 			height += t.groups[0].height
@@ -143,50 +148,26 @@ func (e *engine) prepareTable(p preparedBlock) (preparedBlock, error) {
 	if err := e.prepareTableCaptions(t, p.block.Table); err != nil {
 		return p, err
 	}
-	occupied := make([][]bool, len(grid))
+	positions := NewTableGrid(len(grid), cols, headers, t.splitRows)
 	heights := make([]float64, len(grid))
 	rowEnds := make([]int, len(grid))
+	cellCount := 0
 	for r := range grid {
-		occupied[r] = make([]bool, cols)
 		heights[r] = 2 * cellPadding
 		rowEnds[r] = r + 1
+		cellCount += len(grid[r])
 	}
+	t.cells = make([]preparedCell, 0, cellCount)
 	for r, row := range grid {
 		if err := e.state.ctx.Err(); err != nil {
 			return p, err
 		}
-		col := 0
 		for c, cell := range row {
-			for col < cols && occupied[r][col] {
-				col++
+			pos, err := positions.Place(cell.RowSpan, cell.ColSpan)
+			if err != nil {
+				return p, fmt.Errorf("grid[%d][%d]: %w", r, c, err)
 			}
-			rowSpan, colSpan := cell.RowSpan, cell.ColSpan
-			if rowSpan < 0 || colSpan < 0 {
-				return p, fmt.Errorf("grid[%d][%d]: row_span/col_span 不能为负数", r, c)
-			}
-			if rowSpan == 0 {
-				rowSpan = 1
-			}
-			if colSpan == 0 {
-				colSpan = 1
-			}
-			if colSpan > cols-col || rowSpan > len(grid)-r {
-				return p, fmt.Errorf("grid[%d][%d]: 合并跨度超出网格", r, c)
-			}
-			if r < headers && rowSpan > headers-r {
-				return p, fmt.Errorf("grid[%d][%d]: 合并单元格不能跨越表头与正文边界", r, c)
-			}
-			if t.splitRows && r >= headers && rowSpan > 1 {
-				return p, fmt.Errorf("grid[%d][%d]: split_rows 暂不支持正文 row_span 大于 1", r, c)
-			}
-			for y := r; y < r+rowSpan; y++ {
-				for x := col; x < col+colSpan; x++ {
-					if occupied[y][x] {
-						return p, fmt.Errorf("grid[%d][%d]: 合并单元格重叠", r, c)
-					}
-					occupied[y][x] = true
-				}
-			}
+			col, rowSpan, colSpan := pos.Col, pos.RowSpan, pos.ColSpan
 			style := p.style
 			style.SpaceBefore, style.SpaceAfter, style.FirstLineIndent = 0, 0, 0
 			if len(p.block.Table.Columns) > 0 && p.block.Table.Columns[col].Align != "" {
@@ -220,12 +201,9 @@ func (e *engine) prepareTable(p preparedBlock) (preparedBlock, error) {
 			}
 			t.cells = append(t.cells, preparedCell{row: r, col: col, rowSpan: rowSpan, colSpan: colSpan, runs: runs, style: style, appearance: appearance, noWrap: noWrap})
 			rowEnds[r] = max(rowEnds[r], r+rowSpan)
-			col += colSpan
 		}
-		for c, full := range occupied[r] {
-			if !full {
-				return p, fmt.Errorf("grid[%d]: 第 %d 列未被单元格覆盖", r, c)
-			}
+		if err := positions.EndRow(); err != nil {
+			return p, fmt.Errorf("grid[%d]: %w", r, err)
 		}
 		t.rowCells[r+1] = len(t.cells)
 	}
@@ -281,6 +259,8 @@ func (e *engine) prepareTable(p preparedBlock) (preparedBlock, error) {
 	for r, height := range heights {
 		t.rowOffsets[r+1] = t.rowOffsets[r] + height
 	}
+	// 脚注、栏平衡和公文的可用高度会动态变化，仍沿用逐行续排。
+	fixedHeight := len(e.state.opts.noteTargets) == 0 && e.state.opts.balance == nil && e.state.opts.Official == nil
 	for start := headers; start < len(grid); {
 		end := start + 1
 		for r := start; r < end; r++ {
@@ -291,7 +271,9 @@ func (e *engine) prepareTable(p preparedBlock) (preparedBlock, error) {
 		if start == headers {
 			captionHeight = t.captionHeight(false)
 		}
-		if !t.splitRows && group.height+t.rowOffsets[headers]+captionHeight > e.contentHeight+0.001 {
+		fits := group.height+t.rowOffsets[headers]+captionHeight <= e.contentHeight+0.001
+		group.keepWhole = fixedHeight && p.block.Table.PreferWholeRows && fits
+		if !t.splitRows && !fits {
 			return p, fmt.Errorf("grid[%d:%d]: 行组与表头总高超过整页版心", start, end)
 		}
 		t.groups = append(t.groups, group)
@@ -299,6 +281,13 @@ func (e *engine) prepareTable(p preparedBlock) (preparedBlock, error) {
 	}
 	if t.rowOffsets[headers]+t.captionHeight(false) > e.contentHeight+0.001 {
 		return p, fmt.Errorf("表头高度超过整页版心")
+	}
+	// 末组可能包含跨行单元格。按实际行组和对应的首表题或续表题试算。
+	if n := len(t.groups); p.block.Table.KeepLastRows && n >= 2 && fixedHeight {
+		h := t.groups[n-2].height + t.groups[n-1].height
+		if h+t.rowOffsets[headers]+t.captionHeight(n > 2) <= e.contentHeight+0.001 {
+			t.tailHeight = h
+		}
 	}
 	p.table = t
 	return p, nil
@@ -345,7 +334,7 @@ func (e *engine) placeTable(ctx context.Context, p *preparedBlock) error {
 	if t.headerRows > 0 {
 		e.drawTableRows(t, 0, t.headerRows)
 	}
-	for _, group := range t.groups {
+	for i, group := range t.groups {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -354,7 +343,11 @@ func (e *engine) placeTable(ctx context.Context, p *preparedBlock) error {
 		if err != nil {
 			return err
 		}
-		if e.y-group.height < e.flowBottom()+plan.height-0.001 {
+		need := group.height
+		if i == len(t.groups)-2 {
+			need = max(need, t.tailHeight)
+		}
+		if e.y-need < e.flowBottom()+plan.height-0.001 {
 			e.nextColumn()
 			lines = append(t.noteLines(0, t.headerRows), lines...)
 			plan, err = e.planFootnotes(lines, e.currentFootnotes())

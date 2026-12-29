@@ -33,8 +33,19 @@ func (e *engine) segments(inlines []Run, sizePT float64, base metricKey) [][]ato
 	for _, inline := range inlines {
 		count += utf8.RuneCountInString(inline.Text)
 	}
-	runes := make([]rune, 0, count)
-	styles := make([]styledRune, 0, count)
+	// 短单元格共用本轮排版的临时空间。buildSegment 将文字和样式复制到
+	// atom，返回结果不引用这些切片；长段落单独分配，避免长期持有大数组。
+	const limit = 256
+	runes := e.segmentRunes[:0]
+	styles := e.segmentStyles[:0]
+	if count > cap(styles) {
+		capacity := max(count, min(limit, 2*cap(styles)))
+		runes = make([]rune, 0, capacity)
+		styles = make([]styledRune, 0, capacity)
+		if count <= limit {
+			e.segmentRunes, e.segmentStyles = runes, styles
+		}
+	}
 	glueID := 0
 	for _, inline := range inlines {
 		if inline.Text == "" {
@@ -128,6 +139,9 @@ func (e *engine) segments(inlines []Run, sizePT float64, base metricKey) [][]ato
 		if line.IsMandatoryBreak {
 			result = append(result, nil)
 		}
+	}
+	if glueID == 0 {
+		return result
 	}
 	return joinGlued(result)
 }

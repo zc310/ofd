@@ -95,6 +95,13 @@ func newLayoutPass(ctx context.Context, opts Options) (*layoutState, *engine, er
 
 // validatePageSetup 校验页面尺寸、页边距及页眉页脚所需空间。
 func validatePageSetup(opts Options) error {
+	for _, align := range []string{opts.HeaderAlign, opts.FooterAlign} {
+		switch align {
+		case "", "left", "center", "right":
+		default:
+			return fmt.Errorf("%w: 页眉页脚对齐方式必须为 left、center 或 right", errContent)
+		}
+	}
 	for _, value := range []float64{opts.PageSize.Width, opts.PageSize.Height, opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft} {
 		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 			return fmt.Errorf("页面尺寸和页边距必须为有限非负数")

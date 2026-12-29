@@ -10,6 +10,9 @@ import (
 
 // 在目录展开与多轮分页之前解析样式，只复制需要修改的主题、块和表格。
 func prepareStyles(ctx context.Context, source []Block, opts Options) ([]Block, Options, error) {
+	if err := validateOverflowWrap(opts.OverflowWrap); err != nil {
+		return nil, opts, err
+	}
 	styles := make(map[string]TextStyle, len(opts.Styles))
 	visiting := make(map[string]bool)
 	for i, named := range opts.Styles {
@@ -176,6 +179,9 @@ func mergeTextStyle(base, override TextStyle) TextStyle {
 	if override.Align != "" {
 		base.Align = override.Align
 	}
+	if override.OverflowWrap != "" {
+		base.OverflowWrap = override.OverflowWrap
+	}
 	if override.Color != nil {
 		base.Color = override.Color
 	}
@@ -197,5 +203,14 @@ func validateTextStyle(s TextStyle) error {
 	default:
 		return fmt.Errorf("不支持的对齐方式 %q", s.Align)
 	}
-	return nil
+	return validateOverflowWrap(s.OverflowWrap)
+}
+
+func validateOverflowWrap(value string) error {
+	switch value {
+	case "", "normal", "anywhere":
+		return nil
+	default:
+		return fmt.Errorf("%w：不支持的溢出断行方式 %q", errContent, value)
+	}
 }

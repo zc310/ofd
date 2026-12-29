@@ -303,8 +303,10 @@ func (a *layoutState) resolveFont(inline Run, inherited string, r rune) string {
 	if r == '\n' || r == '\r' {
 		return name
 	}
-	var buf sfnt.Buffer
-	candidates := []string{name}
+	// 常见的首选字体、回退字体及同族常规字体无需逐字符分配切片。
+	var local [4]string
+	local[0] = name
+	candidates := local[:1]
 	for _, fallback := range a.opts.FallbackFonts {
 		selected := a.styledFont(fallback, bold, italic)
 		candidates = append(candidates, selected)
@@ -326,7 +328,7 @@ func (a *layoutState) resolveFont(inline Run, inherited string, r rune) string {
 		if face == nil {
 			continue
 		}
-		if glyph, err := face.GlyphIndex(&buf, r); err == nil && glyph != 0 {
+		if glyph, err := a.glyphs.Index(face, r); err == nil && glyph != 0 {
 			return candidate
 		}
 	}
@@ -341,7 +343,6 @@ func (a *layoutState) width(text string, size float64, name string) float64 {
 	if face == nil {
 		return 0
 	}
-	var buf sfnt.Buffer
 	width := 0.0
 	logical := optsLogicalFont(a.opts, a.fontResources[name])
 	for i, r := range text {
@@ -351,10 +352,13 @@ func (a *layoutState) width(text string, size float64, name string) float64 {
 				return 0
 			}
 		}
-		g, err := face.GlyphIndex(&buf, r)
-		if err == nil && g == 0 && logical {
-			width += fallbackRuneWidth(r, size)
-			continue
+		g, advance, err := a.glyphs.Lookup(face, r)
+		if err == nil && g == 0 {
+			if logical {
+				width += fallbackRuneWidth(r, size)
+				continue
+			}
+			advance, err = a.glyphs.Advance(face, g)
 		}
 		if err != nil {
 			if a.err == nil {
@@ -362,14 +366,7 @@ func (a *layoutState) width(text string, size float64, name string) float64 {
 			}
 			continue
 		}
-		advance, err := face.GlyphAdvance(&buf, g, 1000*64, font.HintingNone)
-		if err != nil {
-			if a.err == nil {
-				a.err = err
-			}
-			continue
-		}
-		width += float64(advance) / 64000 * size
+		width += advance * size
 	}
 	return width
 }

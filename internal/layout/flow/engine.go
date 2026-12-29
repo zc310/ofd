@@ -10,8 +10,10 @@ import (
 
 // engine 在单轮排版中维护页面、纵向游标和流式内容状态。
 type engine struct {
-	geometry pageGeometry
-	state    *layoutState
+	geometry      pageGeometry
+	state         *layoutState
+	segmentRunes  []rune
+	segmentStyles []styledRune
 
 	pages     []creator.Page
 	pageIndex int
@@ -84,6 +86,7 @@ type layoutState struct {
 	ctx                     context.Context
 	opts                    Options
 	faces                   map[string]*sfnt.Font
+	glyphs                  GlyphCache
 	fonts                   []creator.Font
 	err                     error
 	headings                []heading

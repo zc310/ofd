@@ -13,6 +13,8 @@ type Options struct {
 	MarginBottom         float64
 	MarginLeft           float64
 	Theme                Theme
+	OverflowWrap         string
+	ShrinkTallImages     bool
 	Official             *Official
 	Columns              Columns
 	Styles               []NamedStyle
@@ -31,6 +33,10 @@ type Options struct {
 	PageNumbers          bool
 	Header               string
 	Footer               string
+	HeaderAlign          string
+	FooterAlign          string
+	HeaderLine           bool
+	FooterLine           bool
 	GenerateOutlines     bool
 	previousPages        map[string]int
 	ReferencePageNumbers string

@@ -107,8 +107,25 @@ func (e *engine) placeSplitTable(ctx context.Context, p *preparedBlock) error {
 		copyBlock.table = &copyTable
 		return e.placeTable(ctx, &copyBlock)
 	}
-	for _, group := range t.groups {
+	for i, group := range t.groups {
 		row := group.start // split_rows 的正文没有 RowSpan，每个组恰好一行。
+		// 只在逻辑行开始前尝试整体换栏，超高行继续按文字行拆分。
+		need := 0.0
+		if group.keepWhole {
+			need = group.height
+		}
+		if i == len(t.groups)-2 {
+			need = max(need, t.tailHeight)
+		}
+		if need > 0 && e.hasContent() {
+			if first {
+				need += t.captionHeight(false) + t.rowOffsets[t.headerRows] + p.style.SpaceBefore
+			}
+			if e.y-need < e.flowBottom()-0.001 {
+				e.nextColumn()
+				newSegment = true
+			}
+		}
 		starts := make([]int, t.rowCells[row+1]-t.rowCells[row])
 		for {
 			if err := ctx.Err(); err != nil {

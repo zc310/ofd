@@ -343,6 +343,25 @@ flow:
 支持左对齐、居中、右对齐和两端对齐。页眉、页脚支持 `{page}`、`{pages}`；
 `PageNumbers` 会在页脚后追加当前页和总页数。对应页边距需要能容纳整行文字。
 
+## 超长文字断行
+
+Go API 默认按 Unicode UAX #14 断行，整行容不下的单词会使排版失败。
+对于路径、长编号或连续英文，可在文档或局部样式上启用 `WrapAnywhere`：
+
+```go
+opts := flow.DefaultOptions()
+opts.OverflowWrap = flow.WrapAnywhere
+doc := flow.New(opts)
+doc.AddParagraph(strings.Repeat("W", 120))
+doc.AddParagraph("INV-2026-001", flow.TextStyle{OverflowWrap: flow.WrapNormal})
+```
+
+`TextStyle.OverflowWrap` 空值继承上层设置，`WrapNormal` 显式恢复普通断行。
+`WrapAnywhere` 先尝试正常断点，仅当片段单独放入一行仍然过宽时，才按完整字素拆分。
+折行考虑首行缩进、列表标记、图标与内边距，保留跨样式的组合字符、链接及原始文字。
+可见的 `\uXXXX` 和 `\UXXXXXXXX` 转义、行内代码、脚注编号仍作为整体；
+单个不可拆单元放不下时仍报错。代码块使用独立的折行规则。
+
 ## 两端对齐
 
 `TextStyle.Align: "justify"` 将自动换行的行铺满可用宽度。段末、显式换行（`\n`、`\r\n`、`\r`）
@@ -428,7 +447,12 @@ doc.AddHeading(1, "Wide tables")
 | `{section_pages}` | 本节实际页数。 |
 
 自动页码沿用 `{page} / {pages}`。需要显示“本节第几页／本节总页数”时，关闭自动页码，
-用 `Footer` 自定义，例如 `"{page} / {section_pages}"`。
+用 `Footer` 自定义，例如 `"{section_page} / {section_pages}"`。
+
+Go API 的 `Options.HeaderAlign` 和 `FooterAlign` 支持 `left`、`center`、`right`，
+默认分别靠左、居中。`HeaderLine` 和 `FooterLine` 默认关闭，开启时仅在有对应文字的页面
+绘制与版心等宽的主题边框色分隔线。页眉线需要额外预留 2mm 上边距。
+这些设置适用于所有普通分节，公文仍使用专用页码版式。
 分节不写入自定义 OFD 节点，所有页面通过标准 `Page.Area` 表达实际尺寸，页脚是普通文字。
 
 ## 等宽分栏与换栏
@@ -619,7 +643,7 @@ GB/T 33190—2016 §11.1 的标准属性写出。
 | 引用 | `Block{Kind: "quote"}`；灰色文字及左侧竖线，可跨页／栏。 |
 | 代码 | `Block{Kind: "code", Text: source, CodeLang: "go"}`；等宽字体、浅灰底，默认灰字。设置 `Options.Highlighter` 后，已知语言可使用语法高亮；无语言或未知语言使用灰字、不自动猜测。保留缩进和内部空行，每页／栏一个圆角面板，语言标签只出现在第一段。超宽行按面板宽度自动折行，超长不可断片段按字素细分，单字素也无法容纳时才报错。 |
 | 分隔线 | `Block{Kind: "thematic_break"}`；输出普通 OFD 填充路径。 |
-| 图片 | `AddImage`；支持 PNG/JPEG/GIF、左中右对齐及 contain/stretch；尺寸缺省按 96 DPI 推算，单边指定时保持比例，超宽等比缩小。图片与多行图注整块分页，超高报错。 |
+| 图片 | `AddImage`；支持 PNG/JPEG/GIF、左中右对齐及 contain/stretch；尺寸缺省按 96 DPI 推算，单边指定时保持比例，超宽等比缩小。图片与多行图注整块分页，超高默认报错，Go API 可启用 `ShrinkTallImages`。 |
 | 固定区域 | `AddFixed` 或 `fixed` 块；插入原始文字、路径、图片和复合图元，按声明宽高预留空间，区域与图注整块分页。 |
 | 脚注 | `Options.Footnotes` 定义，`Run.Footnote` 引用；注释与引用行或表格行组同页，页底自动预留空间，编号标记可双向跳转。 |
 | 表格 | `AddTable`；支持纯文本简写、合并网格、局部样式与链接，固定或自动列宽、单元格外观、表题与续表题，续页重复完整表头。默认超高行组报错；`SplitRows` 可拆分普通及 ColSpan 单元格。 |
@@ -686,6 +710,10 @@ Markdown 导入器用它组合 GitHub 风格 Alerts；仍只输出标准文字�
 
 当前支持水平排列的中文和英文。复杂文字塑形、双向文字和浮动环绕暂不支持。
 普通及 ColSpan 单元格可通过 `SplitRows` 跨页或跨栏续排，正文 RowSpan 单元格不支持拆分。
+Go API 同时设置 `PreferWholeRows: true` 时，能连同表头和题注放入新栏的行优先整行换栏，
+超高行仍可拆分。涉及脚注、栏平衡或公文排版时保留逐行续排方式。
+Go API 可设置 `flow.Table{KeepLastRows: true}`，让末两个正文行组尽量同栏，适合末行合计。
+跨行关联的多行视为一组。若连同表头、题注超过整栏高度，或涉及脚注、栏平衡、公文排版，则沿用常规分页。
 
 ## 提示框 Callout
 
@@ -977,7 +1005,8 @@ doc.AddTable(flow.Table{
 
 `NoWrap` 禁止自动换行，保留显式 `\n`；可用于金额、日期和编号列，宽度不足时不会静默拆开。
 合并单元格覆盖的任一列设置 `NoWrap` 时，该合并单元格也禁止自动换行。
-普通列继续使用 UAX #14 换行，长词不能从中间强行拆开。
+普通列默认按 UAX #14 换行。启用 `WrapAnywhere` 时自动列宽按不可拆单元计算最小宽度，
+再按最终列宽换行；`NoWrap` 优先于 `WrapAnywhere`。
 `Columns[].Align` 控制水平对齐；跨列单元格继承起始列设置，单元格 `Style.Align` 可以覆盖。
 
 `Table.CellStyle` 设置全表默认外观，`TableCell.Appearance` 按字段覆盖：
@@ -1043,7 +1072,10 @@ doc.AddImage(flow.Image{
 `Width`/`Height` 为毫米，单边缺省按原图比例推算；两者均省略按 96 DPI 换算自然尺寸。
 `Fit: "contain"` 将双边尺寸视为容纳框，保持比例；`"stretch"` 需要显式提供双边尺寸并拉伸。
 `Fit` 留空时保留原有 flow 行为：双边指定时拉伸，单边指定时保持比例。
-所有模式都会把超出当前栏可用宽度的图片整体等比缩小，超高图片或图注报错。
+所有模式都会把超出当前栏可用宽度的图片整体等比缩小，超高图片或图注默认报错。
+Go API 可设置 `opts.ShrinkTallImages = true`，排版时先扣除图注和间距，
+再将超高图片等比缩小到完整栏高内。当前栏剩余空间不足时整块换栏或换页，
+不会为填满页尾而缩小图片。图注和间距本身已占满整栏时仍然报错。
 输出仍使用 GB/T 33190—2016 第 5.3 条成像模型中的标准图像和文字对象。
 
 YAML/JSON 对应 `flow.blocks[].image` 的同名 snake_case 字段：

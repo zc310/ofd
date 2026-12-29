@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strings"
@@ -204,13 +205,22 @@ func (e *engine) emitPageDecorations() error {
 			return fmt.Errorf("页码样式: %w", err)
 		}
 		replacer := strings.NewReplacer("{page}", page.label, "{pages}", fmt.Sprint(len(e.pages)), "{physical_page}", fmt.Sprint(i+1), "{section_page}", fmt.Sprint(page.sectionPage+1), "{section_pages}", fmt.Sprint(counts[page.sectionIndex]))
+		headerMargin := e.geometry.MarginTop
+		if a.opts.HeaderLine {
+			// 页眉下方需为分隔线留白；页脚上方已有 4mm 间隔。
+			headerMargin -= 2
+		}
 		for _, area := range []struct {
 			text        string
 			margin, top float64
 			align       string
+			line        bool
+			lineY       float64
 		}{
-			{header, e.geometry.MarginTop, e.geometry.PageHeight - 4, "left"},
-			{footer, e.geometry.MarginBottom, e.geometry.MarginBottom - 4, "center"},
+			{header, headerMargin, e.geometry.PageHeight - 4, cmp.Or(a.opts.HeaderAlign, "left"),
+				a.opts.HeaderLine, e.geometry.PageHeight - e.geometry.MarginTop + 1},
+			{footer, e.geometry.MarginBottom, e.geometry.MarginBottom - 4, cmp.Or(a.opts.FooterAlign, "center"),
+				a.opts.FooterLine, e.geometry.MarginBottom - 2},
 		} {
 			if area.text == "" {
 				continue
@@ -224,6 +234,9 @@ func (e *engine) emitPageDecorations() error {
 			}
 			style.Align = area.align
 			e.drawLine(lines[0], style, e.contentLeft, e.contentWidth, area.top)
+			if area.line {
+				e.fillRect(e.contentLeft, area.lineY, e.contentWidth, 0.2, a.opts.Theme.BorderColor)
+			}
 		}
 	}
 	return a.err

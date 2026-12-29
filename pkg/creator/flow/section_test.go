@@ -15,6 +15,22 @@ import (
 
 func ptr[T any](value T) *T { return &value }
 
+func TestHeaderAndFooterAlignRejectInvalidValues(t *testing.T) {
+	for _, header := range []bool{false, true} {
+		opts := smallOptions()
+		if header {
+			opts.HeaderAlign = "justify"
+		} else {
+			opts.FooterAlign = "bottom"
+		}
+		d := flow.New(opts)
+		d.AddParagraph("Body")
+		if _, err := d.Build(t.Context()); err == nil {
+			t.Fatal("应拒绝非法页眉页脚对齐方式")
+		}
+	}
+}
+
 func TestSectionsRestartNumbersAndUsePageSpecificGeometry(t *testing.T) {
 	opts := smallOptions()
 	opts.PageNumbers = true

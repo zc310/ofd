@@ -87,6 +87,7 @@ func (e *engine) breakLines(runs []Run, style TextStyle, width, indent float64) 
 		raw = append(raw, line)
 		current, gaps, runeCount, used = nil, nil, 0, 0
 	}
+	anywhere := width > 0 && e.wrapAnywhere(style)
 	for _, segment := range segments {
 		if len(segment) == 0 {
 			flush(false)
@@ -96,10 +97,21 @@ func (e *engine) breakLines(runs []Run, style TextStyle, width, indent float64) 
 		if len(current) == 0 && whitespace {
 			continue
 		}
-		w := e.lineWidth(segment)
 		// 尾空白只在后续确有文字时占位；不能因空格越界提前换行或产生空白行。
-		if len(current) > 0 && !whitespace && used+e.widthWithoutTrailingSpace(segment) > width+0.001 {
-			flush(true)
+		if !whitespace && (len(current) > 0 || anywhere) {
+			visible := e.widthWithoutTrailingSpace(segment)
+			if len(current) > 0 && used+visible > width+0.001 {
+				flush(true)
+			}
+			if anywhere && used+visible > width+0.001 {
+				segment = e.splitOverflow(segment, width-used, width, func(part []atom) {
+					current = part
+					flush(true)
+				})
+				if segmentWhitespaceOnly(segment) {
+					continue
+				}
+			}
 		}
 		if style.Align == "justify" && len(current) > 0 {
 			gaps = append(gaps, runeCount)
@@ -108,13 +120,13 @@ func (e *engine) breakLines(runs []Run, style TextStyle, width, indent float64) 
 		for _, item := range segment {
 			runeCount += utf8.RuneCountInString(item.text)
 		}
-		used += w
+		used += e.lineWidth(segment)
 	}
 	if len(current) > 0 {
 		flush(false)
 	}
-	var result []textLine
-	for i, line := range raw {
+	for i := range raw {
+		line := &raw[i]
 		line.height = ptToMM(style.Size) * style.LineHeight
 		if i == 0 {
 			line.indent = indent
@@ -137,9 +149,8 @@ func (e *engine) breakLines(runs []Run, style TextStyle, width, indent float64) 
 		line.ascent += above
 		line.descent += below
 		line.height += above + below
-		result = append(result, line)
 	}
-	return result
+	return raw
 }
 
 func (e *engine) widthWithoutTrailingSpace(atoms []atom) float64 {

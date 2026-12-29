@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/zc310/ofd/pkg/creator"
 	"github.com/zc310/ofd/pkg/creator/flow"
@@ -22,6 +23,17 @@ func ExampleDocument_Write() {
 	}
 	fmt.Println(bytes.HasPrefix(output.Bytes(), []byte("PK")))
 	// Output: true
+}
+
+func ExampleTextStyle_overflowWrap() {
+	doc := flow.New()
+	doc.AddParagraph(strings.Repeat("W", 120), flow.TextStyle{OverflowWrap: flow.WrapAnywhere})
+	model, err := doc.Build(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(strings.Count(pageText(model.Pages[0]), "W"))
+	// Output: 120
 }
 
 func ExampleTable() {

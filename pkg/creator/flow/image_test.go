@@ -182,6 +182,58 @@ func TestImageCaptionPaginatesTogetherAndWritesStandardObjects(t *testing.T) {
 	}
 }
 
+func TestShrinkTallImagesReservesCaptionAndUsesWholeColumn(t *testing.T) {
+	opts := smallOptions()
+	opts.PageSize.Height = 55
+	data := imageTestData(t, "PNG")
+	img := flow.Image{Data: data, Width: 80, Caption: "First line\nSecond line", Align: "right"}
+	strict := flow.New(opts)
+	strict.AddImage(img)
+	if _, err := strict.Build(t.Context()); err == nil {
+		t.Fatal("默认应拒绝超高图片")
+	}
+	opts.ShrinkTallImages = true
+	var firstHeight float64
+	for _, prefix := range []bool{false, true} {
+		d := flow.New(opts)
+		if prefix {
+			d.AddParagraph("Prefix")
+		}
+		d.AddImage(img)
+		doc, err := d.Build(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := placedImage(t, doc)
+		if got.Height <= 0 || got.Height >= 35 || math.Abs(got.Width-2*got.Height) > 0.001 ||
+			math.Abs(got.X+got.Width-90) > 0.001 {
+			t.Fatalf("缩放或右对齐错误：%g × %g，X=%g", got.Width, got.Height, got.X)
+		}
+		if prefix {
+			if len(doc.Pages) != 2 || got.Height != firstHeight {
+				t.Fatal("页尾图片应整体换页并保留整栏可用高度")
+			}
+		} else {
+			firstHeight = got.Height
+		}
+		page := doc.Pages[len(doc.Pages)-1]
+		if !strings.Contains(pageText(page), "Second line") {
+			t.Fatal("多行图注未随图片一起排版")
+		}
+		for _, item := range page.Items {
+			if text, ok := item.(creator.Text); ok && text.Y+text.Height > 45.001 {
+				t.Fatalf("图注超出下边距：%g", text.Y+text.Height)
+			}
+		}
+	}
+	img.Caption = strings.Repeat("Long caption\n", 30)
+	d := flow.New(opts)
+	d.AddImage(img)
+	if _, err := d.Build(t.Context()); err == nil {
+		t.Fatal("图注占满整栏时仍然输出了图片")
+	}
+}
+
 func TestImageRejectsInvalidFitAlignmentAndDimensions(t *testing.T) {
 	for _, img := range []flow.Image{
 		{Align: "middle"}, {Fit: "fill"}, {Fit: "stretch", Width: 40},

@@ -33,6 +33,7 @@ type TextStyle struct {
 	SpaceAfter      float64
 	FirstLineIndent float64
 	Align           string
+	OverflowWrap    string
 	Color           *creator.Color
 }
 
@@ -193,10 +194,12 @@ type Fixed struct {
 // Table 是简单网格表格，单元格支持自动换行，Header 在续页重复。
 type Table struct {
 	// SplitRows 按完整文字行续排普通及 ColSpan 单元格，正文 RowSpan 不支持。
-	SplitRows    bool
-	Header       []string
-	Rows         [][]string
-	ColumnWidths []float64
+	SplitRows       bool
+	KeepLastRows    bool
+	PreferWholeRows bool
+	Header          []string
+	Rows            [][]string
+	ColumnWidths    []float64
 	// Grid 与 Header/Rows 互斥，合并单元格占据的位置无需额外占位。
 	Grid               [][]TableCell
 	HeaderRows         int

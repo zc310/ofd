@@ -60,8 +60,17 @@ type TextStyle struct {
 	FirstLineIndent float64
 	// Align 支持 left、center、right 或 justify；justify 仅伸展自动换行的行。
 	Align string
-	Color *creator.Color
+	// OverflowWrap 控制超宽片段的断行方式，空值继承上层样式或 Options。
+	OverflowWrap string
+	Color        *creator.Color
 }
+
+const (
+	// WrapNormal 只在正常断点换行，无法放入整行的片段会导致排版错误。
+	WrapNormal = "normal"
+	// WrapAnywhere 在正常断点不足时允许超宽片段按完整字素换行。
+	WrapAnywhere = "anywhere"
+)
 
 // 以下常量标记 TextStyle 中需要显式覆盖的数值字段。
 const (
@@ -95,8 +104,13 @@ type Theme struct {
 // FallbackFonts 按字符覆盖依次回退。FontFamilies 优先匹配同族样式，
 // BoldFont 等是正文字体族的简写，缺少样式时保留可用的实际字体面。
 type Options struct {
+	// OverflowWrap 设置默认断行策略，空值等同于 WrapNormal。文字样式可以覆盖。
+	OverflowWrap string
 	// PageSize 是初始纸张尺寸，零值使用 A4；分节可覆盖后续页面。
 	PageSize creator.PageSize
+	// ShrinkTallImages 在图片与图注总高超过整栏时等比缩小图片，保留图注字号和间距。
+	// 默认关闭，超高时返回错误。当前栏剩余空间不足时仍整块换栏或换页。
+	ShrinkTallImages bool
 	// 四边页边距以毫米为单位，零表示无边距；默认配置由 DefaultOptions 提供。
 	MarginTop    float64
 	MarginRight  float64
@@ -140,6 +154,10 @@ type Options struct {
 	// {section_page}、{section_pages}；分别表示显示编号、物理总页数、物理页码、节内页序与节内总页数。
 	Header string
 	Footer string
+	// HeaderAlign 和 FooterAlign 支持 left、center、right，默认分别靠左、居中。
+	HeaderAlign, FooterAlign string
+	// HeaderLine、FooterLine 在有对应文字的页面绘制版心等宽的分隔线。
+	HeaderLine, FooterLine bool
 	// GenerateOutlines 按标题层级生成大纲，跳转到标题最终所在页及位置。
 	// 自动大纲追加在 Metadata.Outlines 之后，缺省关闭。
 	GenerateOutlines bool
@@ -296,6 +314,10 @@ type Table struct {
 	// SplitRows 按完整文字行跨页或跨栏拆分普通及 ColSpan 单元格；正文 RowSpan 不支持。
 	// 各片段独立绘制四边边框、内边距和上下段间距，垂直对齐作用于片段内。
 	SplitRows bool
+	// KeepLastRows 在完整一栏可容纳时让最后两个正文行组同栏，适用于末行合计。
+	KeepLastRows bool
+	// PreferWholeRows 与 SplitRows 一起使用，优先把能在新栏放下的行整体移到新栏。
+	PreferWholeRows bool
 	// Header 是纯文本表头，在续页或续栏重复；Rows 是纯文本正文，均不解析 Markdown。
 	Header []string
 	Rows   [][]string
@@ -644,7 +666,8 @@ func (d *Document) Build(ctx context.Context) (*creator.Document, error) {
 			}
 		}
 		if b.Table != nil {
-			table := layoutflow.Table{SplitRows: b.Table.SplitRows, Header: b.Table.Header, Rows: b.Table.Rows, ColumnWidths: b.Table.ColumnWidths, HeaderRows: b.Table.HeaderRows,
+			table := layoutflow.Table{SplitRows: b.Table.SplitRows, KeepLastRows: b.Table.KeepLastRows, PreferWholeRows: b.Table.PreferWholeRows,
+				Header: b.Table.Header, Rows: b.Table.Rows, ColumnWidths: b.Table.ColumnWidths, HeaderRows: b.Table.HeaderRows,
 				CellStyle: layoutCellStyle(b.Table.CellStyle), StripeFill: b.Table.StripeFill, Caption: b.Table.Caption, Numbered: b.Table.Numbered,
 				CaptionPrefix: b.Table.CaptionPrefix, RepeatCaption: b.Table.RepeatCaption, ContinuationSuffix: b.Table.ContinuationSuffix}
 			for _, column := range b.Table.Columns {
@@ -681,6 +704,10 @@ func (d *Document) Build(ctx context.Context) (*creator.Document, error) {
 		PageNumbers: opts.PageNumbers, Header: opts.Header, Footer: opts.Footer, GenerateOutlines: opts.GenerateOutlines, ReferencePageNumbers: opts.ReferencePageNumbers}
 	settings.Columns = layoutflow.Columns(opts.Columns)
 	settings.AllowLogicalFonts, settings.CodeFont = opts.AllowLogicalFonts, opts.CodeFont
+	settings.OverflowWrap = opts.OverflowWrap
+	settings.HeaderAlign, settings.FooterAlign = opts.HeaderAlign, opts.FooterAlign
+	settings.HeaderLine, settings.FooterLine = opts.HeaderLine, opts.FooterLine
+	settings.ShrinkTallImages = opts.ShrinkTallImages
 	settings.Highlighter = opts.Highlighter
 	settings.Official = officialToLayout(opts.Official)
 	for _, style := range opts.Styles {

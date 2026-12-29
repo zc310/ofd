@@ -29,7 +29,8 @@ func (e *engine) lineRuns(line textLine, left, width float64, justify bool) []po
 	runs := mergeRuns(line.atoms, left)
 	// 空白会并入前一个文字对象，但其原字体的宽度必须保留。
 	// 先按原始 atom 测量字符，再按合并对象分配 DeltaX，避免用相邻字体重新度量空格。
-	var advances []float64
+	var short [32]float64
+	advances := short[:0]
 	for _, item := range line.atoms {
 		for _, r := range item.text {
 			advances = append(advances, e.state.width(string(r), item.size, item.key.font)*atomScale(item))

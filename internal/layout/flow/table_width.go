@@ -75,7 +75,15 @@ func (e *engine) sizeColumns(t *preparedTable, table *Table) error {
 			minimum = preferred
 		} else {
 			for _, line := range e.breakLines(cell.runs, cell.style, 0, cell.style.FirstLineIndent) {
-				minimum = math.Max(minimum, e.lineWidth(line.atoms)+line.indent)
+				if !e.wrapAnywhere(cell.style) {
+					minimum = math.Max(minimum, e.lineWidth(line.atoms)+line.indent)
+					continue
+				}
+				indent := line.indent
+				e.overflowUnits(line.atoms, func(_ int, advance float64) {
+					minimum = math.Max(minimum, advance+indent)
+					indent = 0
+				})
 			}
 		}
 		constraints = append(constraints, columnConstraint{col: cell.col, span: cell.colSpan, row: cell.row,

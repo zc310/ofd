@@ -59,12 +59,26 @@ func (e *engine) prepareImage(p preparedBlock) (preparedBlock, error) {
 		h *= e.contentWidth / w
 		w = e.contentWidth
 	}
-	p.image = &creator.Image{Width: w, Height: h, Data: img.Data, Format: format}
 	p, err = e.prepareFigureCaption(p, img.Caption)
 	if err != nil {
 		return p, err
 	}
-	if p.height() > e.contentHeight {
+	// 依据完整栏高预留多行图注和段间距，避免图片因落在页尾而被额外缩小。
+	if e.state.opts.ShrinkTallImages {
+		limit := e.contentHeight - p.height()
+		if limit <= 0 {
+			return p, fmt.Errorf("%w: 图注与间距已占满整栏，无法放置图片", errContent)
+		}
+		if h > limit {
+			w *= limit / h
+			h = limit
+		}
+	}
+	if w <= 0 || h <= 0 {
+		return p, fmt.Errorf("%w: 缩放后的图片尺寸必须为正数", errContent)
+	}
+	p.image = &creator.Image{Width: w, Height: h, Data: img.Data, Format: format}
+	if !e.state.opts.ShrinkTallImages && p.height() > e.contentHeight {
 		return p, fmt.Errorf("图片与图注总高超过整页版心，请减小图片尺寸")
 	}
 	return p, nil
