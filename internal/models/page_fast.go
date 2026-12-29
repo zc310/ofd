@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	txml "github.com/tdewolff/parse/v2/xml"
@@ -21,6 +22,9 @@ import (
 // 通用词法工具在 internal/fastxml；这里只保留页面内容的模型重建。
 type pageLexer struct {
 	*fastxml.Lexer
+	// 同页表格常反复使用少量不同尺寸的边框。只缓存短路径，解析结束即释放。
+	paths  map[string]shortPath
+	deltas map[string]spec.StArray[float64]
 }
 
 func newPageLexer(data []byte) *pageLexer {
@@ -676,6 +680,28 @@ func (p *pageLexer) parseGraphicChildElement(g *spec.CTGraphicUnit, name string)
 	}
 }
 
+// 相同字宽的编号和路径常复用定位数组。限制原文和展开长度，避免保留大型 g 序列。
+func (p *pageLexer) parseDelta(dst *spec.StArray[float64], data []byte) error {
+	const maxBytes = 512
+	if len(data) <= maxBytes {
+		if cached, ok := p.deltas[string(data)]; ok {
+			*dst = slices.Clone(cached)
+			return nil
+		}
+	}
+	value := string(data)
+	if err := dst.UnmarshalXMLAttr(xml.Attr{Value: value}); err != nil {
+		return err
+	}
+	if len(data) <= maxBytes && len(p.deltas) < 16 && len(*dst) > 0 && len(*dst) <= 64 {
+		if p.deltas == nil {
+			p.deltas = make(map[string]spec.StArray[float64])
+		}
+		p.deltas[value] = *dst
+	}
+	return nil
+}
+
 // parseTextCode 解析 <TextCode> 元素。
 func (p *pageLexer) parseTextCode(tc *spec.TextCode) error {
 	void, err := p.ReadAttrs(func(name, val []byte) error {
@@ -693,9 +719,9 @@ func (p *pageLexer) parseTextCode(tc *spec.TextCode) error {
 			}
 			tc.Y = v
 		case "DeltaX":
-			return tc.DeltaX.UnmarshalXMLAttr(xml.Attr{Value: string(val)})
+			return p.parseDelta(&tc.DeltaX, val)
 		case "DeltaY":
-			return tc.DeltaY.UnmarshalXMLAttr(xml.Attr{Value: string(val)})
+			return p.parseDelta(&tc.DeltaY, val)
 		}
 		return nil
 	})
@@ -865,7 +891,7 @@ func (p *pageLexer) parsePathObject() (*spec.PathObject, error) {
 				if err != nil {
 					return nil, err
 				}
-				if err := unmarshalPathXMLText(&o.AbbreviatedData, data); err != nil {
+				if err := p.unmarshalPathXMLText(&o.AbbreviatedData, data); err != nil {
 					return nil, err
 				}
 			case "Actions":
@@ -1126,17 +1152,58 @@ func (p *pageLexer) parseElementText() ([]byte, error) {
 }
 
 // unmarshalPathXMLText 在内部快速入口反转义 XML，公开路径模型只接收路径文本。
-func unmarshalPathXMLText(p *spec.PathData, data []byte) error {
+func (p *pageLexer) unmarshalPathXMLText(dst *spec.PathData, data []byte) error {
+	const maxBytes, maxEntries = 128, 16
+	if len(data) <= maxBytes {
+		if cached, ok := p.paths[string(data)]; ok {
+			*dst = cached.clone()
+			return nil
+		}
+	}
 	text := fastxml.Unescape(data)
 	text = strings.TrimSpace(text)
 	if text == "" {
-		*p = spec.PathData{}
+		*dst = spec.PathData{}
 		return nil
 	}
 	commands, err := spec.ParsePathData(text)
 	if err != nil {
 		return fmt.Errorf("路径数据解析失败: %w", err)
 	}
-	*p = commands
+	*dst = commands
+	if len(data) <= maxBytes && len(p.paths) < maxEntries && len(commands) > 0 && len(commands) <= 8 {
+		entry := shortPath{commands: commands}
+		for i := range commands {
+			if commands[i].Arc != nil {
+				return nil
+			}
+			entry.points += len(commands[i].Points)
+		}
+		if p.paths == nil {
+			p.paths = make(map[string]shortPath)
+		}
+		p.paths[string(data)] = entry
+	}
 	return nil
+}
+
+type shortPath struct {
+	commands spec.PathData
+	points   int
+}
+
+// 缓存不收录带 Arc 指针的命令。每个对象独立持有命令和坐标，各命令的
+// 坐标切片限制在自身范围内，追加坐标不会改写后续命令。
+func (s shortPath) clone() spec.PathData {
+	dst := make(spec.PathData, len(s.commands))
+	points := make([]spec.StPos, s.points)
+	for i, cmd := range s.commands {
+		dst[i].Type = cmd.Type
+		if n := len(cmd.Points); n > 0 {
+			copy(points, cmd.Points)
+			dst[i].Points = points[:n:n]
+			points = points[n:]
+		}
+	}
+	return dst
 }

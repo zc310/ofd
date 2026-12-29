@@ -4,11 +4,72 @@ import (
 	"bytes"
 	"encoding/xml"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/zc310/ofd/pkg/spec"
 )
+
+func TestRepeatedPageGeometryHasIndependentCommandsAndDeltas(t *testing.T) {
+	const object = `<PathObject><AbbreviatedData>M 1 2 L 3 4 Q 5 6 7 8 B 9 10 11 12 13 14 C</AbbreviatedData></PathObject>` +
+		`<TextObject><TextCode DeltaX="g 3 1.5" DeltaY="g 3 1.5">abcd</TextCode></TextObject>`
+	input := []byte(`<Page><Content><Layer>` + strings.Repeat(object, 3) + `</Layer></Content></Page>`)
+	page, err := ParsePageContentXML(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(input)
+	items := page.Content.Layer[0].Items
+	for _, i := range []int{0, 2, 4} {
+		path := items[i].Path.AbbreviatedData
+		want, err := spec.ParsePathData("M 1 2 L 3 4 Q 5 6 7 8 B 9 10 11 12 13 14 C")
+		if err != nil || !reflect.DeepEqual(path, want) {
+			t.Fatalf("对象 %d 的路径不一致：%v", i, path)
+		}
+		path[0].Type = spec.Close
+		path[2].Points[1].X = 0
+		path[0].Points = append(path[0].Points, spec.StPos{})
+		if path[1].Points[0].X != 3 {
+			t.Fatal("追加坐标覆盖了后一条命令")
+		}
+		code := items[i+1].Text.TextCode[0]
+		if len(code.DeltaX) != 3 || len(code.DeltaY) != 3 || code.DeltaX[0] != 1.5 {
+			t.Fatal("定位数组错误或被先前对象修改")
+		}
+		code.DeltaX[0] = 9
+		if code.DeltaY[0] != 1.5 {
+			t.Fatal("横纵定位数组共享存储")
+		}
+		code.DeltaY[0] = 0
+	}
+}
+
+func TestPageGeometryCachesAreBoundedAndPreserveErrors(t *testing.T) {
+	p := newPageLexer(nil)
+	var path spec.PathData
+	var delta spec.StArray[float64]
+	if err := p.parseDelta(&delta, []byte("g 65 1")); err != nil || len(p.deltas) != 0 {
+		t.Fatalf("不应缓存长定位数组：%v", err)
+	}
+	if err := p.unmarshalPathXMLText(&path, []byte("M 0 0 A 1 2 0 0 1 3 4")); err != nil || len(p.paths) != 0 {
+		t.Fatalf("不应缓存弧线指针：%v", err)
+	}
+	for i := range 40 {
+		if err := p.unmarshalPathXMLText(&path, []byte("M 0 "+strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.parseDelta(&delta, []byte(strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(p.paths) != 16 || len(p.deltas) != 16 {
+		t.Fatalf("路径与定位缓存大小异常：%d、%d", len(p.paths), len(p.deltas))
+	}
+	if p.unmarshalPathXMLText(&path, []byte("M 0")) == nil || p.parseDelta(&delta, []byte("g -1 2")) == nil {
+		t.Fatal("缓存已满时未拒绝非法输入")
+	}
+}
 
 func TestPageElementTextPreservesFragmentsWithoutModifyingInput(t *testing.T) {
 	for _, tc := range []struct {
