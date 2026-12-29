@@ -28,7 +28,7 @@ func reportTestChineseFont(t *testing.T, data []byte, weight uint16) []byte {
 		be.PutUint16(face.Tables["OS/2"][62:], be.Uint16(face.Tables["OS/2"][62:])&^0x20)
 	}
 	mappings := make([]fontrepair.GlyphMapping, 0, 9)
-	for _, r := range "中文校验报告第页共" {
+	for _, r := range "中文校验报告第页共图附样例复核表（续）\u0301" {
 		mappings = append(mappings, fontrepair.GlyphMapping{Rune: r, Glyph: face.GlyphIndex('A')})
 	}
 	data, err = fontrepair.RepairWithGlyphs(face.Write(), mappings)
@@ -58,6 +58,26 @@ func reportTestCollection(faces ...[]byte) []byte {
 		}
 	}
 	return data
+}
+
+func TestCollectionRegularPrefersNearestWeightUnlessIndexed(t *testing.T) {
+	bold := reportTestChineseFont(t, gobold.TTF, 700)
+	medium := reportTestChineseFont(t, goregular.TTF, 500)
+	regular := reportTestChineseFont(t, goregular.TTF, 400)
+	for _, tc := range []struct {
+		data        []byte
+		index, want int
+	}{
+		{reportTestCollection(bold, medium, regular), -1, 400},
+		{reportTestCollection(bold, medium), -1, 500},
+		{reportTestCollection(bold, regular), 0, 700},
+		{reportTestCollection(bold), -1, 700},
+	} {
+		f, err := parseFontFamilyFaceIndex(tc.data, "", false, tc.index)
+		if err != nil || fontWeight(f.Data) != tc.want {
+			t.Fatalf("索引 %d：期望字重 %d，实际 %d，错误 %v", tc.index, tc.want, fontWeight(f.Data), err)
+		}
+	}
 }
 
 func TestLoadBoldFontPreservesMatchedCollectionIndex(t *testing.T) {

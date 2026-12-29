@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,9 +152,16 @@ func loadFontFamilyFile(path, family string) (Font, error) {
 	return loadFontFamilyFace(path, family, false)
 }
 
-func isBoldFont(data []byte) bool {
+func fontWeight(data []byte) int {
 	parsed, err := fontfile.ParseSFNT(data, 0)
-	return err == nil && parsed.OS2 != nil && parsed.OS2.UsWeightClass >= 600
+	if err != nil || parsed.OS2 == nil {
+		return 0
+	}
+	return int(parsed.OS2.UsWeightClass)
+}
+
+func isBoldFont(data []byte) bool {
+	return fontWeight(data) >= 600
 }
 
 func loadFontFamilyFace(path, family string, bold bool) (Font, error) {
@@ -179,7 +187,9 @@ func parseFontFamilyFaceIndex(data []byte, family string, bold bool, index int) 
 		if err != nil {
 			return Font{}, err
 		}
-		selected := false
+		var selected []byte
+		bestDistance := math.MaxInt
+		selectedFamily := family
 		for i := 0; i < collection.NumFonts(); i++ {
 			if index >= 0 && i != index {
 				continue
@@ -188,7 +198,7 @@ func parseFontFamilyFaceIndex(data []byte, family string, bold bool, index int) 
 			if err != nil {
 				return Font{}, err
 			}
-			if supportsChinese(face) && (family == "" || strings.EqualFold(fontFamily(face), family)) {
+			if supportsChinese(face) && (selectedFamily == "" || strings.EqualFold(fontFamily(face), selectedFamily)) {
 				faceData, err := fontrepair.ExtractCollectionFace(data, i)
 				if err != nil {
 					return Font{}, err
@@ -196,14 +206,29 @@ func parseFontFamilyFaceIndex(data []byte, family string, bold bool, index int) 
 				if bold && !isBoldFont(faceData) {
 					continue
 				}
-				data = faceData
-				selected = true
-				break
+				if bold || index >= 0 {
+					selected = faceData
+					break
+				}
+				// 保留首个中文字体族，在同族中选择最接近常规字重的面。
+				selectedFamily = fontFamily(face)
+				weight := fontWeight(faceData)
+				distance := max(weight-400, 400-weight)
+				if weight == 0 {
+					distance = math.MaxInt - 1
+				}
+				if distance < bestDistance {
+					selected, bestDistance = faceData, distance
+				}
+				if distance == 0 || selectedFamily == "" {
+					break
+				}
 			}
 		}
-		if !selected {
+		if selected == nil {
 			return Font{}, errNoFontFace
 		}
+		data = selected
 	}
 	face, parseErr := sfnt.Parse(data)
 	// 度量和 flow 写出使用同一可解析快照；修复产物不可用时仍尝试原始数据。

@@ -13,9 +13,10 @@ import (
 )
 
 // 使用 flow 自带字体，不依赖本地中文字体或系统字体索引。
-func calloutTestBuilder(ctx context.Context, t *testing.T) *Builder {
-	t.Helper()
+func calloutTestBuilder(ctx context.Context, tb testing.TB) *Builder {
+	tb.Helper()
 	opts := flow.DefaultOptions()
+	opts.OverflowWrap = flow.WrapAnywhere
 	opts.Theme = flow.Fluent2Theme()
 	opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft = 18, 18, 18, 18
 	opts.GenerateOutlines = true
@@ -23,7 +24,7 @@ func calloutTestBuilder(ctx context.Context, t *testing.T) *Builder {
 	for _, resource := range opts.Fonts {
 		face, err := sfnt.Parse(resource.Data)
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 		fonts[resource.Name] = Font{Data: resource.Data, Face: face}
 	}

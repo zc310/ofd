@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/zc310/ofd/internal/contextio"
 	"github.com/zc310/ofd/pkg/converter"
@@ -23,8 +24,11 @@ var (
 	errNilContext         = errors.New("context 不能为空")
 	errHeadingLevel       = errors.New("报告标题级别必须为 1 到 6")
 	errTableWidths        = errors.New("报告表格列宽与表头数量不一致")
+	errTableTooWide       = errors.New("报告表格总宽超过版心宽度")
 	errTableColumnWidth   = errors.New("报告表格列宽必须为大于 3mm 的有限数")
-	errTableCells         = errors.New("报告表格行与表头列数不一致")
+	errTableCells         = errors.New("报告表格单元格布局无效")
+	errTableOptions       = errors.New("报告表格选项最多只能指定一组")
+	errTableAlign         = errors.New("报告表格列对齐设置无效")
 	errNilWriteArgument   = errors.New("报告上下文、输出和文档不能为空")
 	errNilPDFWriter       = errors.New("PDF 输出写入器为空")
 	errUninitializedFonts = errors.New("报告字体集未初始化，请使用 LoadFonts 或 ParseFonts 创建")
@@ -49,9 +53,11 @@ type Builder struct {
 	fonts      map[string]Font
 	err        error
 	treePanels map[string]bool
+	metrics    textMeasurer
+	palette    Palette
 }
 
-// New 创建 A4、18mm 页边距、中文页码和章节大纲的报告，默认使用 Fluent 2。
+// New 创建带章节大纲的报告，默认使用 Fluent 2、A4、18mm 页边距和中文页码。
 // options 可省略或指定一组排版选项。
 func New(ctx context.Context, metadata creator.Document, fontPath string, options ...Options) (*Builder, error) {
 	if ctx == nil {
@@ -60,7 +66,7 @@ func New(ctx context.Context, metadata creator.Document, fontPath string, option
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	theme, err := configuredTheme(options)
+	opts, err := configuredOptions(options)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +77,7 @@ func New(ctx context.Context, metadata creator.Document, fontPath string, option
 	if err != nil {
 		return nil, err
 	}
-	return newWithFonts(ctx, metadata, fonts, theme)
+	return newWithFonts(ctx, metadata, fonts, opts, reportPalette(options))
 }
 
 // NewWithFonts 使用已加载的字体创建与 New 相同版式的报告，不再读取或解析字体。
@@ -83,21 +89,18 @@ func NewWithFonts(ctx context.Context, metadata creator.Document, fonts *Fonts, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	theme, err := configuredTheme(options)
+	opts, err := configuredOptions(options)
 	if err != nil {
 		return nil, err
 	}
-	return newWithFonts(ctx, metadata, fonts, theme)
+	return newWithFonts(ctx, metadata, fonts, opts, reportPalette(options))
 }
 
-func newWithFonts(ctx context.Context, metadata creator.Document, fonts *Fonts, theme flow.Theme) (*Builder, error) {
+func newWithFonts(ctx context.Context, metadata creator.Document, fonts *Fonts, opts flow.Options, palette Palette) (*Builder, error) {
 	if fonts == nil || fonts.regular.Face == nil {
 		return nil, errUninitializedFonts
 	}
 	f := fonts.regular
-	opts := flow.DefaultOptions()
-	opts.Theme = theme
-	opts.MarginTop, opts.MarginRight, opts.MarginBottom, opts.MarginLeft = 18, 18, 18, 18
 	opts.Fonts = []creator.Font{{Name: "Flow-Regular", Data: f.Data}}
 	opts.BoldFont, opts.ItalicFont, opts.BoldItalicFont = "", "", ""
 	registered := map[string]Font{"Flow-Regular": f}
@@ -112,10 +115,15 @@ func newWithFonts(ctx context.Context, metadata creator.Document, fonts *Fonts, 
 		}
 	}
 	opts.GenerateOutlines = true
-	opts.Footer = "第 {page} 页 / 共 {pages} 页"
 	doc := flow.New(opts)
 	doc.Metadata = metadata
-	return &Builder{Document: doc, ctx: ctx, fonts: registered}, nil
+	return &Builder{Document: doc, ctx: ctx, fonts: registered, palette: palette}, nil
+}
+
+// ContentWidth 返回初始纸张扣除左右页边距后的版心宽度，单位为毫米。
+func (b *Builder) ContentWidth() float64 {
+	o := &b.Document.Options
+	return o.PageSize.Width - o.MarginLeft - o.MarginRight
 }
 
 // Paragraph 添加可跨页的正文段落，color 为空时使用正文颜色。
@@ -128,13 +136,12 @@ func (b *Builder) Paragraph(text string, color *creator.Color) {
 }
 
 // Callout 添加带语义图标的提示框，标题不加入章节大纲。
-// 文字准备扣除 flow 提示框两侧各 3mm 内边距及首块的图标占位。
 func (b *Builder) Callout(variant, title, text string) {
 	if b.err != nil {
 		return
 	}
 	style := b.Document.Options.Theme.Body
-	prepare := func(text, name string, width float64) string {
+	prepare := func(text, name string) string {
 		if b.err != nil {
 			return ""
 		}
@@ -144,37 +151,21 @@ func (b *Builder) Callout(variant, title, text string) {
 			return ""
 		}
 		var prepared string
-		prepared, b.err = font.PrepareText(b.ctx, text, style.Size, width)
+		prepared, b.err = b.measurer(font).clean(b.ctx, text)
 		return prepared
 	}
-	width := Width - 6
-	iconWidth := style.Size * 25.4 / 72 * 1.35
 	titleFont := style.Font
 	if b.Document.Options.BoldFont != "" {
 		titleFont = b.Document.Options.BoldFont
 	}
-	preparedTitle := prepare(title, titleFont, width-iconWidth)
-	bodyWidth := width
-	if title == "" {
-		bodyWidth -= iconWidth
-	}
-	preparedText := prepare(text, style.Font, bodyWidth)
+	preparedTitle := prepare(title, titleFont)
+	preparedText := prepare(text, style.Font)
 	if b.err != nil {
 		return
 	}
-	accent := Muted
-	switch variant {
-	case "info":
-		accent = Blue
-	case "warning":
-		accent = Orange
-	case "danger":
-		accent = Red
-	case "success":
-		accent = Green
-	}
+	accent, _ := b.palette.variantColor(variant)
 	b.Document.AddCallout(flow.Callout{Variant: variant, Title: preparedTitle, Text: preparedText,
-		ShowIcon: true, AccentColor: &accent})
+		ShowIcon: true, AccentColor: accent})
 }
 
 // Heading 添加标题及其大纲，color 为空时使用标题颜色。
@@ -193,7 +184,7 @@ func (b *Builder) Heading(level int, text string, color *creator.Color) {
 	b.Block(flow.KindHeading, level, text, style)
 }
 
-// Block 按块级样式添加内容，提前处理长路径和不可显示字符。
+// Block 按块级样式添加内容，提前处理不可显示字符。
 // kind 使用 flow.KindParagraph、flow.KindHeading 等文字块类型常量。
 func (b *Builder) Block(kind string, level int, text string, style flow.TextStyle) {
 	if b.err != nil {
@@ -204,7 +195,7 @@ func (b *Builder) Block(kind string, level int, text string, style flow.TextStyl
 		b.err = fmt.Errorf("%w: %q", errFontNotRegistered, style.Font)
 		return
 	}
-	prepared, err := font.PrepareText(b.ctx, text, style.Size, Width)
+	prepared, err := b.measurer(font).clean(b.ctx, text)
 	if err != nil {
 		b.err = err
 		return
@@ -212,82 +203,147 @@ func (b *Builder) Block(kind string, level int, text string, style flow.TextStyl
 	b.Document.Blocks = append(b.Document.Blocks, flow.Block{Kind: kind, Level: level, Text: prepared, Style: &style})
 }
 
-// TableOptions 配置报告表格的跨页方式。
+// TableOptions 配置报告表格的题注、跨页、外观和列宽分配方式。
 type TableOptions struct {
-	// SplitRows 允许长单元格按完整文字行跨页续排，续页仍重复表头。
+	// Caption 显示在表格上方。Numbered 按表格出现顺序独立编号。
+	Caption  string
+	Numbered bool
+	// CaptionPrefix 是编号前缀，默认“表”，仅在启用 Numbered 时有效。
+	CaptionPrefix string
+	// RepeatCaption 在续页表头前重复表题。ContinuationSuffix 默认为“（续）”。
+	RepeatCaption      bool
+	ContinuationSuffix string
+	// SplitRows 优先整行换页，超高单元格按完整文字行跨页续排，续页仍重复表头。
 	SplitRows bool
 	// ColumnAlign 按列设置表头和正文的水平对齐，空字符串沿用主题。
 	ColumnAlign []string
+	// AutoWidth 由 flow 按内容分配版心宽度，不能同时指定固定列宽或 ColumnWeights。
+	AutoWidth bool
+	// ColumnWeights 按比例分配整个版心，每列一个有限正数，不能同时指定固定列宽。
+	ColumnWeights []float64
+	// Striped 启用报告配色中的隔行底色，默认关闭。
+	Striped bool
+	// StripeFill 直接指定偶数正文行的底色，无需开启 Striped，单元格自身的填充色优先。
+	StripeFill *creator.Color
+	// TotalRow 是附加在正文后的合计行，尽量与末组明细同页。数值由调用方提供。允许跨列，不能跨行。
+	TotalRow []flow.TableCell
 }
 
-// Table 添加带重复表头的网格表格；列宽包含单元格四周 1.5mm 的内边距，须大于 3mm。
-// 列宽与单元格文字样式在添加时复制，后续复用这些入参不影响已准备的文字。
+func cloneValue[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// 渐变和图案可引用文档对象，作为共享资源保留。
+func cloneCellColor(src *creator.Color) *creator.Color {
+	c := cloneValue(src)
+	if c != nil {
+		c.Components = slices.Clone(c.Components)
+		c.Index = cloneValue(c.Index)
+		c.Alpha = cloneValue(c.Alpha)
+	}
+	return c
+}
+
+func cloneBorder(src *flow.TableBorder) *flow.TableBorder {
+	border := cloneValue(src)
+	if border != nil {
+		border.Color = cloneCellColor(border.Color)
+	}
+	return border
+}
+
+func cloneTableCell(cell flow.TableCell) flow.TableCell {
+	cell.Runs = slices.Clone(cell.Runs)
+	if cell.Style = cloneValue(cell.Style); cell.Style != nil {
+		cell.Style.Color = cloneCellColor(cell.Style.Color)
+	}
+	a := cloneValue(cell.Appearance)
+	cell.Appearance = a
+	if a != nil {
+		a.Fill = cloneCellColor(a.Fill)
+		a.Padding = cloneValue(a.Padding)
+		if b := a.Borders; b != nil {
+			a.Borders = &flow.CellBorders{
+				Top: cloneBorder(b.Top), Right: cloneBorder(b.Right),
+				Bottom: cloneBorder(b.Bottom), Left: cloneBorder(b.Left),
+			}
+		}
+	}
+	return cell
+}
+
+// Table 添加带重复表头的网格表格；固定及比例列宽包含默认两侧各 1.5mm 的内边距，须大于 3mm。
+// 使用 AutoWidth 或 ColumnWeights 时 widths 传 nil。
+// 正文可用 ColSpan 和 RowSpan 合并单元格，已占用的位置不填占位单元格。
+// 正文跨行不能与 SplitRows 同时使用，也不能延伸到合计行。
+// 最多传入一组选项。列宽、单元格文字片段、样式和外观在添加时复制。
+// 颜色引用的渐变和图案仍由调用方共享，添加后请勿修改。
 func (b *Builder) Table(headers []string, rows [][]flow.TableCell, widths []float64, options ...TableOptions) {
 	if b.err != nil {
 		return
 	}
-	if len(headers) == 0 || len(headers) != len(widths) {
-		b.err = errTableWidths
+	if len(options) > 1 {
+		b.err = errTableOptions
 		return
 	}
-	for i, width := range widths {
-		if !positiveFinite(width - 3) {
-			b.err = fmt.Errorf("%w: 第 %d 列为 %gmm", errTableColumnWidth, i+1, width)
+	var opts TableOptions
+	if len(options) == 1 {
+		opts = options[0]
+	}
+	if len(opts.ColumnAlign) > len(headers) {
+		b.err = errTableAlign
+		return
+	}
+	for i, align := range opts.ColumnAlign {
+		switch align {
+		case "", "left", "center", "right", "justify":
+		default:
+			b.err = fmt.Errorf("%w: 第 %d 列为 %q", errTableAlign, i+1, align)
 			return
 		}
 	}
-	table := flow.Table{HeaderRows: 1, ColumnWidths: append([]float64(nil), widths...)}
-	if len(options) > 0 {
-		table.SplitRows = options[0].SplitRows
+	widths, err := tableWidths(len(headers), b.ContentWidth(), widths, opts)
+	if err != nil {
+		b.err = err
+		return
 	}
 	header := make([]flow.TableCell, len(headers))
 	for i, text := range headers {
 		header[i].Text = text
 	}
-	all := append([][]flow.TableCell{header}, rows...)
-	for r, row := range all {
-		if len(row) != len(headers) {
-			b.err = errTableCells
-			return
-		}
-		cells := append([]flow.TableCell(nil), row...)
-		for i := range cells {
-			if cells[i].Style != nil {
-				style := *cells[i].Style
-				cells[i].Style = &style
-			}
-			if len(options) > 0 && i < len(options[0].ColumnAlign) && options[0].ColumnAlign[i] != "" {
-				if cells[i].Style == nil {
-					cells[i].Style = &flow.TextStyle{}
-				}
-				cells[i].Style.Align = options[0].ColumnAlign[i]
-			}
-			size := b.Document.Options.Theme.Table.Size
-			name := b.Document.Options.Theme.Table.Font
-			if cells[i].Style != nil && cells[i].Style.Size > 0 {
-				size = cells[i].Style.Size
-			}
-			if cells[i].Style != nil && cells[i].Style.Font != "" {
-				name = cells[i].Style.Font
-			}
-			if r == 0 && name == "Flow-Regular" && b.Document.Options.BoldFont != "" {
-				name = b.Document.Options.BoldFont
-			}
-			font, ok := b.fonts[name]
-			if !ok {
-				b.err = fmt.Errorf("%w: %q", errFontNotRegistered, name)
-				return
-			}
-			prepared, err := font.PrepareText(b.ctx, cells[i].Text, size, widths[i]-3)
-			if err != nil {
-				b.err = err
-				return
-			}
-			cells[i].Text = prepared
-		}
-		table.Grid = append(table.Grid, cells)
+	table := flow.Table{HeaderRows: 1, SplitRows: opts.SplitRows, StripeFill: cloneCellColor(opts.StripeFill)}
+	table.KeepLastRows = len(opts.TotalRow) > 0 && len(rows) > 0
+	table.PreferWholeRows = opts.SplitRows
+	if b.err = b.prepareTableCaption(&table, opts); b.err != nil {
+		return
+	}
+	if opts.Striped && table.StripeFill == nil {
+		table.StripeFill = paletteColor(b.palette.StripeFill, creator.Color{R: 245, G: 247, B: 250})
+	}
+	if opts.AutoWidth {
+		table.Columns = make([]flow.TableColumn, len(headers))
+	} else {
+		table.ColumnWidths = widths
+	}
+	if b.err = b.prepareGrid(&table, header, rows, opts); b.err != nil {
+		return
 	}
 	b.Document.AddTable(table)
+}
+
+func (b *Builder) prepareCell(cell *flow.TableCell, header bool) error {
+	name := b.Document.Options.Theme.Table.Font
+	if cell.Style != nil && cell.Style.Font != "" {
+		name = cell.Style.Font
+	}
+	if header && name == "Flow-Regular" && b.Document.Options.BoldFont != "" {
+		name = b.Document.Options.BoldFont
+	}
+	return b.prepareInline(&cell.Text, cell.Runs, name)
 }
 
 // Build 返回完成分页的标准 creator 模型。

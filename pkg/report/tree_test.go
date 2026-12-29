@@ -16,6 +16,36 @@ import (
 	"golang.org/x/image/font/sfnt"
 )
 
+func TestTreeRejectsCyclesButAllowsSharedChildren(t *testing.T) {
+	children := []TreeNode{{Text: "leaf"}}
+	root := TreeNode{Text: "root", Children: []TreeNode{
+		{Text: "a", Children: children}, {Text: "b", Children: children},
+	}}
+	b := calloutTestBuilder(t.Context(), t)
+	b.Tree(root)
+	if b.err != nil || len(b.Document.Blocks) != 5 {
+		t.Fatalf("共享子树未重复展示：%v", b.err)
+	}
+	children[0].Children = children
+	b.Tree(root)
+	if _, err := b.Build(); !errors.Is(err, errTreeCycle) || len(b.Document.Blocks) != 5 {
+		t.Fatalf("循环引用未在添加前拒绝：%v", err)
+	}
+}
+
+func TestTreeDeepChainNeedsNoAncestorLines(t *testing.T) {
+	const depth = 10000
+	var root TreeNode
+	for range depth {
+		root = TreeNode{Children: []TreeNode{root}}
+	}
+	b := calloutTestBuilder(t.Context(), t)
+	rows, maxDepth, err := b.treeRows(&root)
+	if err != nil || maxDepth != depth || len(rows) != depth+1 || rows[depth].ancestors != nil {
+		t.Fatalf("深层单链遍历异常：depth=%d rows=%d err=%v", maxDepth, len(rows), err)
+	}
+}
+
 // 长名称跨行、跨页时不得丢字，祖先竖线须延续，末节点续行不再绘制树枝。
 func TestTreeKeepsBranchesAndNamesAcrossPages(t *testing.T) {
 	b := calloutTestBuilder(t.Context(), t)

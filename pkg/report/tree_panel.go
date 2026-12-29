@@ -7,10 +7,10 @@ import (
 	"github.com/zc310/ofd/pkg/creator"
 )
 
-func treePanelRow(name string, height float64) creator.Path {
+func treePanelRow(name string, width, height float64) creator.Path {
 	stroke := false
-	return creator.Path{Name: name, Width: Width, Height: height,
-		Data: fmt.Sprintf("M 0 0 L %g 0 L %g %g L 0 %g C", Width, Width, height, height),
+	return creator.Path{Name: name, Width: width, Height: height,
+		Data: fmt.Sprintf("M 0 0 L %g 0 L %g %g L 0 %g C", width, width, height, height),
 		Fill: true, StrokeSet: &stroke, FillColor: &creator.Color{R: 0xf4, G: 0xf5, B: 0xf7}}
 }
 

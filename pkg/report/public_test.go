@@ -57,11 +57,30 @@ func TestPublicBuilderWritesOFDAndPDF(t *testing.T) {
 
 func checkPublicReportOutputs(t *testing.T, b *report.Builder) {
 	t.Helper()
+	b.Cover(report.Cover{Title: "业务报告", Subtitle: "月度汇总", Logo: report.ReportTestPNG(t)})
+	b.TOC()
+	b.TOC(flow.TOC{Title: "表目录", Source: "tables"})
+	b.PageBreak()
 	b.Heading(1, "业务报告", nil)
 	b.Paragraph("报告正文", nil)
+	b.KeyValues([]report.Field{{Label: "文件", Value: "示例.ofd"}, {Label: "页数", Value: "12"}})
+	b.Metrics([]report.Metric{{Label: "检查总数", Value: "128"}, {Label: "通过", Value: "128", Variant: "success"}})
+	b.Divider()
+	b.RichParagraph([]flow.Run{{Text: "详情："}, {Text: "检查结果", Bold: true, Href: "https://example.org/report"}})
+	b.BulletList([]string{"已检查附件"})
+	b.NumberedList([]string{"核对数据", "归档"})
 	b.Callout("success", "处理完成", "所有任务已完成。")
+	b.Image(flow.Image{Data: report.ReportTestPNG(t), Width: 40, Caption: "处理结果", Numbered: true})
 	b.Table([]string{"项目", "数量"}, [][]flow.TableCell{{{Text: "已完成"}, {Text: "128"}}},
 		[]float64{120, 54}, report.TableOptions{SplitRows: true})
+	b.Table([]string{"部门", "状态", "数量"}, [][]flow.TableCell{
+		{{Text: "运营部", RowSpan: 2}, {Text: "通过"}, {Text: "120"}},
+		{{Text: "复核"}, {Text: "8"}},
+	}, nil, report.TableOptions{
+		Caption: "部门处理统计", Numbered: true, RepeatCaption: true,
+		AutoWidth: true, StripeFill: &creator.Color{R: 245, G: 247, B: 250},
+		TotalRow: []flow.TableCell{{Text: "合计", ColSpan: 2}, {Text: "128"}},
+	})
 	doc, err := b.Build()
 	if err != nil {
 		t.Fatal(err)

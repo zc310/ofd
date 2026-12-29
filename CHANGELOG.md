@@ -7,6 +7,16 @@
 
 ## 未发布
 
+- **流式排版与报告选项的位置字面量不再兼容**：按位置初始化 `flow.Options`、`flow.Table`、
+  `flow.TextStyle`、`report.Options` 或 `report.TableOptions` 的代码需改用字段名。
+  例如，将 `report.Options{"material"}` 改为 `report.Options{Theme: "material"}`。
+
+- **`report.Builder.Document.Blocks` 不再预插入自动换行符**：依赖换行符判断实际行位置的代码
+  需改为读取 `Build` 返回的分页结果。
+
+- **`report.Builder.Table` 收紧选项校验**：传入多组 `TableOptions` 或
+  `ColumnAlign` 长于表头时，`Build` 将返回错误。请合并为一组选项并移除多余列的对齐设置。
+
 - **Go 代码块默认不再高亮**：需要原有高亮时，流式创作将
   `flow.Options.Highlighter` 设置为 `chroma.New()`；直接 Markdown 导入先取得
   `markdown.DefaultOptions()`，再设置其 `Highlighter`；通过 `converter.Convert`
