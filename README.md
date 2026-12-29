@@ -16,14 +16,17 @@
   <a href="https://zc310.github.io/contact.html"><img src="https://img.shields.io/badge/WeChat-93672020-07C160?logo=wechat&amp;style=for-the-badge" alt="微信号：93672020"></a>
 </p>
 
-用 Go 解析、创建、转换、渲染、校验和分析 OFD 文档。提供 Go API、命令行工具、
-HTTP 服务、Rust/Python/Node.js/C 转换接口，以及桌面、Android 和浏览器阅读器。
+OFD Go Toolkit 是用 Go 实现的 OFD 文档工具集，支持创建、转换、渲染、校验、签名和加解密。
+可用阅读器查看文档，用 PageDiff 核对 OFD 与 PDF 的文字和版式，也可通过命令行、Go API 或 HTTP 服务批量处理文档。
+
+## 快速导航
 
 | 想做什么 | 入口 |
 |---|---|
 | 在线体验 | [OFD Toolbox](https://zc310.github.io/ofd-toolbox/)、[浏览器阅读器](https://zc310.github.io/ofd/wasm/) |
 | 下载应用或命令行工具 | [GitHub Releases](https://github.com/zc310/ofd/releases)、[发布包下载指南](docs/RELEASE-ASSETS.md)（文件名、系统与架构对应表） |
 | 转换、创建和检查文档 | [快速开始](#快速开始)、[功能特性](#功能特性) |
+| 对比文档、文本或图片 | [PageDiff 桌面审阅](cmd/pagediff/README.md)、[命令行对比示例](#对比文档) |
 | 选择桌面、Android 或浏览器阅读器 | [阅读器](#阅读器) |
 | 查看阅读器、比较工具与报告截图 | [运行截图](docs/SCREENSHOTS.md)（点击预览图查看原图） |
 | 让 AI 调用命令行工具 | [CLI Skill](SKILL.md)（工具选择、命令示例与安全边界） |
@@ -32,6 +35,50 @@ HTTP 服务、Rust/Python/Node.js/C 转换接口，以及桌面、Android 和浏
 | 组合签名、加密与完整性保护 | [安全能力指南](docs/SECURITY.md) |
 | 从源码运行和打包 | [构建与打包](#构建与打包)、[构建指南](docs/BUILDING.md) |
 | 查询兼容性与标准资料 | [支持清单](#支持清单与工具文档)、[文档目录](docs/README.md) |
+
+## 功能特性
+
+### 文档处理
+
+| 工具 | 用途 |
+|---|---|
+| [ofd-converter](cmd/ofd-converter/README.md) | 将 OFD 导出为 PDF、PS、TeX（PGF）、DOCX、HTML、文本、Markdown、PNG/JPG/WebP、TIFF 或 SVG；将 PDF、Markdown、Office、HTML/MHTML、图片、XPS、EML、SVG、CSV/TSV 导入 OFD。 |
+| [ofd-creator](cmd/ofd-creator/README.md) | 通过 JSON/YAML 清单或数据模板创建文档，自动排版、导出配置；混合合并 OFD/PDF，拆分、重排、叠加页面，添加水印或替换条目。 |
+| [ofd-invoice](cmd/ofd-invoice/README.md) | 提取增值税电子发票和铁路电子客票信息，去重并汇总为 JSON、CSV 或 XLSX，合并为 PDF 打印。 |
+| [pkg/report](pkg/report/README.md) | 将业务数据排版为 OFD/PDF 报告，支持主题、嵌入字体、表格分页和页码。 |
+
+### 对比与审阅
+
+| 工具 | 适用场景 |
+|---|---|
+| [PageDiff](cmd/pagediff/README.md) | 在 Linux、Windows 或 macOS 上对比 OFD/PDF、TXT 或图片（PNG/JPEG/WebP）。可用原稿核对文档文字，用截图核对指定页，逐处查看差异并导出离线 HTML。 |
+| [ofd-compare](cmd/ofd-compare/README.md) | 以一份 OFD 为基准，批量检查其他版本的包目录、XML、文字和画面。 |
+| [pdf-compare](cmd/pdf-compare/README.md) | 配对 PDF 页面，定位文字和画面差异；回归模式可通过退出码判断是否发现差异。 |
+
+两个命令行工具均可输出 HTML、JSON、文本和 Markdown。参见[对比示例](#对比文档)。
+
+### 安全与合规
+
+| 任务 | 工具与能力 |
+|---|---|
+| 规范校验 | [ofd-validator](cmd/ofd-validator/README.md) 检查 ZIP、XML、XSD、引用、语义与摘要，按阶段定位问题。 |
+| 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md) 展示包目录树，分析文档结构、资源与签名。 |
+| 归档与保存 | [ofd-archive](cmd/ofd-archive/README.md) 提供归档预检、目录准备、固定性验证、长期保存转换与改动计划。 |
+| 电子证照 | [pkg/certificate](pkg/certificate/README.md) 检查[证照标引](cmd/ofd-creator/README.md#电子证照标引入口)、基础元数据与标识；[workflow](pkg/certificate/workflow/README.md) 支持原件锁定与加注件管理。 |
+| 印章与签名 | [ofd-seal](cmd/ofd-seal/README.md) 生成 SES V4 印章；[ofd-creator](cmd/ofd-creator/README.md#独立签署与普通签名追加) 追加或移除签名；[pkg/sign](pkg/sign/README.md) 支持签章、普通数字签名、[外部签署](cmd/ofd-signer-demo/README.md)与验证。 |
+| 加解密 | [ofd-crypt](cmd/ofd-crypt/README.md) 支持口令或证书、多接收者、按范围加密、多层解密和只读解密视图。 |
+| 完整性保护 | [ofd-crypt integrity](cmd/ofd-crypt/README.md) 与 [pkg/integrity](pkg/integrity/README.md) 提供带时间戳的清单、内容覆盖及引用闭包检查。 |
+
+校验器与分析器均支持文本、Markdown、JSON、OFD、PDF 和 XLSX 报告。未执行的检查不代表通过。
+签名验收应检查 `Result.FullyValid()`；判断证照业务可信性还需核实信任关系、吊销证据与机构角色授权。详见[安全能力指南](docs/SECURITY.md)。
+
+### 应用与集成
+
+| 入口 | 用途 |
+|---|---|
+| [阅读器](#阅读器) | 在桌面、Android 或浏览器中阅读 OFD，也可通过 WASM API 集成到网页。 |
+| [ofd-server](cmd/ofd-server/README.md) | 通过 HTTP 同步或异步转换文档，调用外部命令生成 PDF/OFD，将 ZIP 图片包合成 OFD，执行图片 OCR 或传输远程产物。提供 OpenAPI 文档。 |
+| [ofd-thumbnailer](cmd/ofd-thumbnailer/README.md) | 在 Linux 桌面预览 OFD 首页及 ZIP 包内图片的缩略图，提供 ZIP、DEB 和 RPM 安装包。 |
 
 ## 快速开始
 
@@ -58,20 +105,15 @@ ofd-converter --format png input.ofd pages.zip
 ofd-converter input.pdf output.ofd
 ```
 
-图片输出默认使用 150 DPI 和白色背景，`--page` 使用多文档体合并后的全局页码。
-PNG 默认自动选择无损压缩策略；优先速度时可指定 `--png-compression-level 1`。
-OFD 转 PDF 默认保留 OFD 内嵌字体，不嵌入系统或注册的回退字体；可使用
-`--pdf-embed-external-fonts` 将回退字体也嵌入。默认不新增有损图片压缩。
-未嵌入的字体由阅读器在目标机器查找或替换，字形和布局可能因字体度量不同而变化。
-批量转换、压缩选项和退出码见
-[转换工具说明](cmd/ofd-converter/README.md)。
+图片默认使用 150 DPI 和白色背景，`--page` 使用多文档体合并后的全局页码。
+OFD 转 PDF 默认保留内嵌字体。跨设备查看时，可加 `--pdf-embed-external-fonts` 嵌入回退字体，减少字体替换造成的版式变化。
+批量转换、压缩选项和退出码见[转换工具说明](cmd/ofd-converter/README.md)。
 
 常规 OFD 转 PDF、图片及 PDF、CSV/TSV 导入使用 Go 实现。Office、HTML、EML、SVG、XPS 和 OCR 的
 外部工具要求见 [运行依赖](docs/BUILDING.md#运行依赖)，PDF 图像与格式支持范围见
 [PDF 支持清单](docs/PDF-SUPPORT.md)。
 
-使用 `ofd-converter --config` 可以按扩展名接入生成 PDF 的程序或脚本，直接输出 PDF 或继续
-转换为 OFD。[外部命令配置及 Calibre、Word 示例](cmd/ofd-converter/README.md#配置外部命令生成-pdf-或-ofd)
+如需接入 Calibre 或 Word，参见[外部命令配置示例](cmd/ofd-converter/README.md#配置外部命令生成-pdf-或-ofd)。
 
 ### 创建与检查
 
@@ -82,7 +124,22 @@ ofd-creator -i document.yaml -o result.ofd --validate
 # 校验与分析
 ofd-validator --format text input.ofd
 ofd-analyzer --format json input.ofd
+```
 
+更多清单写法见 [creator 示例](cmd/ofd-creator/examples)。
+
+### 对比文档
+
+完成上面的 OFD 转 PDF 示例后，用 [PageDiff](cmd/pagediff/README.md) 打开 `input.ofd` 和 `output.pdf`，
+即可逐页核对文字和画面。从源码启动时，在仓库根目录运行：
+
+```bash
+go run ./cmd/pagediff -- input.ofd output.pdf
+```
+
+批量生成报告或做回归检查，可使用 [ofd-compare](cmd/ofd-compare/README.md) 或 [pdf-compare](cmd/pdf-compare/README.md)：
+
+```bash
 # 多份文档与第一份比较，生成可离线查看的图文差异报告
 ofd-compare -o comparison.html original.ofd revised.ofd final.ofd
 
@@ -92,12 +149,8 @@ pdf-compare -o /tmp/ofd/pdf-compare/review.html original.pdf revised.pdf
 pdf-compare --profile regression --structure -o /tmp/ofd/pdf-compare/structure.html baseline.pdf actual.pdf
 ```
 
-[PageDiff](cmd/pagediff/README.md) 是支持 Linux、Windows 和 macOS 的桌面对比工具，
-可比较 TXT、OFD/PDF 和图片，支持跨格式核对、差异导航与离线 HTML 导出。
-比较规则、使用方法及安装打包说明见其文档。
-
-创建清单见 [creator 示例](cmd/ofd-creator/examples)，对比报告选项见
-[OFD 对比说明](cmd/ofd-compare/README.md)和 [PDF 对比说明](cmd/pdf-compare/README.md)。
+`pdf-compare` 默认使用 Poppler，未安装时可指定 `--pdf-backend pdfium` 使用内嵌后端。
+退出码：`0` 成功，`1` 启用差异失败且发现差异，`2` 参数错误，`3` 处理失败。
 
 ### 加密与解密
 
@@ -110,45 +163,6 @@ ofd-crypt decrypt --password-file password.txt -o plain.ofd encrypted.ofd
 GM/T 0099-2020 加解密使用不提供认证的 CBC；解密成功不证明内容未被篡改、证书可信或签名有效。
 重要场景请独立验证签名和完整性证据，组合方式见[安全能力指南](docs/SECURITY.md)，
 格式约定与限制见[密码功能说明](docs/OFD-CRYPTO.md)。
-
-## 功能特性
-
-| 场景 | 能力与工具 |
-|---|---|
-| 文档转换 | [ofd-converter](cmd/ofd-converter/README.md)：OFD 导出 PDF、PS、TeX（PGF）、DOCX、HTML、文本、Markdown、PNG/JPG/WebP、TIFF、SVG；PDF、Markdown、Office、HTML/MHTML、图片、XPS、EML、SVG、CSV/TSV 导入 OFD。 |
-| 创建与编辑 | [ofd-creator](cmd/ofd-creator/README.md)：JSON/YAML 清单、数据模板、自动排版与配置导出；OFD/PDF 混合合并、拆分、选页重排、页面叠加、水印与条目替换。 |
-| 规范校验 | [ofd-validator](cmd/ofd-validator/README.md)：ZIP、XML、XSD、引用、语义与摘要检查，提供分阶段状态和问题定位。 |
-| 结构分析 | [ofd-analyzer](cmd/ofd-analyzer/README.md)：分析文档结构、资源与签名，展示包目录树，生成多种格式的分析报告。 |
-| 文档对比 | [ofd-compare](cmd/ofd-compare/README.md)：OFD 目录、XML、文字与画面对比；[pdf-compare](cmd/pdf-compare/README.md)：PDF 审阅与回归、页面配对、文字位置及视觉区域。均支持 HTML、JSON、文本和 Markdown。 |
-| 档案预检与处理 | [ofd-archive](cmd/ofd-archive/README.md)：归档预检、准备目录、固定性验证，以及长期保存转换与改动计划。 |
-| 发票处理 | [ofd-invoice](cmd/ofd-invoice/README.md)：增值税电子发票、铁路电子客票抽取，JSON/CSV/XLSX 汇总、去重与 PDF 合并打印。 |
-| 电子证照 | [`pkg/certificate`](pkg/certificate/README.md)：标引、基础元数据与标识检查；[`workflow`](pkg/certificate/workflow/README.md) 提供原件锁定与加注件工作流，不代表全面合规。 |
-| 电子印章与签名 | [ofd-seal](cmd/ofd-seal/README.md) 生成 SES V4 印章；[`pkg/sign`](pkg/sign/README.md) 支持签章、普通数字签名、外部签署与完整验证；[ofd-creator](cmd/ofd-creator/README.md#独立签署与普通签名追加) 支持签名追加与移除。 |
-| OFD 加解密 | [ofd-crypt](cmd/ofd-crypt/README.md)：口令/证书、多接收者、按范围加密、多层解密和只读解密视图。 |
-| 完整性保护 | [`pkg/integrity`](pkg/integrity/README.md) 与 [ofd-crypt integrity](cmd/ofd-crypt/README.md)：带时间戳清单、内容覆盖及引用闭包检查。 |
-| 阅读器 | [桌面、Android 与浏览器阅读器](#阅读器)，提供独立应用、在线入口和 WASM API。 |
-| HTTP 服务 | [ofd-server](cmd/ofd-server/README.md)：同步/异步转换、可配置外部命令转 PDF/OFD、ZIP 图片包合成 OFD、图片 OCR、远程产物传输与 OpenAPI 文档。 |
-| Linux 桌面集成 | [ofd-thumbnailer](cmd/ofd-thumbnailer/README.md)：OFD 首页及 ZIP 包内图片缩略图，提供 ZIP、DEB 和 RPM 安装包。 |
-
-校验器与分析器均支持文本、Markdown、JSON、OFD、PDF 和 XLSX 报告；未执行的检查不代表通过。
-Go 项目可调用各自的报告接口；通用业务报告可直接使用 [`pkg/report`](pkg/report/README.md)
-排版并输出 OFD/PDF，默认采用 Fluent 2 主题，复用相同的字体处理、分页、表格和页码。
-可通过 `report.Options.Theme` 或命令行 `--theme` 选择 `material`、`material2`、`material3`、
-`fluent2`、`carbon` 和 `bootstrap5`；分析、校验报告选项也提供 `Theme` 字段。
-支持内存中的嵌入字体；批量报告可通过 `LoadFonts`/`ParseFonts` 和 `NewWithFonts` 复用已加载字体。
-证照标引的清单写法与校验开关见 [创建示例](cmd/ofd-creator/README.md#电子证照标引入口)，
-元数据格式或数学验签通过不代表证照业务可信，仍需信任、吊销证据与机构角色授权。
-
-PDF 比较默认使用 Poppler（`pdftotext`、`pdftoppm`）；`--pdf-backend pdfium` 可选择内嵌 WebAssembly 后端，
-同时提供文字提取和渲染，无需安装外部 PDF 工具。一次比较固定后端，失败不自动切换，报告记录实际后端。
-支持离线 HTML 与同次比较的 JSON 输出；
-HTML 可框选并导出忽略区域。`--progress` 向标准错误显示进度，`--timeout 5m` 限制总处理时间。
-关闭视觉比较时，报告在结论旁提示未检查画面及无可比较文字的页面。
-退出码：`0` 成功，`1` 启用差异失败且发现差异，`2` 参数错误，`3` 处理失败；审阅模式默认允许差异，
-回归模式默认有差异返回 `1`。安装与范围见 [PDF 比较工具](cmd/pdf-compare/README.md)。
-
-签名验收应检查完整结论 `Result.FullyValid()`，而非仅检查数学验签结果。
-外部签署协议示例见 [ofd-signer-demo](cmd/ofd-signer-demo/README.md)。
 
 ## Go API
 
@@ -189,6 +203,11 @@ func main() {
 }
 ```
 
+转换失败或取消时，应丢弃部分输出。输入类型、页码、字体与缓存配置见 [Go API 使用指南](docs/GO-API.md)。
+
+<details>
+<summary>按任务查找 Go 包和示例</summary>
+
 | 需求 | Go 入口 |
 |---|---|
 | 标准常量与 XML 声明模型 | [`pkg/spec`](https://pkg.go.dev/github.com/zc310/ofd/pkg/spec)、[公开范围与使用边界](docs/GO-API.md#标准数据模型) |
@@ -209,7 +228,12 @@ func main() {
 | 文档对比 | [`pkg/compare` 库指南](pkg/compare/README.md) |
 | 长期保存转换与改动计划 | [`pkg/archive/preserve`](https://pkg.go.dev/github.com/zc310/ofd/pkg/archive/preserve)、[输入限制与处理边界](cmd/ofd-archive/README.md#长期保存处理preserve) |
 
+</details>
+
 ### 接入约定
+
+<details>
+<summary>输入限制、资源访问、文档权限与 JSON 字段规则</summary>
 
 - **输入与输出**：输入类型、页码、DPI、缓存和字体等细节见 [Go API 使用指南](docs/GO-API.md)。
   转换取消或失败后应丢弃部分输出，并处理调用方输出文件的关闭错误。
@@ -226,6 +250,8 @@ func main() {
   不因声明或过期拒绝；业务归档授权与访问控制由调用方负责，普通阅读/导出权限不因此豁免。
 - **JSON 契约**：请求、配置和创建清单的字段名区分大小写，同一对象中的字段不能重复。
   报告与服务响应应按字段解析，map 键不保证输出顺序。
+
+</details>
 
 独立应用接入示例：[ofd-viewer](https://github.com/zc310/ofd-viewer)、
 [ofd-toolbox](https://github.com/zc310/ofd-toolbox)。
