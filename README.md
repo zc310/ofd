@@ -31,6 +31,7 @@ OFD Go Toolkit 是用 Go 实现的 OFD 文档工具集，支持创建、转换�
 | 查看阅读器、比较工具与报告截图 | [运行截图](docs/SCREENSHOTS.md)（点击预览图查看原图） |
 | 让 AI 调用命令行工具 | [CLI Skill](SKILL.md)（工具选择、命令示例与安全边界） |
 | 接入自己的 Go 项目 | [Go API](#go-api)、[库使用指南](docs/GO-API.md) |
+| 了解源码结构与文档处理流程 | [架构说明](ARCHITECTURE.md)、[内部包导航](internal/README.md) |
 | 在 Rust、Python、Node.js 或 C 中转换文档 | [Rust](bindings/rust/README.md)、[Python](bindings/python/README.md)、[Node.js](bindings/nodejs/README.md)、[C 共享库](cmd/ofd-shared/README.md) |
 | 组合签名、加密与完整性保护 | [安全能力指南](docs/SECURITY.md) |
 | 从源码运行和打包 | [构建与打包](#构建与打包)、[构建指南](docs/BUILDING.md) |
