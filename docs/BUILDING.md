@@ -49,6 +49,13 @@ make package-wasm-web
 构建输出默认位于 `/tmp/ofd/.build`，发布包位于 `/tmp/ofd/dist`，可通过 Make 变量
 `BUILD_DIR`、`DIST_DIR` 覆盖。工具 ZIP 包包含二进制与对应 README。
 
+正式发布的命令行工具和 PageDiff 使用 `CGO_ENABLED=0`；阅读器和共享库按平台需要
+使用 CGO，`ofd-server` Docker 镜像继续使用 CGO 和系统 `libwebp` 编码。
+发布流程会检查各平台命令行 ZIP，以及 Linux、Windows PageDiff ZIP 中程序的 Go 构建信息。
+本地 Makefile 构建默认使用 `CGO_ENABLED=1`，可传 `CGO_ENABLED=0` 关闭；
+Linux ARM64、从 Linux 交叉构建的 macOS 命令行工具及部分打包目标另有固定设置。
+关闭 CGO 后，目标系统仍需满足 Go 运行时、CPU 及所用外部转换程序的要求。
+
 `make build-shared` 单独输出 `libofd` 共享库和 C 头文件到
 `/tmp/ofd/.build/shared/<GOOS>-<GOARCH>`，可用 `SHARED_DIR` 覆盖。
 该目标始终启用 CGO，交叉构建需要目标 C 工具链；Rust/Python/Node.js 绑定通过 `OFD_LIB_DIR`
@@ -147,7 +154,7 @@ Windows 桌面版使用 `-H=windowsgui`，运行时不显示命令行窗口。`o
 
 | ZIP 类型 | Linux 构建条件 |
 |---|---|
-| Linux / Windows 命令行工具、PageDiff | Go、Python 3；PageDiff 可用 `CGO_ENABLED=0` 交叉编译两个架构 |
+| Linux / Windows 命令行工具、PageDiff | Go、Python 3；均使用 `CGO_ENABLED=0` 构建和交叉编译 |
 | Linux Gio 阅读器 | 对应架构的 Linux runner 和图形开发库；ARM64 正式包使用 ARM64 runner |
 | Windows Gio 阅读器 | amd64 使用 MinGW-w64，arm64 使用 LLVM MinGW |
 | Android 阅读器 ZIP | Go、gogio、JDK、Android SDK/NDK |
@@ -239,10 +246,9 @@ Go 测试、Pages、Windows 发布、macOS 命令行交叉编译和 WASM 发布�
 [容器启动脚本](../.github/ci/run.sh) 以宿主机 UID/GID 运行，保留 `GOTOOLCHAIN=local`，
 并挂载工作区、Go 缓存及 `/tmp/ofd` 发布目录。Pages 的 Fyne CLI 仍由工作流在容器内安装。
 
-仅 Go 全量构建、测试步骤通过 `env CGO_ENABLED=1` 启用 Fyne / Gio 的图形后端；
-通用容器启动脚本不设置全局 CGO 开关，正式打包参数保持不变。
-需要禁用 CGO 的命令行构建可使用 `bash .github/ci/run.sh make CGO_ENABLED=0 build-tools`；
-Makefile 中 Linux ARM64、macOS 命令行交叉编译和 WASM 的显式 CGO 设置不受影响。
+Go 全量构建、测试步骤通过 `env CGO_ENABLED=1` 启用 Fyne / Gio 的图形后端；
+通用容器启动脚本不设置全局 CGO 开关。Release 分别设置命令行工具和阅读器的
+CGO 参数，WASM 构建关闭 CGO，共享库和 `ofd-server` Docker 镜像继续使用 CGO。
 
 共享镜像的最终基础系统固定为 Ubuntu 24.04，用于编译和测试。
 Linux 正式桌面包仍在 Ubuntu 24.04 原生 runner 上构建，与共享镜像的系统基线一致；
@@ -261,6 +267,9 @@ GITHUB_WORKSPACE="$PWD" bash .github/ci/run.sh go test ./pkg/spec
 ```bash
 python3 -B .github/ci/test_run.py
 ```
+
+Linux 上可使用 `python3 -B .github/ci/test_tool_build.py` 验证命令行工具的 CGO
+设置、Linux 动态依赖和交叉编译；该测试需要 Go、make 和 binutils 的 `readelf`。
 
 ## 浏览器阅读器
 

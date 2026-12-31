@@ -42,6 +42,9 @@ jobs:
         with:
           cache-scope: test
 
+      - name: Test command-line builds
+        run: bash .github/ci/run.sh python3 -B .github/ci/test_tool_build.py
+
       - name: Build and test
         run: |
           # 仅全量构建、测试需要 Fyne / Gio 的 CGO 后端，不改变正式打包任务。

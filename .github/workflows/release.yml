@@ -55,7 +55,10 @@ jobs:
           make package-shared GOOS=linux GOARCH=amd64 VERSION="${RELEASE_TAG#v}"
 
       - name: Build Linux viewer and command-line tools
-        run: make package-desktop VERSION="${RELEASE_TAG#v}"
+        run: |
+          make package-tools GOOS=linux GOARCH=amd64 CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
+          make package-viewer GOOS=linux GOARCH=amd64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
+          python3 -B .github/ci/verify_release_cgo.py --platform linux --arch amd64
 
       - name: Install nFPM
         run: |
@@ -108,8 +111,9 @@ jobs:
 
       - name: Build Linux arm64 viewer and command-line tools
         run: |
-          make package-arm64 VERSION="${RELEASE_TAG#v}"
+          make package-arm64 CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
           make package-viewer GOOS=linux GOARCH=arm64 CGO_ENABLED=1 VERSION="${RELEASE_TAG#v}"
+          python3 -B .github/ci/verify_release_cgo.py --platform linux --arch arm64
 
       - name: Build Linux arm64 Rust/C native package
         run: make package-shared GOOS=linux GOARCH=arm64 VERSION="${RELEASE_TAG#v}"
@@ -156,8 +160,10 @@ jobs:
       - name: Build macOS command-line tools
         run: |
           bash .github/ci/run.sh bash -e -o pipefail -c '
-            make package-darwin-arm64 VERSION="${RELEASE_TAG#v}"
-            make package-darwin-amd64 VERSION="${RELEASE_TAG#v}"
+            make package-darwin-arm64 CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
+            make package-darwin-amd64 CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
+            python3 -B .github/ci/verify_release_cgo.py --platform darwin --arch arm64
+            python3 -B .github/ci/verify_release_cgo.py --platform darwin --arch amd64
           '
 
       - uses: actions/upload-artifact@v7
@@ -183,9 +189,11 @@ jobs:
         run: |
           bash .github/ci/run.sh bash -e -o pipefail -c '
             python3 -B cmd/pagediff/packaging/windows_test.py
-            make package-windows-amd64 VERSION="${RELEASE_TAG#v}"
+            make package-tools GOOS=windows GOARCH=amd64 CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
+            make package-viewer GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=amd64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
             make package-shared GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc VERSION="${RELEASE_TAG#v}"
+            python3 -B .github/ci/verify_release_cgo.py --platform windows --arch amd64
           '
 
       - uses: actions/upload-artifact@v7
@@ -213,9 +221,11 @@ jobs:
       - name: Build Windows arm64 viewer and command-line tools
         run: |
           bash .github/ci/run.sh bash -e -o pipefail -c '
-            make package-windows-arm64 VERSION="${RELEASE_TAG#v}"
+            make package-tools GOOS=windows GOARCH=arm64 CGO_ENABLED=0 VERSION="${RELEASE_TAG#v}"
+            make package-viewer GOOS=windows GOARCH=arm64 CGO_ENABLED=1 CC=aarch64-w64-mingw32-clang CXX=aarch64-w64-mingw32-clang++ VERSION="${RELEASE_TAG#v}"
             make GOOS=windows GOARCH=arm64 CGO_ENABLED=0 package-pagediff-installer VERSION="${RELEASE_TAG#v}"
             make package-shared GOOS=windows GOARCH=arm64 CC=aarch64-w64-mingw32-clang VERSION="${RELEASE_TAG#v}"
+            python3 -B .github/ci/verify_release_cgo.py --platform windows --arch arm64
           '
 
       - uses: actions/upload-artifact@v7

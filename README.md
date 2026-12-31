@@ -303,7 +303,9 @@ make package-desktop
 ```
 
 构建输出默认位于 `/tmp/ofd/.build`，发布包位于 `/tmp/ofd/dist`，可通过
-`BUILD_DIR`、`DIST_DIR` 覆盖。Android、WASM、DEB/RPM、交叉编译与系统依赖见
+`BUILD_DIR`、`DIST_DIR` 覆盖。正式发布的命令行工具和 PageDiff 使用 `CGO_ENABLED=0`；
+阅读器、共享库和 `ofd-server` Docker 镜像按各自的需要使用 CGO。本地构建可通过
+`CGO_ENABLED` 指定。Android、WASM、DEB/RPM、交叉编译与系统依赖见
 [构建指南](docs/BUILDING.md)，完整目标可运行 `make help` 查看。
 
 ## 支持清单与工具文档
