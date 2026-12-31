@@ -192,9 +192,8 @@ func TestTencentPage2ImportsFooterWidgetIcons(t *testing.T) {
 		t.Fatal(err)
 	}
 	options, _ := (Options{}).Normalize()
-	page, _, err := convertPDFPage(t.Context(), ctx, 2, &creator.Document{},
-		map[types.Object]pdfFontInfo{}, map[types.IndirectRef]pdfImageDataCache{},
-		pdfPageGeometries(t.Context(), ctx), new(uint64),
+	page, _, err := convertPDFPage(t.Context(), ctx, mustLoadPDFPages(t, ctx), 2, &creator.Document{},
+		map[types.Object]pdfFontInfo{}, map[types.IndirectRef]pdfImageDataCache{}, new(uint64),
 		&conversionControl{ctx: t.Context(), options: options})
 	if err != nil {
 		t.Fatalf("convert PDF page 2: %v", err)

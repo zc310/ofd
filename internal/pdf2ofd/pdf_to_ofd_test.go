@@ -424,9 +424,8 @@ func TestMicrosoftPage1PreservesLigatureSpacing(t *testing.T) {
 	if err := api.ValidateContext(t.Context(), ctx); err != nil {
 		t.Fatal(err)
 	}
-	page, _, err := convertPDFPage(t.Context(), ctx, 1, &creator.Document{},
-		map[types.Object]pdfFontInfo{}, map[types.IndirectRef]pdfImageDataCache{},
-		pdfPageGeometries(t.Context(), ctx), new(uint64))
+	page, _, err := convertPDFPage(t.Context(), ctx, mustLoadPDFPages(t, ctx), 1, &creator.Document{},
+		map[types.Object]pdfFontInfo{}, map[types.IndirectRef]pdfImageDataCache{}, new(uint64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,9 +654,9 @@ func TestConvertReusesImageDataAcrossPages(t *testing.T) {
 	fontCache := make(map[types.Object]pdfFontInfo)
 	imageCache := make(map[types.IndirectRef]pdfImageDataCache)
 	linkID := linkAnnotationIDBase
-	geometries := pdfPageGeometries(t.Context(), ctx)
+	pages := mustLoadPDFPages(t, ctx)
 	for pageNumber := 1; pageNumber <= 2; pageNumber++ {
-		page, _, err := convertPDFPage(t.Context(), ctx, pageNumber, document, fontCache, imageCache, geometries, &linkID)
+		page, _, err := convertPDFPage(t.Context(), ctx, pages, pageNumber, document, fontCache, imageCache, &linkID)
 		if err != nil {
 			t.Fatalf("page %d: %v", pageNumber, err)
 		}
@@ -1706,7 +1705,7 @@ func TestCIDFontIndirectDescendantFontsLoadsFontAndWidths(t *testing.T) {
 	fontCache := make(map[types.Object]pdfFontInfo)
 	imageCache := make(map[types.IndirectRef]pdfImageDataCache)
 	linkID := linkAnnotationIDBase
-	if _, _, err := convertPDFPage(t.Context(), ctx, 1, document, fontCache, imageCache, pdfPageGeometries(t.Context(), ctx), &linkID); err != nil {
+	if _, _, err := convertPDFPage(t.Context(), ctx, mustLoadPDFPages(t, ctx), 1, document, fontCache, imageCache, &linkID); err != nil {
 		t.Fatalf("转换失败: %v", err)
 	}
 	embedded, cidFonts := 0, 0

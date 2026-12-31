@@ -179,8 +179,8 @@ func TestTencentPage2WidgetNavigationIsClickable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	geometries := pdfPageGeometries(t.Context(), ctx)
-	links, err := convertPageLinks(t.Context(), ctx, pageDict, info, geometries, new(uint64))
+	pages := mustLoadPDFPages(t, ctx)
+	links, err := convertPageLinks(t.Context(), ctx, pageDict, info, pages, new(uint64))
 	if err != nil {
 		t.Fatal(err)
 	}

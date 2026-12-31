@@ -125,7 +125,7 @@ func TestPDFJPXImagesWithICCBasedColorSpaceDecode(t *testing.T) {
 		t.Fatalf("validate PDF context: %v", err)
 	}
 	document := &creator.Document{}
-	page, _, err := convertPDFPage(t.Context(), ctx, 2, document, map[types.Object]pdfFontInfo{}, map[types.IndirectRef]pdfImageDataCache{}, pdfPageGeometries(t.Context(), ctx), new(uint64))
+	page, _, err := convertPDFPage(t.Context(), ctx, mustLoadPDFPages(t, ctx), 2, document, map[types.Object]pdfFontInfo{}, map[types.IndirectRef]pdfImageDataCache{}, new(uint64))
 	if err != nil {
 		t.Fatalf("convert PDF page 2: %v", err)
 	}

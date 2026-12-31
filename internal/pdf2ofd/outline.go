@@ -22,16 +22,25 @@ type pdfOutlineObject struct {
 }
 
 type pdfOutlineWalker struct {
-	gctx       context.Context
-	ctx        *model.Context
-	geometries []pdfPageInfo
-	seen       map[pdfOutlineObject]bool
-	items      int
+	gctx  context.Context //nolint:containedctx // 遍历器的生命周期仅限当前转换。
+	ctx   *model.Context
+	pages *pdfPages
+	seen  map[pdfOutlineObject]bool
+	items int
 }
 
 // convertOutlines 把 PDF 目录的 /Outlines 大纲树转换为 OFD 大纲。没有大纲或
 // 大纲不可解析时返回 nil。
 func convertOutlines(gctx context.Context, ctx *model.Context) []creator.Outline {
+	if ctx == nil || ctx.XRefTable == nil {
+		return nil
+	}
+	pages, _ := loadPDFPages(gctx, ctx)
+	return convertOutlinesWithPages(gctx, ctx, pages)
+}
+
+// convertOutlinesWithPages 使用页面索引和几何转换大纲。
+func convertOutlinesWithPages(gctx context.Context, ctx *model.Context, pages *pdfPages) []creator.Outline {
 	if ctx == nil || ctx.XRefTable == nil {
 		return nil
 	}
@@ -44,10 +53,10 @@ func convertOutlines(gctx context.Context, ctx *model.Context) []creator.Outline
 		return nil
 	}
 	walker := pdfOutlineWalker{
-		gctx:       gctx,
-		ctx:        ctx,
-		geometries: pdfPageGeometries(gctx, ctx),
-		seen:       map[pdfOutlineObject]bool{},
+		gctx:  gctx,
+		ctx:   ctx,
+		pages: pages,
+		seen:  map[pdfOutlineObject]bool{},
 	}
 	return walker.siblings(*first, 0)
 }
@@ -102,7 +111,7 @@ func (w *pdfOutlineWalker) item(dict types.Dict, depth int) (creator.Outline, bo
 		outline.Count = &value
 		outline.Expanded = &expanded
 	}
-	if action, ok := pdfClickAction(w.gctx, w.ctx, dict, w.geometries); ok {
+	if action, ok := pdfClickAction(w.gctx, w.ctx, dict, w.pages); ok {
 		outline.Actions = []creator.Action{action}
 	}
 	if first := dict.IndirectRefEntry("First"); first != nil {
@@ -116,10 +125,10 @@ func (w *pdfOutlineWalker) item(dict types.Dict, depth int) (creator.Outline, bo
 // 大纲项和链接注解用的是同一套动作语法，这里只认 /Dest 与 /A（GoTo、URI）：
 // 其余动作类型（Launch、GoToR、Named、Movie、Sound）在 OFD 里没有等价物，转换
 // 过去只能变成一个点了没反应的热点，不如丢掉。
-func pdfClickAction(gctx context.Context, ctx *model.Context, dict types.Dict, geometries []pdfPageInfo) (creator.Action, bool) {
+func pdfClickAction(gctx context.Context, ctx *model.Context, dict types.Dict, pages *pdfPages) (creator.Action, bool) {
 	// /Dest 优先于 /A：两者同时存在时以 /Dest 为准。
 	if object, found := dict.Find("Dest"); found {
-		if gotoAction, ok := pdfGotoAction(gctx, ctx, object, geometries); ok {
+		if gotoAction, ok := pdfGotoAction(gctx, ctx, object, pages); ok {
 			return creator.Action{Event: creator.ActionEventClick, Goto: gotoAction}, true
 		}
 	}
@@ -141,7 +150,7 @@ func pdfClickAction(gctx context.Context, ctx *model.Context, dict types.Dict, g
 		if !found {
 			return creator.Action{}, false
 		}
-		if gotoAction, ok := pdfGotoAction(gctx, ctx, dest, geometries); ok {
+		if gotoAction, ok := pdfGotoAction(gctx, ctx, dest, pages); ok {
 			return creator.Action{Event: creator.ActionEventClick, Goto: gotoAction}, true
 		}
 	case "URI":
@@ -154,16 +163,16 @@ func pdfClickAction(gctx context.Context, ctx *model.Context, dict types.Dict, g
 
 // pdfGotoAction 把 PDF 目标（数组或命名目标）转换为 OFD 页面跳转动作，坐标
 // 统一换算为毫米。无法解析页面时返回 false，由调用方忽略该动作。
-func pdfGotoAction(gctx context.Context, ctx *model.Context, object types.Object, geometries []pdfPageInfo) (*creator.GotoAction, bool) {
+func pdfGotoAction(gctx context.Context, ctx *model.Context, object types.Object, pages *pdfPages) (*creator.GotoAction, bool) {
 	array, ok := pdfDestArray(gctx, ctx, object)
 	if !ok || len(array) == 0 {
 		return nil, false
 	}
-	pageIndex, ok := pdfDestPageIndex(gctx, ctx, array[0])
-	if !ok || pageIndex < 0 || pageIndex >= len(geometries) {
+	pageIndex, ok := pdfDestPageIndex(pages, array[0])
+	if !ok || pageIndex < 0 || pageIndex >= len(pages.geometries) {
 		return nil, false
 	}
-	info := geometries[pageIndex]
+	info := pages.geometries[pageIndex]
 	action := creator.GotoAction{Page: pageIndex, Type: "Fit"}
 	if len(array) < 2 {
 		return &action, true
@@ -260,16 +269,13 @@ func pdfDestArray(gctx context.Context, ctx *model.Context, object types.Object)
 
 // pdfDestPageIndex 把目标数组第一项（页面对象的间接引用）解析为从 0 开始的
 // 页面索引。远程跳转中的整数页序号不属于本文档页面，返回 false。
-func pdfDestPageIndex(gctx context.Context, ctx *model.Context, object types.Object) (int, bool) {
+func pdfDestPageIndex(pages *pdfPages, object types.Object) (int, bool) {
 	reference, ok := object.(types.IndirectRef)
-	if !ok {
+	if !ok || pages == nil {
 		return 0, false
 	}
-	pageNumber, err := ctx.XRefTable.PageNumber(gctx, reference.ObjectNumber.Value())
-	if err != nil || pageNumber <= 0 {
-		return 0, false
-	}
-	return pageNumber - 1, true
+	index, found := pages.pageIndex[reference.ObjectNumber.Value()]
+	return index, found
 }
 
 func pdfDestNumber(ctx *model.Context, array types.Array, index int) (float64, bool) {
@@ -281,28 +287,6 @@ func pdfDestNumber(ctx *model.Context, array types.Array, index int) (float64, b
 		return 0, false
 	}
 	return numberValue(resolved)
-}
-
-// pdfPageGeometries 返回每页的几何信息，用于把目标坐标换算到对应页面的
-// OFD 页面坐标系。页面索引与转换时的页码一致。
-func pdfPageGeometries(gctx context.Context, ctx *model.Context) []pdfPageInfo {
-	if ctx.PageCount <= 0 {
-		return nil
-	}
-	geometries := make([]pdfPageInfo, 0, ctx.PageCount)
-	for pageNumber := 1; pageNumber <= ctx.PageCount; pageNumber++ {
-		pageDict, _, inherited, err := ctx.PageDict(gctx, pageNumber, false)
-		if err != nil {
-			geometries = append(geometries, pdfPageInfo{userUnit: 1})
-			continue
-		}
-		info, err := pdfPageInfoFor(ctx, pageDict, inherited)
-		if err != nil {
-			info = pdfPageInfo{userUnit: 1}
-		}
-		geometries = append(geometries, info)
-	}
-	return geometries
 }
 
 func pdfOutlineTitle(ctx *model.Context, dict types.Dict) string {

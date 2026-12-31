@@ -28,7 +28,7 @@ const linkAnnotationIDBase = uint64(1) << 31
 // （Launch、GoToR、Named、Movie、Sound）没有等价物，连同不可见的注解一起丢掉——
 // 留一个点下去没反应的热区比没有热区更糟。id 在整个文档范围内递增。
 func convertPageLinks(gctx context.Context, ctx *model.Context, pageDict types.Dict,
-	info pdfPageInfo, geometries []pdfPageInfo, id *uint64, controls ...*conversionControl) ([]creator.Annotation, error) {
+	info pdfPageInfo, pages *pdfPages, id *uint64, controls ...*conversionControl) ([]creator.Annotation, error) {
 	var control *conversionControl
 	if len(controls) > 0 {
 		control = controls[0]
@@ -54,7 +54,7 @@ func convertPageLinks(gctx context.Context, ctx *model.Context, pageDict types.D
 		if !ok {
 			continue
 		}
-		action, ok := pdfClickAction(gctx, ctx, annotation, geometries)
+		action, ok := pdfClickAction(gctx, ctx, annotation, pages)
 		if !ok {
 			continue
 		}

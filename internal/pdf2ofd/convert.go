@@ -175,14 +175,17 @@ func pdfToOFDBytes(gctx context.Context, data []byte, output io.Writer, password
 	}
 	fontCache := make(map[types.Object]pdfFontInfo, 8)
 	imageCache := make(map[types.IndirectRef]pdfImageDataCache, 8)
-	// 内部跳转要按页号定位目标页，页面几何必须先全部拿到。
-	geometries := pdfPageGeometries(gctx, ctx)
+	// 单次遍历页面树，同时取得转换所需的页字典、继承属性和内部跳转几何。
+	pages, err := loadPDFPages(gctx, ctx)
+	if err != nil {
+		return fmt.Errorf("读取 PDF 页面树失败: %w", err)
+	}
 	linkID := linkAnnotationIDBase
 	for pageNumber := 1; pageNumber <= ctx.PageCount; pageNumber++ {
 		if err := control.check(); err != nil {
 			return err
 		}
-		page, links, err := convertPDFPage(gctx, ctx, pageNumber, &document, fontCache, imageCache, geometries, &linkID, control)
+		page, links, err := convertPDFPage(gctx, ctx, pages, pageNumber, &document, fontCache, imageCache, &linkID, control)
 		if err != nil {
 			return fmt.Errorf("转换 PDF 第 %d 页失败: %w", pageNumber, err)
 		}
@@ -198,7 +201,7 @@ func pdfToOFDBytes(gctx context.Context, data []byte, output io.Writer, password
 	}
 	// PDF 目录大纲转换为 OFD 大纲；原文档要求显示大纲面板时同步设置显示偏好。
 	document.CreationDate, document.ModDate = pdfDocumentDates(ctx)
-	document.Outlines = convertOutlines(gctx, ctx)
+	document.Outlines = convertOutlinesWithPages(gctx, ctx, pages)
 	if len(document.Outlines) > 0 && pdfPageModeUseOutlines(gctx, ctx) {
 		document.Preferences = &creator.ViewPreferences{PageMode: spec.PageModeUseOutlines}
 	}
@@ -358,7 +361,7 @@ func isNilReader(reader io.Reader) bool {
 	}
 }
 
-func convertPDFPage(gctx context.Context, ctx *model.Context, pageNumber int, document *creator.Document, fontCache map[types.Object]pdfFontInfo, imageCache map[types.IndirectRef]pdfImageDataCache, geometries []pdfPageInfo, linkID *uint64, controls ...*conversionControl) (creator.Page, []creator.Annotation, error) {
+func convertPDFPage(gctx context.Context, ctx *model.Context, pages *pdfPages, pageNumber int, document *creator.Document, fontCache map[types.Object]pdfFontInfo, imageCache map[types.IndirectRef]pdfImageDataCache, linkID *uint64, controls ...*conversionControl) (creator.Page, []creator.Annotation, error) {
 	var control *conversionControl
 	if len(controls) > 0 {
 		control = controls[0]
@@ -367,14 +370,15 @@ func convertPDFPage(gctx context.Context, ctx *model.Context, pageNumber int, do
 		options, _ := (Options{}).Normalize()
 		control = &conversionControl{ctx: gctx, options: options}
 	}
-	pageDict, _, inherited, err := ctx.PageDict(gctx, pageNumber, false)
+	pageEntry, err := pages.entry(pageNumber)
 	if err != nil {
 		return creator.Page{}, nil, err
 	}
-	info, err := pdfPageInfoFor(ctx, pageDict, inherited)
-	if err != nil {
-		return creator.Page{}, nil, err
+	if pageEntry.err != nil {
+		return creator.Page{}, nil, pageEntry.err
 	}
+	pageDict := pageEntry.dict
+	info := pageEntry.info
 	width := info.maxX - info.minX
 	height := info.maxY - info.minY
 	if info.rotate == 90 || info.rotate == 270 {
@@ -384,10 +388,7 @@ func convertPDFPage(gctx context.Context, ctx *model.Context, pageNumber int, do
 	pageHeight := height * info.userUnit * pdfPointToMillimeter
 	area := &creator.PageArea{PhysicalBox: &creator.Box{Width: pageWidth, Height: pageHeight}}
 	page := creator.Page{Area: area}
-	var resources types.Dict
-	if inherited != nil {
-		resources = inherited.Resources
-	}
+	resources := pageEntry.resources
 	if resources == nil {
 		resourceObject, found := pageDict.Find("Resources")
 		resources, err = dereferenceDict(ctx, resourceObject, found)
@@ -417,7 +418,7 @@ func convertPDFPage(gctx context.Context, ctx *model.Context, pageNumber int, do
 	if err := positionPDFSemanticTexts(page.Items, document.Fonts, control); err != nil {
 		return creator.Page{}, nil, err
 	}
-	links, err := convertPageLinks(gctx, ctx, pageDict, info, geometries, linkID, control)
+	links, err := convertPageLinks(gctx, ctx, pageDict, info, pages, linkID, control)
 	if err != nil {
 		return creator.Page{}, nil, err
 	}
