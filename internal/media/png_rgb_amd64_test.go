@@ -71,6 +71,46 @@ func TestOpaqueRGBMatchesPNGWhenSwitchingCompressionLevels(t *testing.T) {
 	}
 }
 
+// 直接编码灰度图时，逐行滤波应与 wpng 对同一 image.Gray 的输出逐字节一致。
+func TestOpaqueGrayMatchesDefaultPNGAcrossRowTails(t *testing.T) {
+	if !cpu.X86.HasAVX2 || !cpu.X86.HasSSSE3 {
+		t.Skip("当前 CPU 不支持 AVX2 和 SSSE3")
+	}
+	rng := rand.New(rand.NewPCG(23, 41))
+	for width := 256; width < 288; width++ {
+		parent := image.NewGray(image.Rect(0, 0, width+16, 108))
+		for i := range parent.Pix {
+			parent.Pix[i] = byte(rng.Uint32())
+		}
+		// 保留非零的矩形起点和步长，覆盖子图行首、行尾及填充字节。
+		img, ok := parent.SubImage(image.Rect(3, 5, 3+width, 100)).(*image.Gray)
+		if !ok {
+			t.Fatal("子图类型不是 Gray")
+		}
+		// 让首两行的多个滤波分数同时为零，验证平分时的优先级。
+		for y := 2; y < 4; y++ {
+			clear(img.Pix[y*img.Stride : y*img.Stride+width])
+		}
+		// 保留各行不同的填充字节，检查重复行及其后首个不同的行。
+		for y := 10; y < 68; y++ {
+			copy(img.Pix[y*img.Stride:], img.Pix[9*img.Stride:9*img.Stride+width])
+		}
+		for _, level := range []int{0, 1, 6, 9} {
+			var want, got bytes.Buffer
+			encoder := wpng.Encoder{CompressionLevel: wpng.CompressionLevel(level)}
+			if err := encoder.Encode(&want, img); err != nil {
+				t.Fatal(err)
+			}
+			if err := EncodePNGLevel(&got, img, level); err != nil {
+				t.Fatalf("宽度 %d 级别 %d 未完成快速编码，错误 %v", width, level, err)
+			}
+			if !bytes.Equal(got.Bytes(), want.Bytes()) {
+				t.Fatalf("宽度 %d 级别 %d 的灰度 PNG 与默认编码结果不同", width, level)
+			}
+		}
+	}
+}
+
 type failIDATWriter struct{}
 
 func (failIDATWriter) Write(p []byte) (int, error) {
@@ -86,6 +126,9 @@ func TestPNGDefaultRecoversAfterIDATWriteFailure(t *testing.T) {
 		img.Pix[i] = 255
 	}
 	checkIDATRecovery(t, img, extractGray(img))
+	// 直接编码灰度图也应复用相同的压缩器错误恢复流程。
+	gray := extractGray(img)
+	checkIDATRecovery(t, gray, gray)
 	// 超过调色板上限，确保继续验证快速 RGB 编码器的错误恢复。
 	for x := range 5 {
 		img.Pix[x*4] = byte(254 - x)
@@ -93,7 +136,7 @@ func TestPNGDefaultRecoversAfterIDATWriteFailure(t *testing.T) {
 	checkIDATRecovery(t, img, img)
 }
 
-func checkIDATRecovery(t *testing.T, img *image.RGBA, reference image.Image) {
+func checkIDATRecovery(t *testing.T, img image.Image, reference image.Image) {
 	t.Helper()
 	if err := EncodePNGLevel(failIDATWriter{}, img, 0); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("未返回 IDAT 写入错误，得到 %v", err)

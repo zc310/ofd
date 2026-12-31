@@ -43,6 +43,19 @@ func encodeRepeatedPNG(w io.Writer, img *image.RGBA, gray bool) error {
 }
 
 func encodeRawPNG(w io.Writer, img *image.RGBA, gray bool, level int, mode pngRowMode) error {
+	rect := img.Rect
+	return encodePNGRows(w, rect, gray, level, func(e *repeatedPNGEncoder, bpp int, mode pngRowMode) error {
+		return e.rows(img, bpp, mode)
+	}, mode)
+}
+
+func encodeRawGrayPNG(w io.Writer, img *image.Gray, level int, mode pngRowMode) error {
+	return encodePNGRows(w, img.Rect, true, level, func(e *repeatedPNGEncoder, _ int, mode pngRowMode) error {
+		return e.grayRows(img, mode)
+	}, mode)
+}
+
+func encodePNGRows(w io.Writer, rect image.Rectangle, gray bool, level int, rows func(*repeatedPNGEncoder, int, pngRowMode) error, mode pngRowMode) error {
 	e, _ := repeatedPNGEncoders.Get().(*repeatedPNGEncoder)
 	if e == nil {
 		e = new(repeatedPNGEncoder)
@@ -53,7 +66,7 @@ func encodeRawPNG(w io.Writer, img *image.RGBA, gray bool, level int, mode pngRo
 		repeatedPNGEncoders.Put(e)
 	}()
 
-	bpp, err := e.opaqueHeader(img.Rect, gray)
+	bpp, err := e.opaqueHeader(rect, gray)
 	if err != nil {
 		return err
 	}
@@ -75,7 +88,7 @@ func encodeRawPNG(w io.Writer, img *image.RGBA, gray bool, level int, mode pngRo
 		e.raw.Reset(e.buf)
 	}
 	e.sum = 1
-	if err := e.rows(img, bpp, mode); err != nil {
+	if err := rows(e, bpp, mode); err != nil {
 		return err
 	}
 	if err := e.raw.Close(); err != nil {
@@ -87,6 +100,37 @@ func encodeRawPNG(w io.Writer, img *image.RGBA, gray bool, level int, mode pngRo
 		return err
 	}
 	return e.finish()
+}
+
+func (e *repeatedPNGEncoder) grayRows(img *image.Gray, mode pngRowMode) error {
+	width := img.Rect.Dx()
+	rows := e.prepareRows(width)
+	for y := 0; y < img.Rect.Dy(); {
+		src := img.Pix[y*img.Stride:][:width]
+		var row []byte
+		if mode == compactNoneRows {
+			row = rows[0][:width+1]
+			copy(row[1:], src)
+		} else {
+			row = filterGrayRow(src, &rows)
+		}
+		e.sum = appendAdlerAVX2(e.sum, row)
+		if _, err := e.raw.Write(row); err != nil {
+			return err
+		}
+		y++
+		start := y
+		for y < img.Rect.Dy() && bytes.Equal(src, img.Pix[y*img.Stride:][:width]) {
+			y++
+		}
+		if y == start {
+			continue
+		}
+		if err := e.writeRepeats(y-start, width+1, mode != standardRows); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const adlerMod = 65521

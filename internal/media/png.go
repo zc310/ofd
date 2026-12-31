@@ -43,23 +43,40 @@ func EncodePNGCompact(w io.Writer, img image.Image) error {
 }
 
 func encodePNG(w io.Writer, img image.Image, level wpng.CompressionLevel, compact bool) error {
-	if rgba, ok := img.(*image.RGBA); ok && level >= 0 && level <= 9 {
-		// 级别 1 优先速度，不额外扫描少色页面。
-		if level != 1 {
-			if palette := compactPNGPalette(rgba); palette != nil {
-				return encodeZlibPNG(w, int(level), func(e *pngStream) error {
-					return palette.writeImage(e, rgba)
-				})
+	if level >= 0 && level <= 9 {
+		switch value := img.(type) {
+		case *image.Gray:
+			if supportsFastPNGGray(value) {
+				return encodeOpaqueGrayPNG(w, value, int(level))
 			}
+		case *image.RGBA:
+			return encodeRGBA(w, value, level, compact)
 		}
-		fast := supportsFastPNG(rgba)
-		gray, opaque := classifyRGBA(rgba, fast)
-		if fast && opaque {
-			return encodeOpaquePNG(w, rgba, int(level), gray, compact)
+	}
+	encoder := wpng.Encoder{
+		CompressionLevel: level,
+		BufferPool:       encoderBufferPool{pool: &pngEncoderBuffers},
+	}
+	return encoder.Encode(w, img)
+}
+
+func encodeRGBA(w io.Writer, rgba *image.RGBA, level wpng.CompressionLevel, compact bool) error {
+	// 级别 1 优先速度，不额外扫描少色页面。
+	if level != 1 {
+		if palette := compactPNGPalette(rgba); palette != nil {
+			return encodeZlibPNG(w, int(level), func(e *pngStream) error {
+				return palette.writeImage(e, rgba)
+			})
 		}
-		if gray {
-			img = extractGray(rgba)
-		}
+	}
+	fast := supportsFastPNG(rgba)
+	gray, opaque := classifyRGBA(rgba, fast)
+	if fast && opaque {
+		return encodeOpaquePNG(w, rgba, int(level), gray, compact)
+	}
+	var img image.Image = rgba
+	if gray {
+		img = extractGray(rgba)
 	}
 	encoder := wpng.Encoder{
 		CompressionLevel: level,

@@ -12,8 +12,23 @@ import (
 
 // 仅处理常用尺寸的不透明页面，限制行缓冲大小及滤波评分的累加范围。
 func supportsFastPNG(img *image.RGBA) bool {
-	w, h := img.Rect.Dx(), img.Rect.Dy()
+	return supportsFastPNGSize(img.Rect.Dx(), img.Rect.Dy())
+}
+
+func supportsFastPNGSize(w, h int) bool {
 	return cpu.X86.HasAVX2 && cpu.X86.HasSSSE3 && w >= 256 && w <= 16384 && h >= 64 && h <= 1<<20
+}
+
+func supportsFastPNGGray(img *image.Gray) bool {
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	if !supportsFastPNGSize(w, h) || img.Stride < w || len(img.Pix) < w {
+		return false
+	}
+	return h-1 <= (len(img.Pix)-w)/img.Stride
+}
+
+func encodeOpaqueGrayPNG(w io.Writer, img *image.Gray, level int) error {
+	return encodeRawGrayPNG(w, img, level, standardRows)
 }
 
 //go:noescape
@@ -134,6 +149,17 @@ func filterRGBRow(src []byte, width, bpp int, rows *[6][]byte) []byte {
 	n := width * bpp
 	cur := rows[0][3:]
 	packOpaqueRow(cur, src, width, bpp)
+	return filterPNGRow(cur, n, bpp, rows)
+}
+
+func filterGrayRow(src []byte, rows *[6][]byte) []byte {
+	n := len(src)
+	cur := rows[0][3:]
+	copy(cur[:n], src)
+	return filterPNGRow(cur, n, 1, rows)
+}
+
+func filterPNGRow(cur []byte, n, bpp int, rows *[6][]byte) []byte {
 	var scores [5]uint64
 	scorePNG(&cur[0], &rows[5][3], &rows[1][3], &rows[2][3], &rows[3][3], &rows[4][3], n, bpp, &scores)
 	// 只在严格更小时替换，保持 wpng 的平分优先级。
