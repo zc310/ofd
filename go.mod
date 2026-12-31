@@ -12,11 +12,11 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6
-	github.com/chromedp/cdproto v0.162.7
+	github.com/chromedp/cdproto v0.162.8
 	github.com/chromedp/chromedp v0.25.0
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.17
+	github.com/egoist/mygo v1.0.0-beta.19
 	github.com/emmansun/gmsm v0.45.7
 	github.com/go-pdfkit/reader v0.24.1
 	github.com/go-text/typesetting v0.3.6-0.20261226135024-3ff6526bb861
@@ -29,12 +29,12 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/knroy/go-xml/v2 v2.3.1
-	github.com/kolesa-team/go-webp/v2 v2.1.0
-	github.com/kovidgoyal/imaging v1.11.0
-	github.com/kovidgoyal/jxl v0.0.0-20261221082836-493582abae12
+	github.com/kolesa-team/go-webp/v2 v2.2.0
+	github.com/kovidgoyal/imaging v1.11.1
+	github.com/kovidgoyal/jxl v0.0.0-20261228081138-fa6bb7183c4a
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/natefinch/lumberjack/v3 v3.0.0-alpha
-	github.com/ncruces/zenity v0.10.15
+	github.com/ncruces/zenity v0.10.16
 	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/pkg/sftp v1.13.13
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -44,7 +44,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/studio-b12/gowebdav v0.13.0
 	github.com/swaggo/files/v2 v2.0.2
-	github.com/tdewolff/minify/v2 v2.25.0
+	github.com/tdewolff/minify/v2 v2.25.1
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tdewolff/test v1.0.12
 	github.com/tetratelabs/wazero v1.12.0
