@@ -273,7 +273,7 @@ func parseArgs(args []string) (*options, error) {
 	flags.StringVar(&opts.password, "password", "", "加密输入文档的打开口令（目前仅 PDF）")
 	flags.BoolVar(&opts.pdfStrict, "pdf-strict", false, "PDF 导入遇到内容缺失或近似转换诊断时失败")
 	flags.BoolVar(&opts.pdfSaveRepairedFonts, "pdf-save-repaired-fonts", false, "PDF 转 OFD 保存修复后的内嵌字体；默认保存原始字体")
-	flags.StringVar(&opts.pdfImageMode, "pdf-image-mode", opts.pdfImageMode, "PDF 图片模式: compatible (默认，无损兼容) 或 compact (不透明 CMYK JPEG 转有损 RGB JPEG)")
+	flags.StringVar(&opts.pdfImageMode, "pdf-image-mode", opts.pdfImageMode, "PDF 图片模式: compatible (默认)、compact (CMYK JPEG 转有损 JPEG) 或 lossless (CMYK JPEG 转 PNG)")
 	flags.IntVar(&opts.pdfJPEGQuality, "pdf-jpeg-quality", opts.pdfJPEGQuality, "PDF compact 图片模式的 JPEG 质量 (1-100；0 使用默认 90)")
 	flags.Var(byteSizeValue{value: &opts.pdfMaxInputBytes}, "pdf-max-input-bytes", "PDF 输入字节上限；支持 B、KiB、MiB、GiB、TiB；0 使用默认 512MiB")
 	flags.Var(byteSizeValue{value: &opts.pdfMaxTotalDecodedBytes}, "pdf-max-total-decoded-bytes", "PDF 累计解码字节上限；支持 B、KiB、MiB、GiB、TiB；0 使用默认 1GiB")

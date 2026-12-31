@@ -35,6 +35,13 @@ func TestPDFImportFlagsAndFailurePolicies(t *testing.T) {
 	if got := opts.pdfLimits().MaxTotalDecodedBytes; got != 4294967296 {
 		t.Fatalf("MaxTotalDecodedBytes = %d, want 4294967296", got)
 	}
+	lossless, err := parseArgs([]string{"--pdf-image-mode=lossless", input, output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized, err := lossless.pdfImportOptions().Normalize(); err != nil || normalized.ImageMode != converter.PDFImageModeLossless {
+		t.Fatalf("lossless options=%+v err=%v", normalized, err)
+	}
 	var diagnostics bytes.Buffer
 	opts.diagnosticsWriter = &diagnostics
 	err = run(opts)

@@ -9,16 +9,20 @@ import (
 
 var ErrLimitExceeded = errors.New("PDF 导入超过资源上限")
 var ErrUnsupported = errors.New("PDF 导入遇到无法保留的内容")
+var errInvalidImageMode = errors.New("PDF 图片模式必须是 \"compatible\"、\"compact\" 或 \"lossless\"")
 
 // ImageMode 控制 PDF 图片写入 OFD 时的编码策略。
 type ImageMode string
 
 const (
-	// ImageModeCompatible 保持默认的颜色兼容输出路径。
+	// ImageModeCompatible 是默认图片模式：非 CMYK JPEG 原样保留，CMYK JPEG 转为 RGB PNG；
+	// 带 Mask/SMask 或需要像素变换的图像仍输出 PNG。
 	ImageModeCompatible ImageMode = "compatible"
-	// ImageModeCompact 对符合条件的不透明 CMYK JPEG 使用有损 RGB JPEG。
+	// ImageModeCompact 将不带 Mask/SMask 的 CMYK JPEG 转为有损 RGB JPEG。
 	ImageModeCompact ImageMode = "compact"
-	// DefaultJPEGQuality 是 compact 模式未指定时的 JPEG 质量。
+	// ImageModeLossless 将 CMYK JPEG 转为 RGB PNG，与 ImageModeCompatible 的图片处理一致。
+	ImageModeLossless ImageMode = "lossless"
+	// DefaultJPEGQuality 是 compact 模式未指定 JPEG 质量时的默认值。
 	DefaultJPEGQuality = 90
 )
 
@@ -93,8 +97,8 @@ func (o Options) Normalize() (Options, error) {
 	if o.ImageMode == "" {
 		o.ImageMode = ImageModeCompatible
 	}
-	if o.ImageMode != ImageModeCompatible && o.ImageMode != ImageModeCompact {
-		return o, fmt.Errorf("PDF 图片模式必须是 %q 或 %q", ImageModeCompatible, ImageModeCompact)
+	if o.ImageMode != ImageModeCompatible && o.ImageMode != ImageModeCompact && o.ImageMode != ImageModeLossless {
+		return o, errInvalidImageMode
 	}
 	if o.JPEGQuality == 0 {
 		o.JPEGQuality = DefaultJPEGQuality

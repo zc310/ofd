@@ -106,7 +106,7 @@ EML 导入器在页面写出时另行提供原附件，由创建器写入 OFD �
 |------------|----------|----------------|
 | 普通栅格/Flate | DeviceGray/RGB/CMYK 和 Indexed；支持常见 1/2/4/8/16 位样本及 Decode。 | 转为 PNG；16 位颜色尽量保留，CMYK 转为 RGB。 |
 | Separation 专色图片 | 普通栅格/Flate 的 1/2/4/8/16 位单通道采样，先应用 Decode，再经 tint 函数和替代颜色空间转换；包括亮度软掩码 Form 中的图片。 | 输出 8 位 RGB PNG；支持原始采样颜色键和图像 Mask/SMask。JPEG/JPX/JBIG2 专色图片暂不支持。 |
-| DCTDecode/JPEG | Gray/RGB、四分量 CMYK/YCCK（包括 PDF 声明 CMYK 但 JPEG 无 Adobe 标记）；8 位原分量 Decode、颜色键和 Matte，支持外层 Flate 包装。 | 默认兼容模式下 CMYK 转 RGB PNG；`compact` 模式仅将无 Mask/SMask 的 CMYK JPEG 转为指定质量的有损 RGB JPEG。与码流冲突的 ColorTransform 覆盖暂不支持。 |
+| DCTDecode/JPEG | Gray/RGB、四分量 CMYK/YCCK（包括 PDF 声明 CMYK 但 JPEG 无 Adobe 标记）；8 位原分量 Decode、颜色键和 Matte，支持外层 Flate 包装。 | 非 CMYK JPEG 原样保留；默认 `compatible` 及 `lossless` 将 CMYK JPEG 转为 RGB PNG，避免再次有损压缩。`compact` 将无 Mask/SMask 的 CMYK JPEG 转为指定质量（默认 90）的有损 RGB JPEG；带遮罩或非恒等 Decode 时输出 PNG。与码流冲突的 ColorTransform 覆盖暂不支持。 |
 | CCITTFaxDecode | 解码后重编码为 PNG，也可用于 ImageMask；支持 Group 3 一维/混合二维和 Group 4。 | 损坏或截断码流按可恢复数据近似输出。 |
 | JBIG2Decode | 灰度图、JBIG2Globals、Decode 反相、ImageMask、灰度软掩码；颜色键和 Matte 使用二值原采样。 | 普通图像的任意 Decode 区间未完整支持；复合过滤器有限制。 |
 | JPXDecode | JP2/裸码流；DeviceGray/RGB/CMYK、1/3/4 分量 PDF ICCBased 配置文件、同位深 1–16 位无符号样本、cdef 颜色重排和单个整体 opacity；SMaskInData 2 支持按图像字典的 Matte 撤销预混合。 | 以 seehuhn.de/go/jpx 解码原始整数分量；SMaskInData 2 与 cdef 类型 1 冲突时报告 `image.jpx_alpha_conflict`，普通模式按 PDF 声明处理，Strict 失败。普通 JPX 忽略 PDF Decode 数组；ImageMask 仍按 Decode 控制二值反相。高位深输出 16 位 PNG；复合过滤器、复杂通道、调色板及 JP2 码流内嵌 ICC 暂不支持。 |

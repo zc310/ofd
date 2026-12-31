@@ -142,11 +142,12 @@ func TestPDFOrdinaryCMYKJPEGWithoutAdobeMarkerRespectsImageMode(t *testing.T) {
 	segmentLength := int(data[4])<<8 | int(data[5])
 	data = append(append([]byte(nil), data[:2]...), data[4+segmentLength:]...)
 	for _, tc := range []struct {
-		mode       config.ImageMode
-		wantFormat string
+		mode   config.ImageMode
+		format string
 	}{
-		{config.ImageModeCompatible, "png"},
-		{config.ImageModeCompact, "jpeg"},
+		{config.ImageModeCompatible, "PNG"},
+		{config.ImageModeCompact, "JPEG"},
+		{config.ImageModeLossless, "PNG"},
 	} {
 		t.Run(string(tc.mode), func(t *testing.T) {
 			stream := jpegMatteStream("DeviceCMYK", data, true)
@@ -156,11 +157,11 @@ func TestPDFOrdinaryCMYKJPEGWithoutAdobeMarkerRespectsImageMode(t *testing.T) {
 			}
 			p := pdfInterpreter{control: &conversionControl{ctx: t.Context(), options: options}}
 			encoded, format, err := p.imageData(stream, pdfColor{})
-			if err != nil || format != map[string]string{"png": "PNG", "jpeg": "JPEG"}[tc.wantFormat] {
+			if err != nil || format != tc.format {
 				t.Fatalf("format=%s err=%v", format, err)
 			}
 			var img image.Image
-			if tc.wantFormat == "jpeg" {
+			if format == "JPEG" {
 				img, err = jpeg.Decode(bytes.NewReader(encoded))
 			} else {
 				img, err = png.Decode(bytes.NewReader(encoded))
@@ -169,9 +170,12 @@ func TestPDFOrdinaryCMYKJPEGWithoutAdobeMarkerRespectsImageMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantR, wantG, wantB := pdfImageCMYKConverter(nil, stream).toRGB(0, 255, 255, 255)
-			got := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA)
+			got, ok := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA)
+			if !ok {
+				t.Fatal("转换结果不是 NRGBA")
+			}
 			tolerance := uint8(0)
-			if tc.mode == config.ImageModeCompact {
+			if format == "JPEG" {
 				tolerance = 12
 			}
 			if !nearColor(got.R, wantR, tolerance) || !nearColor(got.G, wantG, tolerance) || !nearColor(got.B, wantB, tolerance) || got.A != 255 {
@@ -181,21 +185,74 @@ func TestPDFOrdinaryCMYKJPEGWithoutAdobeMarkerRespectsImageMode(t *testing.T) {
 	}
 }
 
-func nearColor(got, want, tolerance uint8) bool {
-	delta := int(got) - int(want)
-	if delta < 0 {
-		delta = -delta
+func TestPDFCMYKJPEGLosslessModePreservesConvertedPixels(t *testing.T) {
+	for _, transform := range []byte{0, 2} {
+		data := constantMatteCMYKJPEG([4]byte{0, 255, 255, 255}, transform)
+		stream := jpegMatteStream("DeviceCMYK", data, true)
+		var diagnostics []Diagnostic
+		options, err := (Options{ImageMode: config.ImageModeLossless, Strict: true, OnDiagnostic: func(d Diagnostic) {
+			diagnostics = append(diagnostics, d)
+		}}).Normalize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := pdfInterpreter{control: &conversionControl{ctx: t.Context(), options: options}}
+		encoded, format, err := p.imageData(stream, pdfColor{})
+		if err != nil || format != "PNG" || len(diagnostics) != 0 {
+			t.Fatalf("transform=%d format=%s diagnostics=%v err=%v", transform, format, diagnostics, err)
+		}
+		got, err := png.Decode(bytes.NewReader(encoded))
+		if err != nil {
+			t.Fatal(err)
+		}
+		source, err := jpeg.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmyk, ok := source.(*image.CMYK)
+		if !ok {
+			t.Fatalf("transform=%d 源图类型=%T，期望 CMYK", transform, source)
+		}
+		converter := pdfImageCMYKConverter(nil, stream)
+		for y := range 8 {
+			for x := range 8 {
+				pixel := cmyk.CMYKAt(x, y)
+				r, g, b := converter.toRGB(255-pixel.C, 255-pixel.M, 255-pixel.Y, 255-pixel.K)
+				want := color.NRGBA{R: r, G: g, B: b, A: 255}
+				actual, ok := color.NRGBAModel.Convert(got.At(x, y)).(color.NRGBA)
+				if !ok || actual != want {
+					t.Fatalf("transform=%d pixel (%d,%d)=%v want %v", transform, x, y, actual, want)
+				}
+			}
+		}
 	}
-	return delta <= int(tolerance)
 }
 
-func TestPDFCompactCMYKJPEGWithSoftMaskKeepsPNGAlpha(t *testing.T) {
+func TestPDFLosslessModeKeepsNonCMYKJPEGBytes(t *testing.T) {
+	for _, gray := range []bool{false, true} {
+		space := "DeviceRGB"
+		if gray {
+			space = "DeviceGray"
+		}
+		data := matteJPEG(t, gray, color.NRGBA{R: 64, G: 128, B: 192, A: 255})
+		options, err := (Options{ImageMode: config.ImageModeLossless, Strict: true}).Normalize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := pdfInterpreter{control: &conversionControl{ctx: t.Context(), options: options}}
+		got, format, err := p.imageData(jpegMatteStream(space, data, true), pdfColor{})
+		if err != nil || format != "JPEG" || !bytes.Equal(got, data) {
+			t.Fatalf("space=%s format=%s 原始字节保留=%v err=%v", space, format, bytes.Equal(got, data), err)
+		}
+	}
+}
+
+func TestPDFLosslessModeConvertsCMYKJPEGWithoutAdobeMarker(t *testing.T) {
 	data := constantMatteCMYKJPEG([4]byte{0, 255, 255, 255}, 0)
 	segmentLength := int(data[4])<<8 | int(data[5])
 	data = append(append([]byte(nil), data[:2]...), data[4+segmentLength:]...)
 	stream := jpegMatteStream("DeviceCMYK", data, true)
-	stream.Dict["SMask"] = resolutionMask(8, 8, 8, bytes.Repeat([]byte{128}, 64))
-	options, err := (Options{ImageMode: config.ImageModeCompact}).Normalize()
+	options, err := (Options{ImageMode: config.ImageModeLossless}).Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,8 +265,70 @@ func TestPDFCompactCMYKJPEGWithSoftMaskKeepsPNGAlpha(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA); got.A < 120 || got.A > 136 {
-		t.Fatalf("soft mask alpha=%d", got.A)
+	r, g, b := pdfImageCMYKConverter(nil, stream).toRGB(0, 255, 255, 255)
+	got, ok := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA)
+	if !ok || got != (color.NRGBA{R: r, G: g, B: b, A: 255}) {
+		t.Fatalf("转换像素=%v，期望 RGB(%d,%d,%d)", got, r, g, b)
+	}
+}
+
+func TestPDFCMYKJPEGLosslessModeStrictConversion(t *testing.T) {
+	data := constantMatteCMYKJPEG([4]byte{0, 255, 255, 255}, 0)
+	object := compressedColorKeyObject(data, "DCTDecode", "DeviceCMYK", "", 8, 8, 8)
+	input := budgetImagePDF("/Im0 Do", object)
+	var lossless bytes.Buffer
+	if err := ConvertWithOptions(t.Context(), input, &lossless, "", Options{ImageMode: config.ImageModeLossless, Strict: true}); err != nil {
+		t.Fatal(err)
+	}
+	source, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmyk, ok := source.(*image.CMYK)
+	if !ok {
+		t.Fatalf("源图类型=%T，期望 CMYK", source)
+	}
+	pixel := cmyk.CMYKAt(4, 4)
+	r, g, b := pdfImageCMYKConverter(nil, jpegMatteStream("DeviceCMYK", data, true)).toRGB(255-pixel.C, 255-pixel.M, 255-pixel.Y, 255-pixel.K)
+	if got, want := decodeFirstPageImage(t, lossless.Bytes()).NRGBAAt(4, 4), (color.NRGBA{R: r, G: g, B: b, A: 255}); got != want {
+		t.Fatalf("无损模式转换结果=%v，期望 %v", got, want)
+	}
+}
+
+func nearColor(got, want, tolerance uint8) bool {
+	delta := int(got) - int(want)
+	if delta < 0 {
+		delta = -delta
+	}
+	return delta <= int(tolerance)
+}
+
+func TestPDFCMYKJPEGWithSoftMaskKeepsPNGAlpha(t *testing.T) {
+	data := constantMatteCMYKJPEG([4]byte{0, 255, 255, 255}, 0)
+	segmentLength := int(data[4])<<8 | int(data[5])
+	data = append(append([]byte(nil), data[:2]...), data[4+segmentLength:]...)
+	for _, mode := range []config.ImageMode{config.ImageModeCompatible, config.ImageModeCompact, config.ImageModeLossless} {
+		t.Run(string(mode), func(t *testing.T) {
+			stream := jpegMatteStream("DeviceCMYK", data, true)
+			stream.Dict["SMask"] = resolutionMask(8, 8, 8, bytes.Repeat([]byte{128}, 64))
+			options, err := (Options{ImageMode: mode}).Normalize()
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := pdfInterpreter{control: &conversionControl{ctx: t.Context(), options: options}}
+			encoded, format, err := p.imageData(stream, pdfColor{})
+			if err != nil || format != "PNG" {
+				t.Fatalf("format=%s err=%v", format, err)
+			}
+			img, err := png.Decode(bytes.NewReader(encoded))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := color.NRGBAModel.Convert(img.At(4, 4)).(color.NRGBA)
+			if !ok || got.A < 120 || got.A > 136 {
+				t.Fatalf("soft mask alpha=%d", got.A)
+			}
+		})
 	}
 }
 

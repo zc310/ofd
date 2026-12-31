@@ -12,11 +12,14 @@ type PDFImportDiagnostic = config.Diagnostic
 type PDFImageMode = config.ImageMode
 
 const (
-	// PDFImageModeCompatible 保持默认的无损兼容转换。
+	// PDFImageModeCompatible 是默认模式：非 CMYK JPEG 原样保留，CMYK JPEG 转为 RGB PNG；
+	// 带 Mask/SMask 或需要像素变换的图像仍输出 PNG。
 	PDFImageModeCompatible = config.ImageModeCompatible
-	// PDFImageModeCompact 将不透明的 CMYK JPEG 转为有损 RGB JPEG。
+	// PDFImageModeCompact 将不带 Mask/SMask 的 CMYK JPEG 转为有损 RGB JPEG。
 	PDFImageModeCompact = config.ImageModeCompact
-	// PDFDefaultJPEGQuality 是 compact 图片模式的默认 JPEG 质量。
+	// PDFImageModeLossless 将 CMYK JPEG 转为 RGB PNG，与 PDFImageModeCompatible 的图片处理一致。
+	PDFImageModeLossless = config.ImageModeLossless
+	// PDFDefaultJPEGQuality 是 compact 模式的默认 JPEG 质量。
 	PDFDefaultJPEGQuality = config.DefaultJPEGQuality
 )
 

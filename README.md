@@ -107,6 +107,8 @@ ofd-converter input.pdf output.ofd
 ```
 
 图片默认使用 150 DPI 和白色背景，`--page` 使用多文档体合并后的全局页码。
+PDF 导入默认将 CMYK JPEG 转为 RGB PNG；使用 `--pdf-image-mode compact` 可转为有损 RGB JPEG，
+以减小部分图片的体积。
 OFD 转 PDF 默认保留内嵌字体。跨设备查看时，可加 `--pdf-embed-external-fonts` 嵌入回退字体，减少字体替换造成的版式变化。
 批量转换、压缩选项和退出码见[转换工具说明](cmd/ofd-converter/README.md)。
 

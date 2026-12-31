@@ -1320,19 +1320,21 @@ func (p *pdfInterpreter) pdfImageDataRaw(stream *types.StreamDict, maskColor pdf
 			}
 		}
 		// DeviceCMYK JPEG 直接嵌入 OFD 时，多数渲染器会按 Adobe 约定解码成
-		// 反相颜色（整幅变黑）。这里转换为 RGB PNG，保证红章等彩色图像正确。
+		// 反相颜色（整幅变黑）。这里转换为 RGB，保证红章等彩色图像正确；
+		// 默认输出 PNG，compact 模式在没有遮罩时输出 JPEG。
 		components, _, _, colorSpaceErr := pdfImageColorSpace(ctx, stream)
 		forceCMYK := colorSpaceErr == nil && components == 4
-		compactJPEG, jpegQuality := false, config.DefaultJPEGQuality
+		jpegQuality := config.DefaultJPEGQuality
+		compact := false
 		if control != nil {
-			options := control.options
-			compactJPEG = options.ImageMode == config.ImageModeCompact && stream.Dict["Mask"] == nil && stream.Dict["SMask"] == nil
-			jpegQuality = options.JPEGQuality
+			jpegQuality = control.options.JPEGQuality
+			compact = control.options.ImageMode == config.ImageModeCompact
 		}
 		if jpegQuality == 0 {
 			jpegQuality = config.DefaultJPEGQuality
 		}
-		if encoded, format, ok, err := encodePDFCMYKJPEG(jpegData, cmyk, forceCMYK, compactJPEG, jpegQuality); err != nil {
+		useJPEG := compact && stream.Dict["Mask"] == nil && stream.Dict["SMask"] == nil
+		if encoded, format, ok, err := encodePDFCMYKJPEG(jpegData, cmyk, forceCMYK, useJPEG, jpegQuality); err != nil {
 			return nil, "", err
 		} else if ok {
 			return encoded, format, nil
@@ -2090,8 +2092,9 @@ func pdfIndexedDecode(ctx *model.Context, stream *types.StreamDict, maximum uint
 // 对 Adobe CMYK JPEG（transform=0 的 CMYK 与 transform=2 的 YCbCrK/YCCK）会
 // 做一次反相，而 PDF 中 DeviceCMYK 样本本身就是油墨值，因此需要再反相还原。
 // 没有 APP14 标记时，仅当 PDF 颜色空间确认是四分量，才补充 CMYK 标记供 Go 解码。
+// encodeJPEG 为 true 时输出 RGB JPEG，否则输出无损 RGB PNG。
 // 返回 ok=false 表示无法确认这是 CMYK 图像，调用方应按原始字节处理。
-func encodePDFCMYKJPEG(data []byte, converter cmykConverter, forceCMYK, compact bool, quality int) ([]byte, string, bool, error) {
+func encodePDFCMYKJPEG(data []byte, converter cmykConverter, forceCMYK, encodeJPEG bool, quality int) ([]byte, string, bool, error) {
 	transform, adobe := jpegAdobeTransform(data)
 	// transform 0 = CMYK，2 = YCbCrK（YCCK），两者都是 4 分量 CMYK JPEG。
 	if adobe && transform != 0 && transform != 2 {
@@ -2115,7 +2118,7 @@ func encodePDFCMYKJPEG(data []byte, converter cmykConverter, forceCMYK, compact 
 		return nil, "", false, nil
 	}
 	format := "PNG"
-	if compact {
+	if encodeJPEG {
 		format = "JPEG"
 	}
 	encoded, format, err := encodePDFCMYKImageFormat(cmyk, true, converter, format, quality)

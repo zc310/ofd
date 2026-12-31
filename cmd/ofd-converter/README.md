@@ -76,7 +76,7 @@ ofd-converter --help
 | `-password`            | 加密输入文档的打开口令；**目前仅 PDF 输入生效**，OFD 的包级加密尚不支持                                                                               |
 | `-pdf-strict`          | PDF 导入遇到已报告的内容缺失或近似转换时失败，默认关闭 |
 | `-pdf-save-repaired-fonts` | 将修复后的内嵌字体保存到 OFD，默认关闭；默认保存 PDF 解码后的原始字体程序 |
-| `-pdf-image-mode`      | PDF 图片模式：`compatible`（默认）或 `compact`；后者对不透明 CMYK JPEG 转为有损 RGB JPEG |
+| `-pdf-image-mode`      | PDF 图片模式：`compatible`（默认，CMYK JPEG 转为 RGB PNG）、`compact`（无蒙版 CMYK JPEG 转为有损 RGB JPEG）或 `lossless`（与默认模式相同） |
 | `-pdf-jpeg-quality`    | `compact` 模式的 JPEG 质量，范围 `1-100`；`0` 使用默认 `90`。带 Mask/SMask 的图片仍输出 PNG |
 | `-pdf-max-input-bytes` | PDF 输入字节上限，支持 `B`、`KB`/`KiB`、`MB`/`MiB`、`GB`/`GiB`、`TB`/`TiB`；`0` 使用默认 512MiB |
 | `-pdf-max-total-decoded-bytes` | PDF 累计解码字节上限，支持 `B`、`KB`/`KiB`、`MB`/`MiB`、`GB`/`GiB`、`TB`/`TiB`；`0` 使用默认 1GiB |
@@ -252,7 +252,8 @@ ofd-converter input.pdf output.ofd
 ofd-converter -from pdf -format ofd input.pdf output.ofd
 ofd-converter --pdf-strict --pdf-max-input-bytes 33554432 input.pdf output.ofd
 ofd-converter --pdf-max-total-decoded-bytes 4GiB input.pdf output.ofd
-ofd-converter --pdf-image-mode compact --pdf-jpeg-quality 90 input.pdf compact.ofd
+ofd-converter --pdf-image-mode compact --pdf-jpeg-quality 75 input.pdf compact.ofd
+ofd-converter --pdf-image-mode lossless input.pdf lossless.ofd
 ofd-converter --pdf-save-repaired-fonts input.pdf repaired-fonts.ofd
 ```
 
@@ -264,9 +265,11 @@ OFD 包内 ZIP 条目使用固定时间。
 JPX 图片统一使用纯 Go 的 `seehuhn.de/go/jpx` 解码，无需 CGO、额外开发库或构建标签。
 支持范围见 [PDF 支持清单](../../docs/PDF-SUPPORT.md)。
 
-`compatible` 保持默认图像兼容性和无损处理；`compact` 将无软蒙版/颜色键的 CMYK JPEG
-转为 RGB JPEG，以减小照片资源体积，可能产生有损画质变化。带 `Mask` 或 `SMask` 的图像
-仍采用 PNG，以保留透明边缘；此类页面及非 JPEG 图像不保证明显缩小。
+`compatible` 默认保留非 CMYK JPEG 的原始码流，将 CMYK JPEG 转为 RGB PNG，避免额外的
+有损压缩；`lossless` 与默认模式的图片处理一致。`compact` 将无 `Mask` 或 `SMask` 的
+CMYK JPEG 转为 RGB JPEG（默认质量 `90`），可能产生额外画质损失，可用
+`--pdf-jpeg-quality` 调整质量。带遮罩或需要像素变换的 JPEG 仍输出 PNG。
+PNG 不能消除源 JPEG 原有的压缩损失，也不能保留原始 CMYK 色彩空间。
 
 PDF 转 OFD 默认保存解码后的原始内嵌字体字节。需要把修复结果直接存入包内时启用
 `--pdf-save-repaired-fonts`；转换中的字形映射和度量始终使用修复后的字体。

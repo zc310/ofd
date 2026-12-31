@@ -14,6 +14,10 @@ func TestImageOptionsNormalizeDefaultsAndValidate(t *testing.T) {
 	if err != nil || options.ImageMode != ImageModeCompact || options.JPEGQuality != 72 {
 		t.Fatalf("compact options=%+v err=%v", options, err)
 	}
+	options, err = (Options{ImageMode: ImageModeLossless}).Normalize()
+	if err != nil || options.ImageMode != ImageModeLossless {
+		t.Fatalf("lossless options=%+v err=%v", options, err)
+	}
 	for _, invalid := range []Options{
 		{ImageMode: "source"},
 		{JPEGQuality: -1},
