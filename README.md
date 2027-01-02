@@ -217,7 +217,7 @@ func main() {
 | 转换与渲染 | [`pkg/converter`](https://pkg.go.dev/github.com/zc310/ofd/pkg/converter)、[可运行示例](pkg/converter/examples_test.go)、[PDF 与多页 PNG 并行选项](docs/GO-API.md) |
 | 生成缩略图 | [`pkg/thumbnail`](pkg/thumbnail/README.md)：OFD 首页、ZIP 首张图片或单张图片的 PNG 缩略图；[ofd-thumbnailer](cmd/ofd-thumbnailer/README.md) 提供桌面缩略图命令 |
 | 导入 PDF、Markdown 等格式 | [按需注册导入器](docs/GO-API.md#导入其他格式)、[配置外部转换命令](docs/GO-API.md#接入外部-pdf-后端)、[Markdown 排版与字体](pkg/converter/import/markdown/README.md) |
-| 按页渲染、文字、搜索与导航 | [`pkg/reader`](https://pkg.go.dev/github.com/zc310/ofd/pkg/reader)、[接入示例](docs/GO-API.md#接入按页阅读接口) |
+| 按页渲染、文字、搜索与导航 | [`pkg/reader` 库指南](pkg/reader/README.md)、[接入示例](docs/GO-API.md#接入按页阅读接口)、[API 文档](https://pkg.go.dev/github.com/zc310/ofd/pkg/reader) |
 | 创建 OFD 与流式写出 | [`pkg/creator` 库指南](pkg/creator/README.md) |
 | 自动排版、主题与提示框 | [`pkg/creator/flow` 流式创作](pkg/creator/flow/README.md) |
 | 通用业务报告与 OFD/PDF 输出 | [`pkg/report` 库指南](pkg/report/README.md)、[Go 示例](pkg/report/examples_test.go) |
@@ -326,7 +326,8 @@ make package-desktop
 | SVG | [矢量图导入与纸张设置](docs/SVG-SUPPORT.md) |
 
 工具的参数与退出码见[功能表中的文档](#功能特性)。[运行截图](docs/SCREENSHOTS.md)可直接预览阅读器、比较工具与报告；标准资料与维护入口汇总在
-[文档目录](docs/README.md)；已发布接口的破坏性变更见 [CHANGELOG](CHANGELOG.md)。
+[文档目录](docs/README.md)；各版本更新见 [RELEASES](RELEASES.md)，
+已发布接口的破坏性变更见 [CHANGELOG](CHANGELOG.md)。
 指定版本的性能测试见 [ofd-performance](https://github.com/zc310/ofd-performance)，结果见[性能趋势](https://zc310.github.io/ofd-performance/)。
 交叉库性能对比见 [ofd-benchmark](https://github.com/zc310/ofd-benchmark)，实际表现取决于
 文档样本、字体、操作系统和运行环境。

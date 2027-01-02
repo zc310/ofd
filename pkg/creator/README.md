@@ -9,6 +9,7 @@
 | 最小创建示例 | [项目快速开始](../../README.md)、[Go 文档示例](example_test.go) |
 | 写出与配置 | [创建入口](#创建入口)、[生成选项](#生成选项) |
 | 合并、拼页与重排 | `pkg/creator/merge`：[合并与选页说明](../../cmd/ofd-creator/README.md#合并多个-ofd)。 |
+| OFD/PDF 混合合并 | [`pkg/merge`](../merge/README.md)：按输入顺序混选 OFD、PDF，输出 PDF 或单文档 OFD。 |
 | 页面与文档体拆分 | [`pkg/creator/split`](split/README.md)：预先校验分组，递归裁剪资源并逐份写出。 |
 | 包内条目编辑 | `pkg/creator/replace`：[替换、新增与删除](../../cmd/ofd-creator/README.md#替换新增与删除包内条目)。 |
 | 水印注解编辑 | `pkg/creator/watermark`：[添加、替换与删除水印](../../cmd/ofd-creator/README.md#添加替换与删除水印)。 |
@@ -19,17 +20,10 @@
 | 数据模板与重复页面 | [`pkg/creator/template`](template/README.md)：导出清单上绑定文字和图片，按 JSON 记录重复页面，支持明细分页、首页/续页/末页版式与精确汇总。 |
 | 资源复用 | [图片与资源](#图片与资源) |
 | 元数据及附加结构 | [元数据与阅读偏好](#元数据与阅读偏好)、[注解与动作](#注解与动作)、[附件与扩展](#附件与扩展)、[签名与版本](#签名与版本) |
-| 自动断行与分页 | [`pkg/creator/flow` 流式创作](flow/README.md)：图文与合并表格自动分页，可选普通单元格跨页续排与多栏节末页平衡，支持目录、大纲、内部引用、分节编号和横纵页面混排。 |
-| 印刷主题 | [`flow` 主题选择](flow/README.md#主题选择)：默认 Material 风格、Material 2、Material 3、Fluent 2、IBM Carbon 和 Bootstrap 5 的字号层级、行距、图注和表格预设，可显式替换字体。 |
-| 常规公文基础版式 | [`flow` 公文配置](flow/README.md#gbt-9704-2012-公文基础版式)：GB/T 9704—2012 版心、五类字体、正文行列、版头、长主送机关自动移至版记、不盖章落款、版记和奇偶页码。 |
-| 创作字体控制 | [`flow` 字体说明](flow/README.md#中文与字体)：TTC/OTC 字体面选择、同族字重/斜体匹配与等宽缺字回退。 |
-| 报告表格与图表编号 | [`flow` 表格说明](flow/README.md#自动列宽与单元格外观)：自动列宽、单元格外观、题注与续表题、可点击的编号引用。 |
-| 固定图元自动分页 | [`flow` 固定区域](flow/README.md#固定图元区域)：将矢量图表、二维码图片、签字栏等原始图元作为整体插入，自动预留空间。 |
-| 复用排版样式 | [`flow` 样式继承](flow/README.md#命名样式与显式零值)：命名文字样式、多层继承与显式零间距/缩进覆盖。 |
-| 两端对齐 | [`flow` 文字对齐](flow/README.md#两端对齐)：按中英文断行边界伸展自动行，保留段末、手动换行及词内字体和链接。 |
-| 页底脚注 | [`flow` 脚注说明](flow/README.md#页底脚注)：引用行与脚注共同分页、同页去重、表头重复脚注及双向跳转。 |
-| 双栏与多栏 | [`flow` 分栏说明](flow/README.md#等宽分栏与换栏)：等宽栏自动流动、显式换栏、分节栏数切换与栏底脚注。 |
-| 图表目录与标题引用 | [`flow` 图表目录](flow/README.md#图目录表目录与标题引用)：独立图目录、表目录、完整题注和章节标题自动引用。 |
+| 自动排版与分页 | [`pkg/creator/flow` 指南](flow/README.md)、[分栏](flow/README.md#等宽分栏与换栏)、[分节与页码](flow/README.md#分节横向页面与重新编号)、[脚注](flow/README.md#页底脚注) |
+| 版式与样式 | [主题](flow/README.md#主题选择)、[公文版式](flow/README.md#gbt-9704-2012-公文基础版式)、[中文字体](flow/README.md#中文与字体)、[样式继承](flow/README.md#命名样式与显式零值) |
+| 段落与内容块 | [超长文字断行](flow/README.md#超长文字断行)、[两端对齐](flow/README.md#两端对齐)、[代码高亮](flow/README.md#内容与分页)、[提示框](flow/README.md#提示框-callout) |
+| 表格与插图 | [自动列宽](flow/README.md#自动列宽与单元格外观)、[跨页拆分](flow/README.md#单元格跨页与跨栏拆分)、[图片与图注](flow/README.md#图片与图注)、[固定图元](flow/README.md#固定图元区域)、[图表目录与引用](flow/README.md#图目录表目录与标题引用) |
 | 大文档 | [流式创建超大 OFD](#流式创建超大-ofd) |
 | 引用、路径和输出校验 | [校验与输出约定](#校验与输出约定) |
 
@@ -50,6 +44,11 @@
 图片尺寸推算、对齐和图注使用 `flow.Image`；主包不再提供 `Figure` 和 `CaptionStyle`。
 底层 `creator.Image` 保留，资源引用、惰性来源、边框、裁剪和变换等复杂图片属性可通过
 `flow.Fixed` 接入排版，详见 [图片与图注](flow/README.md#图片与图注)。
+
+流式内容块 `flow.Block.Kind` 可使用 `flow.KindParagraph`、`flow.KindHeading`、`flow.KindTable`
+等常量，空值表示正文段落。代码高亮接口位于 `pkg/creator/highlight`，可选的 Chroma
+适配器位于 `pkg/creator/highlight/chroma`。默认以灰色显示代码；需要语法高亮时，
+可将 `flow.Options.Highlighter` 设为 `chroma.New()`，也可提供自己的实现。
 
 ## 创建入口
 
@@ -75,7 +74,7 @@
 | Deterministic | 固定 ZIP 元数据，便于可重复生成。输入内容和日期也需要保持稳定。 |
 | PreserveEmbeddedFonts | 保留完整嵌入字体；流式页面含嵌入字体时需要设置，或由调用方预先子集化。 |
 | CompleteTextCodeDeltas | 按字体度量补齐缺失的 DeltaX/DeltaY，默认关闭。 |
-| DocType | 根节点的文档类型，缺省为基础 OFD；声明类型不代表自动满足该类型的全部要求。 |
+| DocType | 根节点文档类型，去除首尾空白后仅接受 `OFD`、`OFD-A`、`OFD-H`；空值取基础 `OFD`，未知值报错。`OFD-A`（档案长期保存）和 `OFD-H`（电子病历）是独立 profile，声明类型不代表自动满足其全部要求。 |
 
 ## 坐标与页面组织
 
@@ -183,8 +182,8 @@ document := creator.Document{
 TrueType 和 CFF（含多 Font DICT）按实际使用字形生成子集，并同步重映射显式 GID。
 TTC 按 `FontName`（为空时使用 `Name`）、`FamilyName` 及 `Bold`/`Italic`
 自动选择字体面，名称未匹配时使用第 0 面；流式创作还可用 `FontFaces` 显式指定索引。
-默认子集化只嵌入所选字体面。非法显式字形编号及子集化错误直接返回，
-具体限制见 [PDF 支持清单](../../docs/PDF-SUPPORT.md)。
+默认子集化只嵌入所选字体面。非法显式字形编号及子集化错误直接返回；
+特殊 CFF、字形映射等组合的支持范围见 [OFD 支持清单](../../docs/OFD-SUPPORT.md)。
 
 ## 绘制样式与颜色
 
@@ -265,17 +264,23 @@ path := creator.Path{
 
 文字、路径、图片及裁剪区域可使用六参数 CTM。Clips 至少有一个 Clip，每个 Clip
 至少有一个 Area；Area 必须且只能提供 Path 或 Text，也可引用 DrawParam。
+`Clips.TransFlag` 缺省（`nil`）时按规范取 `true`，会把图元自身 CTM 再应用于裁剪路径；
+裁剪路径已经是图元局部毫米坐标时须显式设为 `false`，避免阅读器重复叠加 CTM。
 
 ```go
+transFlag := false
 image := creator.Image{
 	X: 10, Y: 10, Width: 80, Height: 60, Data: pngData,
 	CTM: &creator.CTM{1, 0, 0, 1, 5, 5},
-	Clips: &creator.Clips{Items: []creator.Clip{{Areas: []creator.ClipArea{{
-		Path: &creator.ClipPath{
-			Boundary: creator.Box{Width: 50, Height: 40},
-			Data: "M 0 0 L 50 0 L 50 40 L 0 40 C", Fill: true,
-		},
-	}}}}},
+	Clips: &creator.Clips{
+		TransFlag: &transFlag,
+		Items: []creator.Clip{{Areas: []creator.ClipArea{{
+			Path: &creator.ClipPath{
+				Boundary: creator.Box{Width: 50, Height: 40},
+				Data: "M 0 0 L 50 0 L 50 40 L 0 40 C", Fill: true,
+			},
+		}}}},
+	},
 }
 ```
 
@@ -326,8 +331,8 @@ item := creator.Composite{X: 10, Y: 20, Width: 40, Height: 30, ResourceID: 20}
 |----------|------------|
 | Image.Data / Source | 直接提供图片；未指定 ResourceID 时自动注册文档资源。 |
 | Document.Media | 显式注册 Image/Audio/Video，供图片、复合图元或声音/影片动作引用。 |
-| Page.Resources | 页面专属资源；Images 使用显式 ID，页面 Image.ResourceID 引用该 ID。 |
-| PublicRes | 公共资源 XML，根元素须为 OFD Res；名称相对于文档根目录。 |
+| Page.Resources | 页面专属资源；Images 使用显式 ID，页面 Image.ResourceID 引用该 ID；Images 与 Data 互斥且至少提供一项。 |
+| PublicRes | 公共资源 XML，根元素须为 OFD Res；Name 相对于文档体目录 Doc_0。 |
 | PageResource.Data / PublicResource.Data | 原始 Res XML，保留字体、绘制参数、颜色空间、复合图元和多媒体等资源。 |
 | PageResource.Files / PublicResource.Files | 提供原始 XML 引用的二进制文件，路径相对于资源 XML 所在目录；FontFile、MediaFile、Profile 必须可解析。 |
 | Image.Substitution / Image.ImageMask | 引用图片替代或蒙版资源，目标必须是页面图片或 Type 为 Image 的文档多媒体资源。 |
@@ -359,8 +364,11 @@ document := creator.Document{
 
 ## 元数据与阅读偏好
 
-文档元数据可设置标题、作者、摘要、用途、关键词、CustomDatas 和 CoverData。
-封面写入 `Doc_0/Cover/` 并由 DocInfo 引用。
+文档元数据可设置 `Title`、`Author`、`Subject`、`Abstract`、`Creator`/`CreatorVersion`、
+`CreationDate`/`ModDate`、`DocUsage`、`Keywords`、`CustomDatas` 和封面信息。提供
+`CoverData` 或 `CoverSource` 时，封面写入 `Doc_0/Cover/` 并由 `OFD.xml` 的 DocInfo 引用；
+`CoverName` 指定 `Doc_0/Cover/` 下的单层文件名，缺省按图片格式分配；`CoverSource` 优先于
+`CoverData`。仅设置 `Cover` 而未提供封面数据会报错。
 
 ```go
 document := creator.Document{
@@ -378,9 +386,11 @@ Permissions 声明编辑、导出、打印、份数和有效期；Preferences �
 
 ## 注解与动作
 
-同一页面的注解合并到一个 AnnotationPage，Page 是从 0 开始的索引。注解必须指定
-唯一 ID、合法 Type、Creator 和外观内容。ReadOnlyValue 可显式输出 false，避免
-被 Schema 的默认 true 覆盖。
+同一页的注解须放在同一个 `AnnotationPage` 中。`Page` 从 0 开始，重复指定同一页会报错。
+`AnnotationPage.Items` 不能为空。每条注解必须提供非零且在页内唯一的 `ID`、合法 `Type`（Link、Path、
+Highlight、Stamp 或 Watermark）及非空 `Creator`。`ReadOnlyValue` 优先于 `ReadOnly`，可显式
+输出 `false`，避免被 Schema 的默认 `true` 覆盖。`Print` 缺省为 `true`，只控制备注是否
+随文档打印，不控制外观图元。
 
 ```go
 annotations := []creator.AnnotationPage{{
@@ -432,7 +442,7 @@ Outlines 支持 Children 层级和动作，Bookmarks 提供命名目标。它们
 
 | 配置 | 规则与输出 |
 |------|------------|
-| Attachments | ID、Name 和数据非空；写入附件清单及数据，Document.xml 引用清单。同一文档附件文件名唯一。 |
+| Attachments | ID 为合法 XML ID，Name 非空，Data 或 Source 至少一个；写入附件清单及数据，Document.xml 引用清单。同一文档附件文件名唯一。 |
 | CustomTags | NameSpace 或 TypeID 至少一个非空，标签数据非空；Schema 可选，只有提供 Schema 数据时才设置 SchemaName。写入标签清单及子文件。 |
 | Extensions | AppName、RefID 和数据按模型校验；Data 与 DataXML 互斥；内联数据与外部 ExtendData 互斥。 |
 | Extension.Data | 文本内容，包括需要按文本保存的 XML 字符串。 |
@@ -477,7 +487,9 @@ signatures := []creator.Signature{{
 | 结构 | 规则 |
 |------|------|
 | Signature.ID | 合法 XML ID，不自动裁剪首尾空白。 |
-| Sign / Seal | Sign 必须提供 SignedValue；Seal 可提供 SealFile。 |
+| ProviderName / References | 提供签名服务名称和至少一条引用。 |
+| Signature.Type | `Sign` 必须提供签名值；`Seal`（默认）须在印章文件和签名值中任选其一。 |
+| 签名数据 | 印章文件使用 `SealFile` 或 `SealSource`，签名值使用 `SignedValue` 或 `SignedValueSource`。 |
 | CheckValue | 为空时根据 CheckMethod 计算已存在目标条目的摘要；签名 XML 自身和尚未生成的签名条目不能作为自动摘要目标。 |
 | CheckMethod | MD5、SHA1、SHA256、SHA384、SHA512、SM3 及 SM3 OID；缺省按 Schema 使用 MD5，大小写会规范化。SHA-2/SM3 属于内置 XSD 支持的扩展。 |
 | SignatureReference.FileRef | 从签名目录解析，允许规范的 `../Document.xml`；目标必须存在。 |
@@ -544,7 +556,7 @@ func (p reportPages) PageAt(index int) (creator.Page, error) {
 
 流式页面不能回写字体子集后的字形编号；含嵌入字体时设置 PreserveEmbeddedFonts，
 或预先完成子集化。可使用 Source 的资源包括字体、图片、多媒体、附件、封面、
-公共/页面资源文件、扩展数据及印章；同名 Source 优先于 Data。
+公共/页面资源文件、扩展数据、印章及签名值；存在 Source 时优先于对应的 Data。
 
 PageProvider 减少页面模型的常驻内存，不能保证所有资源、ID 和引用统计都使用
 常量内存；MarshalWithPages 仍把最终 OFD 保存在字节缓冲区。CLI 对应 `--stream`。
