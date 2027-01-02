@@ -7,6 +7,10 @@
 
 ## 未发布
 
+## 已发布
+
+### v0.3.3
+
 - **流式排版与报告选项的位置字面量不再兼容**：按位置初始化 `flow.Options`、`flow.Table`、
   `flow.TextStyle`、`report.Options` 或 `report.TableOptions` 的代码需改用字段名。
   例如，将 `report.Options{"material"}` 改为 `report.Options{Theme: "material"}`。
@@ -23,8 +27,6 @@
   导入 Markdown 时传入 `converter.WithCodeHighlighter(chroma.New())`，高亮包路径为
   `github.com/zc310/ofd/pkg/creator/highlight/chroma`。
   CLI 默认行为不变。
-
-## 已发布
 
 ### v0.3.2
 
