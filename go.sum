@@ -56,8 +56,8 @@ github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/egoist/mygo v1.0.0-beta.19 h1:pbvUFO4UJRTgae76KOo8RegfdG1gupunWFXjqGJJjlE=
-github.com/egoist/mygo v1.0.0-beta.19/go.mod h1:caWCQxEGkin28tUqc515hTKY7sRpXbkVDRs9/kBNCGc=
+github.com/egoist/mygo v1.0.0-beta.20 h1:oETA0KMQhWFNGQ+iAfmQrbnWRAru7eUY9p2+iHohWOI=
+github.com/egoist/mygo v1.0.0-beta.20/go.mod h1:caWCQxEGkin28tUqc515hTKY7sRpXbkVDRs9/kBNCGc=
 github.com/emmansun/gmsm v0.45.7 h1:OAewy/AO+/Be7T3FVjuwjfs5AlsTuzcayKcJ3nBXUmI=
 github.com/emmansun/gmsm v0.45.7/go.mod h1:9eVFmkQ4KZv2xlReaZ5M3LHo7f28nkS5vH5OrwUnSN0=
 github.com/fortytw2/leaktest v1.3.0 h1:u8491cBMTQ8ft8aeV+adlcytMZylmA5nnwwkRZjI8vw=
@@ -125,8 +125,8 @@ github.com/kovidgoyal/go-shm v1.0.0 h1:HJEel9D1F9YhULvClEHJLawoRSj/1u/EDV7MJbBPg
 github.com/kovidgoyal/go-shm v1.0.0/go.mod h1:Yzb80Xf9L3kaoB2RGok9hHwMIt7Oif61kT6t3+VnZds=
 github.com/kovidgoyal/imaging v1.11.1 h1:6JzH5LtueTpjtUyN/ok8erR4Jp0YbGSnIw3pq2yR2tQ=
 github.com/kovidgoyal/imaging v1.11.1/go.mod h1:dRZ9OgdMdtyUujbKd9jmasfflAcpNU6dBT51NA0Xr8I=
-github.com/kovidgoyal/jxl v0.0.0-20261228081138-fa6bb7183c4a h1:qapSBHwPStKOk3u4E3UmtbzwPsvnrqeIuuK+xNKXkCo=
-github.com/kovidgoyal/jxl v0.0.0-20261228081138-fa6bb7183c4a/go.mod h1:Ctq/hIYnvXatN5WOPTm6Br7nvbZc5AHilZL3Zo/MGEI=
+github.com/kovidgoyal/jxl v0.0.0-20270102030444-753e0c865c20 h1:8BUxTxnykkN/2Ut5LAfXsVREYjAFyLWqyLLfb44RZNE=
+github.com/kovidgoyal/jxl v0.0.0-20270102030444-753e0c865c20/go.mod h1:Ctq/hIYnvXatN5WOPTm6Br7nvbZc5AHilZL3Zo/MGEI=
 github.com/kr/fs v0.1.0 h1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=
 github.com/kr/fs v0.1.0/go.mod h1:FFnZGqtBN9Gxj7eW1uZ42v5BccTP0vu6NEaFoC2HwRg=
 github.com/mattn/go-runewidth v0.0.31 h1:1oCV4ReTlosDBc6rYRw5cL8S/4y8iv5oRl4SJ5IBgwo=

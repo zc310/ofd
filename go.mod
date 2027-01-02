@@ -16,7 +16,7 @@ require (
 	github.com/chromedp/chromedp v0.25.0
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.19
+	github.com/egoist/mygo v1.0.0-beta.20
 	github.com/emmansun/gmsm v0.45.7
 	github.com/go-pdfkit/reader v0.24.1
 	github.com/go-text/typesetting v0.3.6-0.20261226135024-3ff6526bb861
@@ -31,7 +31,7 @@ require (
 	github.com/knroy/go-xml/v2 v2.3.1
 	github.com/kolesa-team/go-webp/v2 v2.2.0
 	github.com/kovidgoyal/imaging v1.11.1
-	github.com/kovidgoyal/jxl v0.0.0-20261228081138-fa6bb7183c4a
+	github.com/kovidgoyal/jxl v0.0.0-20270102030444-753e0c865c20
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/natefinch/lumberjack/v3 v3.0.0-alpha
 	github.com/ncruces/zenity v0.10.16
